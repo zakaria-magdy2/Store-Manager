@@ -23,6 +23,7 @@ import {
   toInventoryPosition,
   type InventoryRow,
 } from './stock-movement.executor.js';
+import { postJournalEntry } from './accounting-journal.executor.js';
 
 export class SqliteInventoryRepository implements InventoryRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -77,6 +78,35 @@ export class SqliteInventoryRepository implements InventoryRepository {
       }
       if (command.quantity <= 0n) {
         throw new InvalidStockOperationError('Transferred quantity must be strictly positive');
+      }
+
+      const existingMovements = await trx
+        .selectFrom('stock_movements')
+        .selectAll()
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('source_type', '=', command.sourceType)
+        .where('source_id', '=', command.sourceId)
+        .execute();
+      const existingOutRow = existingMovements.find((m) => m.movement_type === 'TRANSFER_OUT');
+      const existingInRow = existingMovements.find((m) => m.movement_type === 'TRANSFER_IN');
+      if (existingOutRow && existingInRow) {
+        const rehydrate = (row: typeof existingOutRow): StockMovement =>
+          StockMovement.create({
+            id: row.id,
+            tenantId: row.tenant_id,
+            storeId: row.store_id,
+            variantId: row.variant_id,
+            movementType: row.movement_type as StockMovement['movementType'],
+            quantityDelta: toBigInt(row.quantity_delta),
+            unitCost: Money.fromMinor(toBigInt(row.unit_cost), row.currency),
+            resultingQuantity: toBigInt(row.resulting_quantity),
+            resultingWac: Money.fromMinor(toBigInt(row.resulting_wac), row.currency),
+            sourceType: row.source_type,
+            sourceId: row.source_id,
+            createdByUserId: row.created_by_user_id,
+            createdAt: new Date(row.created_at),
+          });
+        return { out: rehydrate(existingOutRow), in: rehydrate(existingInRow) };
       }
 
       const sourceRow = await findInventoryRow(
@@ -165,6 +195,36 @@ export class SqliteInventoryRepository implements InventoryRepository {
 
       await insertStockMovement(trx, outMovement);
       await insertStockMovement(trx, inMovement);
+
+      const transferredTotal = transferredCost.amount * command.quantity;
+      if (transferredTotal > 0n) {
+        await postJournalEntry(trx, ctx, {
+          storeId: command.fromStoreId,
+          currency: command.currency,
+          date: now,
+          sourceType: 'TRANSFER',
+          sourceId: command.sourceId,
+          idempotencyKey: `inventory-transfer:${command.sourceId}:out`,
+          description: 'تحويل مخزون صادر إلى فرع آخر',
+          lines: [
+            { accountCode: '1390', side: 'DEBIT', amount: transferredTotal, memo: 'حساب تسوية التحويلات بين الفروع (صادر)' },
+            { accountCode: '1300', side: 'CREDIT', amount: transferredTotal, memo: 'تخفيض قيمة المخزون بالفرع المرسِل' },
+          ],
+        });
+        await postJournalEntry(trx, ctx, {
+          storeId: command.toStoreId,
+          currency: command.currency,
+          date: now,
+          sourceType: 'TRANSFER',
+          sourceId: command.sourceId,
+          idempotencyKey: `inventory-transfer:${command.sourceId}:in`,
+          description: 'استلام مخزون محول من فرع آخر',
+          lines: [
+            { accountCode: '1300', side: 'DEBIT', amount: transferredTotal, memo: 'إضافة قيمة المخزون بالفرع المستلم' },
+            { accountCode: '1390', side: 'CREDIT', amount: transferredTotal, memo: 'تسوية تحويل مخزون وارد من فرع آخر' },
+          ],
+        });
+      }
 
       return { out: outMovement, in: inMovement };
     });

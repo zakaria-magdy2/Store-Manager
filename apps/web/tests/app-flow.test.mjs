@@ -767,6 +767,19 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(branch2Data.response.status, 200);
   assert.equal(branch2Data.payload.products.find((item) => item.id === product.id).variants[0].quantity, '1');
 
+  const openingDrawerSeed = await request('/api/accounting/opening-balances', {
+    method: 'POST',
+    body: {
+      storeId,
+      idempotencyKey: 'f2a8b10e-72a9-4a1a-9a91-1234567890ab',
+      entryDate: today,
+      cashDrawer: '100000',
+      cashSafe: '0',
+      bank: '0',
+    },
+  });
+  assert.equal(openingDrawerSeed.response.status, 201, JSON.stringify(openingDrawerSeed.payload));
+
   const beforeCloseData = await request(`/api/data?storeId=${storeId}`);
   assert.equal(beforeCloseData.payload.products.find((item) => item.id === product.id).variants[0].quantity, '2');
   const expectedBookCash = BigInt(beforeCloseData.payload.drawerBookBalance.amount);
@@ -923,9 +936,14 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   cookie = ownerCookieAfter;
   const ownerOpenBeforeCashier = await request(`/api/data?storeId=${storeId}&tzOffset=${tzOffset}`);
   if (ownerOpenBeforeCashier.payload.activeShift?.id) {
+    const ownerCurShift = await request('/api/shifts/current');
     const closeOwnerFirst = await request('/api/shifts/end', {
       method: 'POST',
-      body: { shiftId: ownerOpenBeforeCashier.payload.activeShift.id, actualCash: '0', handoverCash: '0' },
+      body: {
+        shiftId: ownerOpenBeforeCashier.payload.activeShift.id,
+        actualCash: ownerCurShift.payload.currentShift?.expectedCash ?? '0',
+        handoverCash: '0',
+      },
     });
     assert.equal(closeOwnerFirst.response.status, 200);
   }

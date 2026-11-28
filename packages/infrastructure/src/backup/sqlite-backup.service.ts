@@ -21,6 +21,104 @@ const HEADER_BYTES = MAGIC_V1.length + SALT_BYTES + IV_BYTES;
 const MAX_DATABASE_BYTES = 2 * 1024 * 1024 * 1024;
 const RESTORE_MARKER = '.retailos-restore.json';
 
+/**
+ * Complete whitelist of triggers created across registered RetailOS migrations
+ * (active triggers + historical triggers from older supported migration levels 014..029).
+ * Rejects any custom/unexpected trigger before `preserveDeviceLicenseState` writes to the DB.
+ */
+const KNOWN_MIGRATION_TRIGGER_NAMES: ReadonlySet<string> = new Set([
+  'trg_accounting_periods_closed_delete',
+  'trg_accounting_periods_closed_update',
+  'trg_audit_logs_immutable_delete',
+  'trg_audit_logs_immutable_update',
+  'trg_audit_logs_tenant_guard_insert',
+  'trg_cashier_shifts_scope_insert',
+  'trg_categories_category_parent_tenant_guard_insert',
+  'trg_categories_category_parent_tenant_guard_update',
+  'trg_customer_return_items_immutable_delete',
+  'trg_customer_return_items_immutable_update',
+  'trg_customer_return_items_scope_insert',
+  'trg_customer_returns_immutable_delete',
+  'trg_customer_returns_immutable_update',
+  'trg_customer_returns_scope_insert',
+  'trg_inventory_items_inventory_scope_tenant_guard_insert',
+  'trg_inventory_items_inventory_scope_tenant_guard_update',
+  'trg_journal_entries_closed_period_guard',
+  'trg_journal_entries_immutable_delete',
+  'trg_journal_entries_immutable_update',
+  'trg_journal_entries_journal_entry_scope_tenant_guard_insert',
+  'trg_journal_entries_journal_entry_scope_tenant_guard_update',
+  'trg_journal_lines_immutable_delete',
+  'trg_journal_lines_immutable_update',
+  'trg_journal_lines_journal_line_scope_tenant_guard_insert',
+  'trg_journal_lines_journal_line_scope_tenant_guard_update',
+  'trg_monthly_actuals_locked_fields',
+  'trg_monthly_expense_actuals_immutable_delete',
+  'trg_monthly_expense_actuals_monthly_actual_scope_tenant_guard_insert',
+  'trg_monthly_expense_actuals_monthly_actual_scope_tenant_guard_update',
+  'trg_operating_expense_records_expense_record_scope_tenant_guard_insert',
+  'trg_operating_expense_records_expense_record_scope_tenant_guard_update',
+  'trg_operating_expense_records_immutable_delete',
+  'trg_operating_expense_records_immutable_update',
+  'trg_operating_expense_records_locked_fields',
+  'trg_operating_expense_records_locked_identity',
+  'trg_outbox_events_outbox_scope_tenant_guard_insert',
+  'trg_outbox_events_outbox_scope_tenant_guard_update',
+  'trg_product_variants_variant_product_tenant_guard_insert',
+  'trg_product_variants_variant_product_tenant_guard_update',
+  'trg_products_product_category_tenant_guard_insert',
+  'trg_products_product_category_tenant_guard_update',
+  'trg_recurring_expense_obligations_obligation_scope_tenant_guard_insert',
+  'trg_recurring_expense_obligations_obligation_scope_tenant_guard_update',
+  'trg_sale_items_no_delete',
+  'trg_sale_items_no_update',
+  'trg_sale_items_sale_item_scope_tenant_guard_insert',
+  'trg_sale_items_sale_item_scope_tenant_guard_update',
+  'trg_sale_payments_no_delete',
+  'trg_sale_payments_no_update',
+  'trg_sale_payments_sale_payment_scope_tenant_guard_insert',
+  'trg_sale_payments_sale_payment_scope_tenant_guard_update',
+  'trg_sales_no_delete',
+  'trg_sales_no_update',
+  'trg_sales_sale_scope_tenant_guard_insert',
+  'trg_sales_sale_scope_tenant_guard_update',
+  'trg_sessions_session_scope_tenant_guard_insert',
+  'trg_sessions_session_scope_tenant_guard_update',
+  'trg_stock_movements_movement_scope_tenant_guard_insert',
+  'trg_stock_movements_movement_scope_tenant_guard_update',
+  'trg_stock_movements_no_delete',
+  'trg_stock_movements_no_update',
+  'trg_stocktake_lines_immutable_delete',
+  'trg_stocktake_lines_immutable_update',
+  'trg_stocktake_lines_scope_insert',
+  'trg_stocktake_sessions_immutable_delete',
+  'trg_stocktake_sessions_immutable_update',
+  'trg_stocktake_sessions_scope_insert',
+  'trg_supplier_payment_tenant_guard',
+  'trg_supplier_payments_locked_identity',
+  'trg_supplier_payments_no_delete',
+  'trg_supplier_payments_no_update',
+  'trg_supplier_purchase_items_no_delete',
+  'trg_supplier_purchase_items_no_update',
+  'trg_supplier_purchase_items_scope',
+  'trg_supplier_purchase_tenant_guard',
+  'trg_supplier_purchases_locked_financials',
+  'trg_supplier_purchases_no_delete',
+  'trg_supplier_purchases_no_update',
+  'trg_supplier_refund_tenant_guard',
+  'trg_supplier_refunds_no_delete',
+  'trg_supplier_refunds_no_update',
+  'trg_supplier_return_items_immutable_delete',
+  'trg_supplier_return_items_immutable_update',
+  'trg_supplier_return_items_scope_insert',
+  'trg_supplier_returns_immutable_delete',
+  'trg_supplier_returns_immutable_update',
+  'trg_supplier_returns_scope_insert',
+  'trg_system_licensing_no_delete',
+  'trg_users_user_store_tenant_guard_insert',
+  'trg_users_user_store_tenant_guard_update',
+]);
+
 function resolveArchiveMagicVersion(prefix: Buffer): 1 | 2 | null {
   if (prefix.length < MAGIC_V1.length) return null;
   const tag = prefix.subarray(0, MAGIC_V1.length);
@@ -219,6 +317,13 @@ export function verifySqliteFile(
     if (!isSupportedBackupMigrationHistory(appliedMigrations)) {
       throw new Error('Backup schema version is not supported');
     }
+    const triggerRows = verification.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as { name?: string }[];
+    for (const row of triggerRows) {
+      const triggerName = row.name ?? '';
+      if (!KNOWN_MIGRATION_TRIGGER_NAMES.has(triggerName)) {
+        throw new Error(`Backup contains unrecognized database trigger: ${triggerName}`);
+      }
+    }
     const tenants = verification.prepare('SELECT id, code, currency FROM tenants').all() as RestoreTenantIdentity[];
     if (tenants.length !== 1) throw new Error('Backup must contain exactly one company');
     const tenant = tenants[0]!;
@@ -363,8 +468,8 @@ export async function prepareEncryptedSqliteRestore(
     }
     const candidateStats = await stat(candidatePath);
     if (candidateStats.size === 0 || candidateStats.size > MAX_DATABASE_BYTES) throw new Error('Restored database size is invalid');
-    preserveDeviceLicenseState(candidatePath, options?.deviceLicenseState);
     const tenant = verifySqliteFile(candidatePath);
+    preserveDeviceLicenseState(candidatePath, options?.deviceLicenseState);
     return { workspace, candidatePath, candidateSha256: await hashFile(candidatePath), tenant };
   } catch (error) {
     await rm(workspace, { recursive: true, force: true });
@@ -387,8 +492,8 @@ export async function preparePlainSqliteRestore(
       throw new Error('Daily backup size is invalid');
     }
     await copyFile(snapshotPath, candidatePath);
-    preserveDeviceLicenseState(candidatePath, options?.deviceLicenseState);
     const tenant = verifySqliteFile(candidatePath);
+    preserveDeviceLicenseState(candidatePath, options?.deviceLicenseState);
     return { workspace, candidatePath, candidateSha256: await hashFile(candidatePath), tenant };
   } catch (error) {
     await rm(workspace, { recursive: true, force: true });

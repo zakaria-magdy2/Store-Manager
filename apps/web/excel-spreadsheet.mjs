@@ -613,6 +613,9 @@ function resolveWorkbookWorksheetPath(entries) {
   return fallback;
 }
 
+const MAX_WORKSHEET_COLUMNS = 1024;
+const MAX_WORKSHEET_CELLS_PER_ROW = 1024;
+
 function extractRowsFromWorksheetXml(sheetXml, sharedStrings) {
   const rows = [];
   const rowRegex = /<(?:\w+:)?row\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?row>/g;
@@ -623,14 +626,25 @@ function extractRowsFromWorksheetXml(sheetXml, sharedStrings) {
     const rowNum = rowAttrs.r ? Number.parseInt(rowAttrs.r, 10) : rows.length + 1;
     const cells = [];
     let fallbackCol = 0;
+    let rowCellCount = 0;
 
     const cellRegex = /<(?:\w+:)?c\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g;
     let cellMatch = cellRegex.exec(rowBody);
     while (cellMatch) {
+      rowCellCount += 1;
+      if (rowCellCount > MAX_WORKSHEET_CELLS_PER_ROW) {
+        throw new Error('تجاوز عدد الخلايا في الصف الحد المسموح به في الملف');
+      }
       const attrs = parseAttributes(cellMatch[1]);
       const cellBody = cellMatch[2] ?? '';
       const refMatch = attrs.r ? /^([A-Za-z]+)\d+$/.exec(attrs.r) : null;
+      if (refMatch && refMatch[1].length > 4) {
+        throw new Error('مرجع عمود غير صالح في الملف');
+      }
       const colIdx = refMatch ? columnLettersToIndex(refMatch[1].toUpperCase()) : fallbackCol;
+      if (!Number.isInteger(colIdx) || colIdx < 0 || colIdx > MAX_WORKSHEET_COLUMNS) {
+        throw new Error('مرجع عمود غير صالح في الملف');
+      }
       fallbackCol = colIdx + 1;
 
       const cellType = attrs.t ?? '';

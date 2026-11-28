@@ -375,6 +375,7 @@ test.describe.serial('RetailOS Real-Browser E2E Suite (1366x768 RTL)', () => {
     await page.fill('#purchase-form input[name="newProductSku_0"]', 'E2E-INLINE-77');
     await page.fill('#purchase-form input[name="newPurchaseCost_0"]', '150');
     await page.fill('#purchase-form input[name="newPurchaseRetailPrice_0"]', '260');
+    await page.locator('#purchase-form [data-purchase-group="0"] [data-carton-toggle-matrix]').click();
     await page.locator('#purchase-form [data-purchase-group="0"] [data-opt-preset="single"]').click();
     await page.fill('#purchase-form [data-purchase-group="0"] [data-new-qty-key="__SINGLE__"]', '3');
     await page.click('#purchase-form button[type="submit"]');

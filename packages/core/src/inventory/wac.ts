@@ -21,6 +21,14 @@ export interface WeightedAverageCostInput {
  * When the current quantity is zero or negative there is no meaningful weighted
  * history, so the incoming cost replaces the WAC entirely (ADR-004 / ADR-009).
  * Division is rounded Half-Even at the minor-unit boundary.
+ *
+ * Note (Item 14 — known minor-unit precision trade-off): because `wac_cost` is
+ * stored in integer minor units (piasters) while GL Account `1300` records exact
+ * receipt totals (`qty * incomingUnitCost`), repeated receipts at varying unit
+ * costs can accumulate small sub-piaster rounding residuals between
+ * `SUM(quantity_on_hand * wac_cost)` and GL `1300`. Periodic physical stocktakes
+ * (`/api/stocktakes/:id/commit` or `/api/inventory/adjust`) reconcile any
+ * accumulated rounding variance to `5090` / `1300`.
  */
 export function calculateWeightedAverageCost(input: WeightedAverageCostInput): Money {
   if (input.incomingQuantity <= 0n) {

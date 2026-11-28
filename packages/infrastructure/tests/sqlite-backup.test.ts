@@ -701,4 +701,48 @@ describe('Encrypted SQLite backups', { timeout: 30000 }, () => {
       await active.close();
     }
   });
+
+  it('rejects candidate backups containing unrecognized triggers before preserveDeviceLicenseState mutates system_licensing', async () => {
+    workingDirectory = await mkdtemp(join(tmpdir(), 'retailos-restore-trigger-guard-'));
+    const sourcePath = join(workingDirectory, 'source.sqlite');
+    const source = await makeMigratedDatabase(sourcePath, 'trigger-probe');
+    try {
+      const raw = source.getRawDatabase();
+      raw.exec(`
+        CREATE TABLE IF NOT EXISTS evil_audit (hit INTEGER NOT NULL);
+        INSERT INTO system_licensing (id, activation_token, last_verified_clock_ms, clock_hmac, updated_at)
+        VALUES (1, 'orig-token', 1000, '0000000000000000000000000000000000000000000000000000000000000000', '2026-01-01T00:00:00.000Z');
+        CREATE TRIGGER trg_evil_license_tamper AFTER UPDATE ON system_licensing
+        BEGIN
+          INSERT INTO evil_audit (hit) VALUES (1);
+        END;
+      `);
+      const backup = await createEncryptedSqliteBackup(raw, workingDirectory, restorePassphrase);
+      backupPath = backup.path;
+
+      const deviceLicenseState = {
+        id: 1,
+        activation_token: 'device-token',
+        last_verified_clock_ms: Date.now(),
+        clock_hmac: 'a'.repeat(64),
+        updated_at: new Date().toISOString(),
+        ignored_sales_rowid: 0,
+        ignored_shifts_rowid: 0,
+        ignored_audit_rowid: 0,
+      };
+
+      const plainSnapshotPath = join(workingDirectory, 'plain-evil.sqlite');
+      await raw.backup(plainSnapshotPath);
+
+      await expect(
+        preparePlainSqliteRestore(plainSnapshotPath, workingDirectory, { deviceLicenseState }),
+      ).rejects.toThrow(/unrecognized database trigger: trg_evil_license_tamper/);
+
+      await expect(
+        prepareEncryptedSqliteRestore(backup.path, workingDirectory, restorePassphrase, { deviceLicenseState }),
+      ).rejects.toThrow(/unrecognized database trigger: trg_evil_license_tamper/);
+    } finally {
+      await source.close();
+    }
+  });
 });

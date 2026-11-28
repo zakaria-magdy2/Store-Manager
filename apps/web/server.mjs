@@ -941,14 +941,6 @@ const NonNegativeMoneyMinorSchema = z
   .regex(/^\d{1,11}$/, 'القيمة المالية غير صالحة')
   .refine((v) => !/^\d+$/.test(v) || BigInt(v) <= MAX_MONEY_MINOR, 'القيمة المالية تتجاوز الحد الأقصى المسموح به');
 
-const SignedMoneyMinorSchema = z
-  .string()
-  .regex(/^-?\d{1,11}$/, 'القيمة المالية غير صالحة')
-  .refine(
-    (v) => !/^-?\d+$/.test(v) || (BigInt(v) >= -MAX_MONEY_MINOR && BigInt(v) <= MAX_MONEY_MINOR),
-    'القيمة المالية تتجاوز الحد الأقصى المسموح به',
-  );
-
 const BusinessDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'التاريخ غير صالح')
@@ -1209,11 +1201,11 @@ const BulkShiftScheduleSchema = z.object({
   lateGraceMinutes: z.number().int().min(0).max(180).optional(),
 });
 const CreateStoreSchema = z.object({ name: z.string().min(2).max(100).trim(), code: z.string().min(2).max(20).regex(/^[A-Za-z0-9_-]+$/).trim(), address: z.string().max(240).trim().optional(), phone: z.string().max(40).trim().optional() });
-const InventoryTransferSchema = z.object({ fromStoreId: z.string().uuid(), toStoreId: z.string().uuid(), variantId: z.string().uuid(), quantity: z.string().regex(/^[1-9]\d{0,8}$/) });
+const InventoryTransferSchema = z.object({ idempotencyKey: z.string().uuid().optional(), fromStoreId: z.string().uuid(), toStoreId: z.string().uuid(), variantId: z.string().uuid(), quantity: z.string().regex(/^[1-9]\d{0,8}$/) });
 const ShiftCloseSchema = z.object({
   storeId: z.string().uuid(),
   idempotencyKey: z.string().uuid(),
-  actualCashAmount: SignedMoneyMinorSchema,
+  actualCashAmount: NonNegativeMoneyMinorSchema,
   notes: z.string().max(300).trim().optional(),
 });
 const CloseAccountingPeriodSchema = z.object({ periodId: z.string().min(1).max(120).trim() });
@@ -2936,7 +2928,16 @@ async function profitLossReport(ctx, url) {
   const openingCashIn = BigInt(openingCashRow?.cash_in ?? 0);
   const netCollections = cashSales + electronicSales;
   const totalCashOutflows = directCashOutflow + monthlyCashOutflow + totalSupplierPaid;
-  const netCashRemaining = netCollections + totalSupplierRefunded + openingCashIn - totalCashOutflows;
+  const netCashRemaining = netCollections + totalSupplierRefunded + openingCashIn - totalCashOutflows - shiftCashVarianceLoss;
+
+  const offsetParam = Number.parseInt(url.searchParams.get('offset') ?? '0', 10);
+  const limitParam = Number.parseInt(url.searchParams.get('limit') ?? '100', 10);
+  const offset = Number.isFinite(offsetParam) && offsetParam > 0 ? Math.min(offsetParam, 100_000_000) : 0;
+  const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : 100;
+  const expenseItemsTotal = expenseItems.length;
+  const supplierPaymentsTotal = supplierPaymentItems.length;
+  const pagedExpenseItems = expenseItems.slice(offset, offset + limit);
+  const pagedSupplierPaymentItems = supplierPaymentItems.slice(offset, offset + limit);
 
   return { storeId, from: fromStr, to: toStr, currency: tenant.currency, missingMonthlyActuals,
     profitLoss: {
@@ -2952,7 +2953,8 @@ async function profitLossReport(ctx, url) {
       shiftCashVarianceLoss: money(shiftCashVarianceLoss),
       operatingProfit: money(operatingProfit),
     },
-    expenseItems,
+    expenseItems: pagedExpenseItems,
+    expenseItemsTotal,
     cashFlow: { cashSales: money(cashSales), electronicSales: money(electronicSales), directExpenseOutflow: money(directCashOutflow), monthlyObligationOutflow: money(monthlyCashOutflow), pendingUnpaidObligations: money(pendingDue) },
     supplierPayments: {
       initialPaid: money(supplierInitialPaid),
@@ -2960,8 +2962,16 @@ async function profitLossReport(ctx, url) {
       totalPaid: money(totalSupplierPaid),
       supplierReturnsCredit: money(supplierReturnsCreditTotal),
       supplierRefunded: money(totalSupplierRefunded),
-      count: supplierPaymentItems.length,
-      items: supplierPaymentItems,
+      count: supplierPaymentsTotal,
+      items: pagedSupplierPaymentItems,
+    },
+    pagination: {
+      offset,
+      limit,
+      expenseItemsTotal,
+      supplierPaymentsTotal,
+      hasMoreExpenses: offset + limit < expenseItemsTotal,
+      hasMoreSupplierPayments: offset + limit < supplierPaymentsTotal,
     },
     cashPosition: {
       totalCollections: money(netCollections),
@@ -4128,7 +4138,7 @@ async function financialMapReport(ctx, url) {
     } else if (item.type === 'SUPPLIER_PURCHASE') {
       totalPurchasesBilledMinor += BigInt(item.billAmount ?? 0);
     } else if (item.type === 'SUPPLIER_PAYMENT') {
-      totalSupplierPaidMinor += outAmt;
+      totalSupplierPaidMinor += outAmt - inAmt;
     } else if (item.type === 'SUPPLIER_REFUND') {
       totalSupplierRefundedMinor += inAmt;
     } else if (item.type === 'OPENING_BALANCE') {
@@ -5266,7 +5276,7 @@ async function handleApi(req, res, url) {
     let directExpMinor = 0n;
     let monthlyExpMinor = 0n;
     if (!search && canViewAccounting) {
-      const expConds = ['tenant_id = ?', 'store_id = ?'];
+      const expConds = ['tenant_id = ?', 'store_id = ?', 'deleted_at IS NULL'];
       const expArgs = [ctx.tenantId, storeId];
       if (from && to) {
         expConds.push('expense_date >= ?', 'expense_date <= ?');
@@ -5551,14 +5561,14 @@ async function handleApi(req, res, url) {
     const userId = randomUUID();
     const passwordHash = await passwordHasher.hash(input.password);
     const user = User.create({ id: userId, tenantId: id, username: input.ownerUsername, passwordHash, fullName: input.ownerName, role: 'OWNER' });
-    if (input.dailyBackupPassphrase) {
-      await persistDailyBackupMasterPassphrase(input.dailyBackupPassphrase);
-    }
     await db.transaction().execute(async (trx) => {
       const existingOwner = await trx.selectFrom('users').select('id').where('tenant_id', '=', id).where('role', '=', 'OWNER').executeTakeFirst();
       if (existingOwner) throw Object.assign(new Error('تم إنشاء حساب المدير بالفعل'), { status: 409 });
       await trx.insertInto('users').values({ id: user.id, tenant_id: user.tenantId, store_id: null, username: user.username, password_hash: user.passwordHash, full_name: user.fullName, role: user.role }).execute();
     });
+    if (input.dailyBackupPassphrase) {
+      await persistDailyBackupMasterPassphrase(input.dailyBackupPassphrase);
+    }
     await recordAudit(systemContext, { storeId, actorUserId: user.id, actorUsername: user.username, actorRole: 'OWNER', action: 'OWNER_SETUP', entityType: 'USER', entityId: user.id, summary: `إنشاء حساب مدير النظام (${user.username})` });
     if (input.dailyBackupPassphrase) {
       await ensureDailyBackup({ force: true, syncMirror: true }).catch(() => undefined);
@@ -6371,10 +6381,19 @@ function computeShiftDrawerMovements(rawDb, tenantId, storeId, startIso, endIso 
 }
 
 if (method === 'GET' && path === '/api/shifts/current') {
+    if (!ctx.hasPermission(Permissions.REPORTS_DAILY_VIEW) && !ctx.hasPermission(Permissions.POS_CHECKOUT)) {
+      throw Object.assign(new Error('غير مصرح بعرض بيانات الشيفت الحالي'), { status: 403 });
+    }
     const rawDb = database.getRawDatabase();
     const stores = await storeRepo.listByTenant(ctx);
     const requestedStore = url.searchParams.get('storeId');
+    if (requestedStore && ctx.storeId && requestedStore !== ctx.storeId) {
+      throw Object.assign(new Error('الفرع غير متاح'), { status: 403 });
+    }
     const targetStoreId = ctx.storeId ?? requestedStore ?? stores[0]?.id ?? '';
+    if (!targetStoreId || !stores.some((s) => s.id === targetStoreId)) {
+      throw Object.assign(new Error('الفرع غير متاح'), { status: 403 });
+    }
     const openShift = findOpenShiftForStore(rawDb, ctx.tenantId, targetStoreId, ctx.userId, true);
 
     if (!openShift) return json(res, 200, { currentShift: null });
@@ -6603,12 +6622,14 @@ if (method === 'GET' && path === '/api/shifts/current') {
     if (transferToSafe > 0n && !isManagerOrOwner) {
       throw Object.assign(new Error('غير مصرح للكاشير بتحويل النقدية للخزينة عند إغلاق الشيفت'), { status: 403 });
     }
-    if (transferToSafe > actualCash) {
+    const legacyHandoverCash = isManagerOrOwner
+      ? parseNonNegativeMinorInput(body.handoverCash ?? '0', 'مبلغ التسليم')
+      : 0n;
+    const effectiveTransferToSafe = hasTransferToSafe ? transferToSafe : legacyHandoverCash;
+    if (effectiveTransferToSafe > actualCash) {
       throw Object.assign(new Error('مبلغ التحويل للخزينة لا يمكن أن يتجاوز النقدية الفعلية في الدرج'), { status: 400 });
     }
-    const effectiveHandoverCash = hasTransferToSafe
-      ? transferToSafe
-      : (isManagerOrOwner ? parseNonNegativeMinorInput(body.handoverCash ?? '0', 'مبلغ التسليم') : 0n);
+    const effectiveHandoverCash = effectiveTransferToSafe;
     const nowIso = new Date().toISOString();
 
     const txResult = await db.transaction().execute(async (trx) => {
@@ -6716,27 +6737,63 @@ if (method === 'GET' && path === '/api/shifts/current') {
         throw Object.assign(new Error('هذا الشفت مغلق بالفعل'), { status: 409 });
       }
 
-      if (transferToSafe > 0n) {
-        const tenantForTransfer = await trx
+      if (effectiveTransferToSafe > 0n || varianceMinor !== 0n) {
+        const tenantForClose = await trx
           .selectFrom('tenants')
           .select('currency')
           .where('id', '=', ctx.tenantId)
           .executeTakeFirst();
-        await postJournalEntry(trx, ctx, {
-          storeId: shift.store_id,
-          currency: tenantForTransfer?.currency ?? 'EGP',
-          date: new Date(nowIso),
-          sourceType: 'TRANSFER',
-          sourceId: shift.id,
-          idempotencyKey: closeIdempotencyKey
-            ? `shift-safe-transfer:${closeIdempotencyKey}`
-            : `shift-safe-transfer:${shift.id}`,
-          description: `تحويل نقدية من الدرج إلى الخزينة عند تقفيل الشيفت (${shift.shift_number})`,
-          lines: [
-            { accountCode: '1015', side: 'DEBIT', amount: transferToSafe, memo: 'توريد نقدية للخزينة الرئيسية عند تقفيل الشيفت' },
-            { accountCode: '1010', side: 'CREDIT', amount: transferToSafe, memo: 'تحويل نقدية من الدرج للخزينة عند تقفيل الشيفت' },
-          ],
-        });
+        const closeCurrency = tenantForClose?.currency ?? 'EGP';
+        if (effectiveTransferToSafe > 0n) {
+          await postJournalEntry(trx, ctx, {
+            storeId: shift.store_id,
+            currency: closeCurrency,
+            date: new Date(nowIso),
+            sourceType: 'TRANSFER',
+            sourceId: shift.id,
+            idempotencyKey: closeIdempotencyKey
+              ? `shift-safe-transfer:${closeIdempotencyKey}`
+              : `shift-safe-transfer:${shift.id}`,
+            description: `تحويل نقدية من الدرج إلى الخزينة عند تقفيل الشيفت (${shift.shift_number})`,
+            lines: [
+              { accountCode: '1015', side: 'DEBIT', amount: effectiveTransferToSafe, memo: 'توريد نقدية للخزينة الرئيسية عند تقفيل الشيفت' },
+              { accountCode: '1010', side: 'CREDIT', amount: effectiveTransferToSafe, memo: 'تحويل نقدية من الدرج للخزينة عند تقفيل الشيفت' },
+            ],
+          });
+        }
+        const varianceIdempotencyKey = closeIdempotencyKey
+          ? `shift-close:${closeIdempotencyKey}`
+          : `shift-close:${shift.id}`;
+        if (varianceMinor < 0n) {
+          const shortageAmount = -varianceMinor;
+          await postJournalEntry(trx, ctx, {
+            storeId: shift.store_id,
+            currency: closeCurrency,
+            date: new Date(nowIso),
+            sourceType: 'SESSION_CLOSING',
+            sourceId: shift.id,
+            idempotencyKey: varianceIdempotencyKey,
+            description: `تسوية عجز درج النقدية عند تقفيل الشيفت (${shift.shift_number})${notes ? ` (${notes})` : ''}`,
+            lines: [
+              { accountCode: '6090', side: 'DEBIT', amount: shortageAmount, memo: 'عجز جرد درج النقدية عند تقفيل الشيفت' },
+              { accountCode: '1010', side: 'CREDIT', amount: shortageAmount, memo: 'تخفيض درج النقدية بقيمة العجز الفعلي' },
+            ],
+          });
+        } else if (varianceMinor > 0n) {
+          await postJournalEntry(trx, ctx, {
+            storeId: shift.store_id,
+            currency: closeCurrency,
+            date: new Date(nowIso),
+            sourceType: 'SESSION_CLOSING',
+            sourceId: shift.id,
+            idempotencyKey: varianceIdempotencyKey,
+            description: `تسوية فائض درج النقدية عند تقفيل الشيفت (${shift.shift_number})${notes ? ` (${notes})` : ''}`,
+            lines: [
+              { accountCode: '1010', side: 'DEBIT', amount: varianceMinor, memo: 'زيادة درج النقدية بقيمة الفائض الفعلي' },
+              { accountCode: '4010', side: 'CREDIT', amount: varianceMinor, memo: 'فائض جرد درج النقدية عند تقفيل الشيفت' },
+            ],
+          });
+        }
       }
 
       const remainingDrawerCash = actualCash > effectiveHandoverCash ? (actualCash - effectiveHandoverCash) : 0n;
@@ -6746,14 +6803,14 @@ if (method === 'GET' && path === '/api/shifts/current') {
         action: 'SHIFT_CLOSED',
         entityType: 'SHIFT',
         entityId: shift.id,
-        summary: `إنهاء الشيفت (${shift.shift_number}): متوقع ${expectedCashMinor.toString()}، فعلي ${actualCash.toString()}، الفارق ${varianceMinor.toString()}${transferToSafe > 0n ? `، تحويل للخزينة ${transferToSafe.toString()}` : ''}`,
+        summary: `إنهاء الشيفت (${shift.shift_number}): متوقع ${expectedCashMinor.toString()}، فعلي ${actualCash.toString()}، الفارق ${varianceMinor.toString()}${effectiveTransferToSafe > 0n ? `، تحويل للخزينة ${effectiveTransferToSafe.toString()}` : ''}`,
         metadata: {
           shiftNumber: shift.shift_number,
           expectedCash: expectedCashMinor.toString(),
           actualCash: actualCash.toString(),
           variance: varianceMinor.toString(),
           handoverCash: effectiveHandoverCash.toString(),
-          transferredToSafe: transferToSafe.toString(),
+          transferredToSafe: effectiveTransferToSafe.toString(),
           remainingDrawerCash: remainingDrawerCash.toString(),
         },
       });
@@ -6771,7 +6828,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
           actualCash: actualCash.toString(),
           variance: varianceMinor.toString(),
           handoverCash: effectiveHandoverCash.toString(),
-          transferredToSafe: transferToSafe.toString(),
+          transferredToSafe: effectiveTransferToSafe.toString(),
           remainingDrawerCash: remainingDrawerCash.toString(),
           salesCount: salesDuringShift.length,
           status: 'CLOSED',
@@ -8091,7 +8148,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
   if (method === 'POST' && path === '/api/inventory/transfer') {
     ctx.assertPermission(Permissions.INVENTORY_TRANSFER);
     const body = validate(InventoryTransferSchema, await readJson(req));
-    const transferId = randomUUID();
+    const transferId = body.idempotencyKey ?? randomUUID();
     const result = await inventory.transferStock(ctx, {
       id: transferId,
       fromStoreId: body.fromStoreId,
@@ -8100,7 +8157,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       quantity: BigInt(body.quantity),
     });
     await recordAudit(ctx, { storeId: body.fromStoreId, action: 'INVENTORY_TRANSFERRED', entityType: 'INVENTORY_TRANSFER', entityId: transferId, summary: `تحويل مخزني بين الفروع بكمية (${body.quantity})`, metadata: { fromStoreId: body.fromStoreId, toStoreId: body.toStoreId, variantId: body.variantId, quantity: body.quantity } });
-    return json(res, 201, { id: transferId, transferred: true, quantity: body.quantity, outMovementId: result.out.movementId, inMovementId: result.in.movementId });
+    return json(res, 201, { id: transferId, transferred: true, quantity: body.quantity, outMovementId: result.out.id, inMovementId: result.in.id });
   }
 
   if (method === 'POST' && path === '/api/inventory/damage') {
@@ -8114,6 +8171,22 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const qty = BigInt(body.quantity);
     const movementId = randomUUID();
     const damageResult = await db.transaction().execute(async (trx) => {
+      const existing = await trx
+        .selectFrom('stock_movements')
+        .selectAll()
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('source_type', '=', 'DAMAGE')
+        .where('source_id', '=', body.idempotencyKey)
+        .executeTakeFirst();
+      if (existing) {
+        const existingQty = BigInt(existing.quantity_delta) < 0n ? -BigInt(existing.quantity_delta) : BigInt(existing.quantity_delta);
+        return {
+          replay: true,
+          id: existing.id,
+          resultingQuantity: BigInt(existing.resulting_quantity),
+          totalLossMinor: BigInt(existing.unit_cost) * existingQty,
+        };
+      }
       const movement = await applyStockMovementInTransaction(trx, ctx, {
         id: movementId,
         storeId: body.storeId,
@@ -8141,12 +8214,14 @@ if (method === 'GET' && path === '/api/shifts/current') {
           ],
         });
       }
-      return { movement, totalLossMinor };
+      return { replay: false, id: movement.id, resultingQuantity: movement.resultingQuantity, totalLossMinor };
     });
-    await recordAudit(ctx, { storeId: body.storeId, action: 'INVENTORY_DAMAGE_RECORDED', entityType: 'STOCK_MOVEMENT', entityId: damageResult.movement.id, summary: `تسجيل تالف مخزني (${variant.sku} - كمية ${body.quantity})`, metadata: { variantId: variant.id, sku: variant.sku, quantity: body.quantity, lossAmount: damageResult.totalLossMinor.toString(), reason: body.reason ?? '' } });
-    return json(res, 201, {
-      id: damageResult.movement.id,
-      resultingQuantity: damageResult.movement.resultingQuantity.toString(),
+    if (!damageResult.replay) {
+      await recordAudit(ctx, { storeId: body.storeId, action: 'INVENTORY_DAMAGE_RECORDED', entityType: 'STOCK_MOVEMENT', entityId: damageResult.id, summary: `تسجيل تالف مخزني (${variant.sku} - كمية ${body.quantity})`, metadata: { variantId: variant.id, sku: variant.sku, quantity: body.quantity, lossAmount: damageResult.totalLossMinor.toString(), reason: body.reason ?? '' } });
+    }
+    return json(res, damageResult.replay ? 200 : 201, {
+      id: damageResult.id,
+      resultingQuantity: damageResult.resultingQuantity.toString(),
       lossAmount: moneyJson(Money.fromMinor(damageResult.totalLossMinor, tenant.currency)),
     });
   }
@@ -8160,18 +8235,43 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const variant = await variantRepo.findById(ctx, body.variantId);
     if (!variant) throw Object.assign(new Error('المنتج غير موجود'), { status: 404 });
     const targetQty = BigInt(body.targetQuantity);
-    const currentPos = await inventoryRepo.getPosition(ctx, body.storeId, variant.id);
-    const currentQty = currentPos?.quantityOnHand ?? 0n;
-    const delta = targetQty - currentQty;
-    if (delta === 0n) throw Object.assign(new Error('الكمية الفعلية مطابقة للرصيد الحالي ولا تحتاج تسوية'), { status: 400 });
-    const unitCostMoney = delta > 0n
-      ? Money.fromMinor(BigInt(body.unitCost ?? (currentPos?.wacCost.amount ?? 0n).toString()), tenant.currency)
-      : undefined;
-    if (delta > 0n && (!unitCostMoney || unitCostMoney.amount <= 0n)) {
-      throw Object.assign(new Error('الزيادة المخزنية تتطلب تحديد تكلفة الوحدة'), { status: 400 });
-    }
     const movementId = randomUUID();
     const adjustResult = await db.transaction().execute(async (trx) => {
+      const existing = await trx
+        .selectFrom('stock_movements')
+        .selectAll()
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('source_type', '=', 'ADJUSTMENT')
+        .where('source_id', '=', body.idempotencyKey)
+        .executeTakeFirst();
+      if (existing) {
+        const existingDelta = BigInt(existing.quantity_delta);
+        const existingResulting = BigInt(existing.resulting_quantity);
+        return {
+          replay: true,
+          id: existing.id,
+          previousQuantity: existingResulting - existingDelta,
+          resultingQuantity: existingResulting,
+          delta: existingDelta,
+        };
+      }
+      const posRow = await trx
+        .selectFrom('inventory_items')
+        .select(['quantity_on_hand', 'wac_cost'])
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('store_id', '=', body.storeId)
+        .where('variant_id', '=', variant.id)
+        .executeTakeFirst();
+      const currentQty = posRow ? BigInt(posRow.quantity_on_hand) : 0n;
+      const currentWac = posRow ? BigInt(posRow.wac_cost) : 0n;
+      const delta = targetQty - currentQty;
+      if (delta === 0n) throw Object.assign(new Error('الكمية الفعلية مطابقة للرصيد الحالي ولا تحتاج تسوية'), { status: 400 });
+      const unitCostMoney = delta > 0n
+        ? Money.fromMinor(BigInt(body.unitCost ?? currentWac.toString()), tenant.currency)
+        : undefined;
+      if (delta > 0n && (!unitCostMoney || unitCostMoney.amount <= 0n)) {
+        throw Object.assign(new Error('الزيادة المخزنية تتطلب تحديد تكلفة الوحدة'), { status: 400 });
+      }
       const movement = await applyStockMovementInTransaction(trx, ctx, {
         id: movementId,
         storeId: body.storeId,
@@ -8206,14 +8306,22 @@ if (method === 'GET' && path === '/api/shifts/current') {
               ],
         });
       }
-      return { movement, delta, valuationDelta };
+      return {
+        replay: false,
+        id: movement.id,
+        previousQuantity: currentQty,
+        resultingQuantity: movement.resultingQuantity,
+        delta,
+      };
     });
-    await recordAudit(ctx, { storeId: body.storeId, action: 'INVENTORY_ADJUSTED', entityType: 'STOCK_MOVEMENT', entityId: adjustResult.movement.id, summary: `تسوية جرد مخزني (${variant.sku}) من ${currentQty} إلى ${targetQty}`, metadata: { variantId: variant.id, sku: variant.sku, previousQuantity: currentQty.toString(), targetQuantity: targetQty.toString(), delta: delta.toString(), reason: body.reason ?? '' } });
-    return json(res, 201, {
-      id: adjustResult.movement.id,
-      previousQuantity: currentQty.toString(),
-      resultingQuantity: adjustResult.movement.resultingQuantity.toString(),
-      delta: delta.toString(),
+    if (!adjustResult.replay) {
+      await recordAudit(ctx, { storeId: body.storeId, action: 'INVENTORY_ADJUSTED', entityType: 'STOCK_MOVEMENT', entityId: adjustResult.id, summary: `تسوية جرد مخزني (${variant.sku}) من ${adjustResult.previousQuantity} إلى ${targetQty}`, metadata: { variantId: variant.id, sku: variant.sku, previousQuantity: adjustResult.previousQuantity.toString(), targetQuantity: targetQty.toString(), delta: adjustResult.delta.toString(), reason: body.reason ?? '' } });
+    }
+    return json(res, adjustResult.replay ? 200 : 201, {
+      id: adjustResult.id,
+      previousQuantity: adjustResult.previousQuantity.toString(),
+      resultingQuantity: adjustResult.resultingQuantity.toString(),
+      delta: adjustResult.delta.toString(),
     });
   }
 
@@ -8229,6 +8337,17 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const amountMinor = BigInt(body.amount);
     const accountLabels = { '1010': 'درج النقدية', '1015': 'الخزينة الرئيسية', '1020': 'البنك والتحصيل الإلكتروني' };
     await db.transaction().execute(async (trx) => {
+      const treasuryBalances = await computeTreasuryBalancesMinor(trx, ctx.tenantId, body.storeId);
+      const sourceBalance =
+        body.fromAccount === '1010' ? treasuryBalances.drawer
+        : body.fromAccount === '1015' ? treasuryBalances.safe
+        : treasuryBalances.bank;
+      if (amountMinor > sourceBalance) {
+        throw Object.assign(
+          new Error(`رصيد ${accountLabels[body.fromAccount]} غير كافٍ للتحويل (المتاح: ${Money.fromMinor(sourceBalance, tenant.currency).toDecimalString()} ${tenant.currency})`),
+          { status: 400 },
+        );
+      }
       await postJournalEntry(trx, ctx, {
         storeId: body.storeId,
         currency: tenant.currency,

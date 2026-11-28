@@ -144,6 +144,21 @@ test('P1/P2 financial audit fixes: cross-actor shift drawer movements, single-sh
     // Owner records drawer expense (100 EGP), cash supplier payment (200 EGP),
     // and treasury transfer (150 EGP). Cashier closes at 550 EGP -> variance = 0!
     // =========================================================================
+    // Seed opening drawer balance (1000 EGP = 100000 piasters) so treasury transfer has non-negative GL 1010 balance
+    const openBalRes = await apiJson('/api/accounting/opening-balances', {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: JSON.stringify({
+        storeId,
+        idempotencyKey: randomUUID(),
+        entryDate: new Date().toISOString().slice(0, 10),
+        cashDrawer: '100000',
+        cashSafe: '0',
+        bank: '0',
+      }),
+    });
+    assert.equal(openBalRes.status, 201);
+
     const shiftStart = await apiJson('/api/shifts/start', {
       method: 'POST',
       cookie: cashierCookie,
