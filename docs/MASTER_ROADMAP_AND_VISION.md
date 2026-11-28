@@ -2,7 +2,7 @@
 
 > **Document Status**: Active Master Reference  
 > **Target Audience**: Software Architects, Lead Engineers, and Core Contributors  
-> **Last Updated**: November 2026 (Reflecting Phase 0, 1, 2, and 3 Completion)  
+> **Last Updated**: November 2026 (Reflecting Phases 0–8 + Post-Audit Hardening through Migration 037)  
 
 ---
 
@@ -53,7 +53,8 @@ RetailOS delivers a **local-first, zero-cloud-dependency engine** that operates 
 | **Phase 5** | Financial Accounting, Purchasing, Returns & Expense Tracking | **COMPLETED** | Migrations 007–017, balanced sub-ledger postings, supplier invoices/payments/returns, linked customer returns, direct & recurring monthly expenses, 8-tier P&L + cash-flow report. |
 | **Phase 6** | Backup, Disaster Recovery & Security Hardening | **COMPLETED** | Encrypted online SQLite backup export, 4-stage atomic restore swap, recovery marker, automatic rollback, dynamic migration registry validation, `SqliteUnitOfWork`. |
 | **Phase 7** | Dashboards, Analytics & Audit Logging | **COMPLETED** | 8-Tier P&L engine, custom date ranges, top products & supplier spend analytics, SHA-256 hash-chained append-only `audit_logs` (`018_audit_logs`), 75/75 tests passing. |
-| **Phase 8** | Desktop Host Supervisor, Outbox CDC Sync & Web Operations | **COMPLETED** | `DesktopHostSupervisor` context-isolated IPC policy, `SqliteOutboxRepository` + `OutboxSyncWorker`, thermal receipt ESC/POS preview, multi-store transfers, Z-Report shift closing, and period locking. |
+| **Phase 8** | Desktop Host Supervisor, Outbox CDC Sync & Web Operations | **COMPLETED** | `DesktopHostSupervisor` context-isolated IPC policy, `SqliteOutboxRepository` + `OutboxSyncWorker`, thermal receipt ESC/POS preview, multi-store transfers (`1390`), Z-Report shift closing (`6095` `فروقات الصندوق`), and period locking. |
+| **Hardening (`020`–`037`)** | Post-Audit Security, Accounting & Licensing Controls | **COMPLETED** | Attendance (`020`), stocktakes (`021`), business timezones & single-open-shift (`023`/`032`/`033`), cash-basis expenses (`026`), supplier opening debt & refunds (`027`/`035`/`036`), offline Ed25519 licensing + recovery (`028`/`029`/`031`/`034`), unified shift variance (`6095`), CSP `form-action 'self'`, and configurable support contact (`RETAILOS_SUPPORT_WHATSAPP`). |
 
 ---
 
@@ -190,7 +191,7 @@ Package RetailOS into a cross-platform desktop application (Windows, macOS, Linu
    - Runs SQLite database locally in the user application data directory (`%APPDATA%/RetailOS/`).
    - Direct access to local USB serial/raw printers and barcode scanners.
 2. **Web App (`apps/web`)**:
-   - Modern React/Vite dashboard using Tailwind CSS and lightweight UI components.
+   - Local Arabic RTL web application served over `127.0.0.1` (`server.mjs` + vanilla ESM UI in `public/app.js`) with Same-Origin CSRF checks and strict CSP (`form-action 'self'`).
    - Touch- and keyboard-optimized POS interface.
    - Executive analytics, inventory transfers, and multi-store reporting.
 3. **Background Sync Worker (`packages/infrastructure/src/sync/`)**:

@@ -308,7 +308,7 @@ test('Phase 2 audit fixes (Items 1-7, 9-14): shift GL reconciliation, handover s
     assert.equal(crossStoreShift.status, 403);
 
     // Item 1 & Item 2: POST /api/shifts/end
-    // Start Shift 1 with 100000; close with actualCash=90000 (shortage -10000 -> Dr 6090/Cr 1010) & legacy handoverCash=30000 (Dr 1015/Cr 1010)
+    // Start Shift 1 with 100000; close with actualCash=90000 (shortage -10000 -> Dr 6095/Cr 1010) & legacy handoverCash=30000 (Dr 1015/Cr 1010)
     const sh1Start = await api('/api/shifts/start', {
       method: 'POST',
       body: JSON.stringify({ storeId: store1Id, openingCash: '100000' }),
@@ -341,7 +341,7 @@ test('Phase 2 audit fixes (Items 1-7, 9-14): shift GL reconciliation, handover s
     assert.equal(sh1End.body.shift.transferredToSafe, '30000');
     assert.equal(sh1End.body.shift.remainingDrawerCash, '60000');
 
-    // Start Shift 2 (inherits 60000 opening cash) and close with OVERAGE +5000 (actual=65000 -> Dr 1010/Cr 4010)
+    // Start Shift 2 (inherits 60000 opening cash) and close with OVERAGE +5000 (actual=65000 -> Dr 1010/Cr 6095)
     const sh2Start = await api('/api/shifts/start', {
       method: 'POST',
       body: JSON.stringify({ storeId: store1Id }),
@@ -370,8 +370,9 @@ test('Phase 2 audit fixes (Items 1-7, 9-14): shift GL reconciliation, handover s
     };
     assert.equal(accNet(tbAfterShifts.body, '1010'), 65000n);
     assert.equal(accNet(tbAfterShifts.body, '1015'), 80000n);
-    assert.equal(accNet(tbAfterShifts.body, '6090'), 10000n);
-    assert.equal(-accNet(tbAfterShifts.body, '4010'), 5000n);
+    assert.equal(accNet(tbAfterShifts.body, '6095'), 5000n);
+    assert.equal(accNet(tbAfterShifts.body, '6090'), 0n);
+    assert.equal(accNet(tbAfterShifts.body, '4010'), 0n);
 
     // Item 11 (part A): profitLossReport.cashPosition.netCashRemaining includes shiftCashVarianceLoss (+5000 net loss)
     // openingCashIn (350000) - shiftCashVarianceLoss (10000 - 5000 = 5000) = 345000

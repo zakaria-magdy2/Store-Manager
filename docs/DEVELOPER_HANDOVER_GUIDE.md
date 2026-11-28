@@ -187,12 +187,51 @@ When tests or repositories read `BIGINT` columns, normalize the runtime value wi
 
 ---
 
-## 4. Current State & Where to Resume
+## 4. Current State, Migrations (`001`–`037`), Chart of Accounts & Endpoints
 
 All contributions must follow the lint, unit-test, integration-test, and merge
 rules in [`docs/QUALITY_GATES.md`](QUALITY_GATES.md).
 
-- **Completed Phases**:
+### 4.1 Chart of Accounts (`accountDefaults` in `accounting-journal.executor.ts`)
+
+Missing accounts are auto-created idempotently per tenant on journal posting:
+
+| Code | Account Name (Arabic) | Type | Normal Balance | Purpose |
+|---|---|---|---|---|
+| `1010` | درج النقدية | `ASSET` | `DEBIT` | POS cash drawer balance |
+| `1015` | الخزينة | `ASSET` | `DEBIT` | Store safe / vault treasury |
+| `1020` | البنك والتحصيل الإلكتروني | `ASSET` | `DEBIT` | Card / wallet / bank clearing |
+| `1300` | المخزون | `ASSET` | `DEBIT` | Inventory valuation at WAC |
+| `1390` | حساب تسوية التحويلات بين الفروع | `ASSET` | `DEBIT` | Inter-branch transfer clearing (nets to `0` across branches) |
+| `2010` | مستحقات التجار | `LIABILITY` | `CREDIT` | Supplier payables & opening debt |
+| `2020` | التزامات مستحقة | `LIABILITY` | `CREDIT` | Accrued liabilities (settled cash-basis) |
+| `3010` | رأس المال والأرصدة الافتتاحية | `EQUITY` | `CREDIT` | Opening cash, inventory, and supplier debt equity offset |
+| `4010` | إيرادات المبيعات | `REVENUE` | `CREDIT` | Net sales revenue (sales & customer returns) |
+| `5010` | تكلفة البضاعة المباعة | `EXPENSE` | `DEBIT` | COGS at historical WAC snapshot |
+| `5090` | فروق تكلفة المورد والمخزون | `EXPENSE` | `DEBIT` | Supplier return cost variance, damage, & stocktake adjustments |
+| `6090` | مصروفات تشغيل عامة | `EXPENSE` | `DEBIT` | Direct daily expenses & cash-basis monthly obligation payments |
+| `6095` | فروقات الصندوق | `EXPENSE` | `DEBIT` | Cash drawer shortage (`Dr 6095 / Cr 1010`) & overage (`Dr 1010 / Cr 6095`) on shift close |
+
+### 4.2 Registered SQLite Migrations (`001`–`037`)
+
+All 37 migrations in `packages/infrastructure/src/database/migrator.ts` (`packages/infrastructure/src/database/migrations/`):
+- `001`–`006`: `001_initial_foundation`, `002_identity_sessions`, `003_catalog_inventory`, `004_pos_checkout`, `005_pos_checkout_ordering`, `006_tenant_relationship_guards`.
+- `007`–`019`: `007_suppliers_purchases`, `008_product_service_kind`, `009_supplier_purchase_items`, `010_supplier_journal_idempotency`, `011_expense_idempotency`, `012_customer_returns`, `013_monthly_expense_safety`, `014_supplier_returns`, `015_employee_profiles`, `016_products_require_stock`, `017_product_variants_metadata`, `018_audit_logs`, `019_enterprise_accounting_and_indexes`.
+- `020`–`029`: `020_attendance_schedule`, `021_stocktake_sessions`, `022_purchase_retail_pricing`, `023_business_timezone_shifts_sequences`, `024_stress_hardening_expenses_and_shifts`, `025_customer_return_exchange_flag`, `026_accounting_cash_basis_and_supplier_invoice_index`, `027_supplier_refunds`, `028_system_licensing`, `029_system_licensing_guard`.
+- `030`–`037`: `030_editable_purchases_payments_expenses`, `031_password_reset_tokens`, `032_single_open_shift_per_store`, `033_shift_reconciliation_status`, `034_clock_reset_recovery`, `035_supplier_opening_debt`, `036_opening_debt_uniqueness`, `037_supplier_payments_purchase_index`.
+
+### 4.3 Web Server API Endpoints (`apps/web/server.mjs`)
+
+- **Bootstrap, Auth & Licensing**: `GET /api/bootstrap`, `GET /api/license/status`, `POST /api/license/activate`, `POST /api/license/reset-clock`, `POST /api/setup`, `POST /api/login`, `POST /api/logout`, `POST /api/account/password`, `POST /api/auth/vendor-password-reset`, `POST /api/internal/shutdown`.
+- **Dashboard & Paged History**: `GET /api/data`, `GET /api/sales`, `GET /api/sales/:id`, `GET /api/sales/:id/receipt`, `GET /api/purchases`, `GET /api/journal-entries`, `GET /api/customer-returns`, `GET /api/expenses`, `GET /api/audit-logs`.
+- **Reports & Exports**: `GET /api/reports/profit-loss`, `GET /api/reports/top-products`, `GET /api/reports/purchases`, `GET /api/reports/financial-map`, `GET /api/reports/trial-balance`, `GET /api/reports/growth-forecast`, `GET /api/reports/export.csv`.
+- **Shifts & Attendance**: `GET /api/shifts/current`, `GET /api/shifts`, `GET /api/shifts/:id/sales`, `POST /api/shifts/start`, `POST /api/shifts/end`, `POST /api/attendance/check-in`, `GET /api/attendance/history`.
+- **Users, Stores, Catalog & Inventory**: `POST /api/users`, `PATCH /api/users/:id`, `PATCH /api/users/shift-schedule`, `POST /api/stores`, `PATCH /api/stores/:id`, `POST /api/categories`, `PATCH /api/categories/:id`, `POST /api/products`, `GET /api/products/:id/image`, `PATCH /api/products/:id`, `DELETE /api/products/:id`, `DELETE /api/variants/:id`, `POST /api/inventory/transfer`, `POST /api/inventory/damage`, `POST /api/inventory/adjust`, `GET /api/inventory/opening-template.xlsx`, `POST /api/inventory/opening-import/preview`, `POST /api/inventory/opening-import/commit`, deprecated `410` `/api/inventory/receive*`.
+- **Stocktake Sessions**: `GET /api/stocktakes`, `POST /api/stocktakes`, `GET /api/stocktakes/:id`, `GET /api/stocktakes/:id/export.csv`, `PATCH /api/stocktakes/:id/settings`, `PATCH /api/stocktakes/:id/lines`, `POST /api/stocktakes/:id/commit`, `POST /api/stocktakes/:id/cancel`.
+- **POS, Suppliers, Expenses & Accounting**: `POST /api/checkout`, `GET /api/checkout/status/:idempotencyKey`, `POST /api/sales/:id/returns`, `POST /api/sales/:id/exchange`, `POST /api/suppliers`, `PATCH /api/suppliers/:id`, `PATCH /api/suppliers/:id/archive`, `POST /api/purchases`, `PATCH /api/purchases/:id`, `POST /api/purchases/:id/payments`, `PATCH/DELETE /api/purchases/:id/payments/:paymentId`, `POST /api/purchases/:id/returns`, `POST /api/suppliers/:id/refunds`, `POST /api/suppliers/opening-debt`, `PATCH /api/suppliers/opening-debt/:id`, `POST /api/expenses`, `PATCH/DELETE /api/expenses/:id`, `POST /api/recurring-expenses`, `PATCH /api/recurring-expenses/:id`, `POST /api/recurring-expenses/:id/actual`, `POST /api/monthly-expenses/:id/payments`, `POST /api/accounting/treasury-transfer`, `POST /api/accounting/shift-close`, `POST /api/accounting/periods/close`, `POST /api/accounting/opening-balances`.
+- **Encrypted Backups & Restore**: `GET /api/backups/daily`, `GET /api/backups/daily/:filename`, `POST /api/backups/daily/key-export`, `POST /api/backups/daily/master-key`, `POST /api/backups/daily/run-now`, `POST /api/backups/settings`, `POST /api/backups/mirror/sync-now`, `POST /api/backups/daily/restore`, `POST /api/backups/export`, `POST /api/backups/restore`, `POST /api/dev/reset-operational-data`.
+
+### 4.4 Historical Phase Summary (`0`–`8`)
   - **Phase 0–8 (All Core Architecture Phases Completed)**:
     - **Phase 0**: Architecture Blueprint v2.5 (`docs/architecture/retailos_architecture_blueprint.md`).
     - **Phase 1**: Monorepo, Strict TypeScript, `@retailos/core` Money VO, SQLite WAL manager, Initial Migrations.

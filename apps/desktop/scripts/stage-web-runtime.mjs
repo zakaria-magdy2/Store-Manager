@@ -158,6 +158,7 @@ const requiredPaths = [
   join(stageWebDir, 'public', 'index.html'),
   join(stageWebDir, 'public', 'app.js'),
   join(stageWebDir, 'public', 'carton-presets.mjs'),
+  join(stageWebDir, 'public', 'support-config.mjs'),
   join(stageWebDir, 'public', 'styles.css'),
   join(
     stageWebDir,

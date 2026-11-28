@@ -11,13 +11,19 @@ import {
   buildMultiCartonDistribution,
   mergeDuplicateSkuNewProducts,
 } from '../public/carton-presets.mjs';
+import { resolveSupportWhatsappConfig } from '../public/support-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rawAppSource = await readFile(join(here, '..', 'public', 'app.js'), 'utf8');
-const appSource = rawAppSource.replace(
-  /^\s*import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/carton-presets\.mjs['"];?\s*/u,
-  '',
-);
+const appSource = rawAppSource
+  .replace(
+    /^\s*import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/carton-presets\.mjs['"];?\s*/u,
+    '',
+  )
+  .replace(
+    /^\s*import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/support-config\.mjs['"];?\s*/u,
+    '',
+  );
 
 function createElement(id = '') {
   const listeners = {};
@@ -115,6 +121,7 @@ function loadApp(routes) {
     QUICK_COLORS,
     buildMultiCartonDistribution,
     mergeDuplicateSkuNewProducts,
+    resolveSupportWhatsappConfig,
   };
   windowStub.document = documentStub;
   vm.createContext(context);

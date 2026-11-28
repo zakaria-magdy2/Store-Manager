@@ -49,7 +49,7 @@
 - **Status**: Approved
 - **Context**: The business requires verifiable, auditable financial statements (Gross Sales, Net Sales, Gross Profit, Operating Expenses, Operating Profit) and cash reconciliation.
 - **Decision**: Implement an integrated double-entry sub-ledger with standard accounts, immutable posted journal entries, reversal-based corrections, and balanced debit/credit checks ($\sum \text{Debits} = \sum \text{Credits}$).
-- **Consequences**: Complete auditability; separate tracking of POS Cash Drawer (`1010`), Store Safe Treasury (`1015`), and Bank Clearing (`1020`).
+- **Consequences**: Complete auditability; separate tracking of POS Cash Drawer (`1010`), Store Safe Treasury (`1015`), Bank Clearing (`1020`), Inter-Branch Transfer Clearing (`1390`), and Cash Drawer Variance (`6095` — `فروقات الصندوق` for both shortages and overages).
 
 ---
 
@@ -94,7 +94,7 @@
   3. **Reporting Amortization**: The daily report divides the confirmed amount over the days in that month ($N_{days} \in \{28, 29, 30, 31\}$) strictly in memory/queries. Zero daily journal entries are written.
   4. **Missing Values**: If un-entered, the system calculates $\$0.00$ and displays an actionable warning banner. Fictitious values are never invented.
   5. **Payment Decoupling**: Paying a bill settles the liability (`Debit 2020 / Credit Cash/Bank`) and shows in the Cash Flow Panel, never deducting from profit on payment day.
-- **Consequences**: Drastically simpler operational workflow, zero ledger bloat, 100% audit integrity.
+  - **Post-Phase Cash-Basis Settlement Update (`026_accounting_cash_basis_and_supplier_invoice_index`)**: Monthly recurring obligations are now settled on a strict cash basis when paid (`Dr 6090 Expense / Cr Cash or Bank`) rather than upfront accrual on `2020`, keeping Trial Balance, P&L, and Financial Map reconciled without accrual mismatch.
 
 ---
 

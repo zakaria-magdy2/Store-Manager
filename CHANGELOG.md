@@ -2,6 +2,17 @@
 
 All notable changes, architectural decisions, and milestones for this project will be documented in this file.
 
+## [Post-fa5289e Hardening: Unified Shift Variance (`6095`), CSP `form-action`, Centralized Support Config & Docs Sync] - 2026-11-28
+
+### Changed & Fixed
+- **Dedicated Cash Variance Account (`6095` — `فروقات الصندوق`)**: Added `['6095', 'فروقات الصندوق', 'EXPENSE', 'DEBIT']` to `accountDefaults` in `packages/infrastructure/src/database/repositories/accounting-journal.executor.ts` so existing and new databases auto-create `6095` on demand (like `1390`). Both cash drawer shortages (`Dr 6095 / Cr 1010`) and cash drawer overages (`Dr 1010 / Cr 6095`) now post exclusively to `6095` instead of `6090` or `4010` (Sales Revenue). `profitLossReport` supports both `6095` and legacy historical `6090`/`4010` `SESSION_CLOSING` entries.
+- **Single-Path Shift Variance Idempotency Across `/api/shifts/end` and `/api/accounting/shift-close`**: Unified both endpoints in `apps/web/server.mjs` to use shift-scoped `idempotencyKey = "shift-close:<shiftId>"` (`sourceId = shift.id`). Calling `/api/shifts/end` then `/api/accounting/shift-close` or vice versa posts the drawer variance journal entry at most once per shift, returning `{ alreadyRecorded: true }` (`200`) on duplicate/post-close accounting requests and skipping duplicate `SESSION_CLOSING` posting during shift end.
+- **Content Security Policy (`form-action 'self'`)**: Added `form-action 'self'` to `securityHeaders()` in `apps/web/server.mjs`.
+- **Centralized Configurable Support WhatsApp Contact**: Added `apps/web/public/support-config.mjs` (`resolveSupportWhatsappConfig`, default `'01200562966'`), wired optional `RETAILOS_SUPPORT_WHATSAPP` / `options.supportWhatsappPhone` into `/api/bootstrap` and `/api/data` in `apps/web/server.mjs`, updated `apps/web/public/app.js` + `apps/web/build.mjs` + `apps/web/package.json` + `apps/desktop/scripts/stage-web-runtime.mjs` + `apps/web/tests/license-ui-resilience.test.mjs`.
+- **Tests & Documentation**: Updated `apps/web/tests/phase2-audit-fixes.test.mjs`, added `apps/web/tests/post-fa5289e-hardening.test.mjs` covering both shift-close orders (`1000` -> `900` => `6095 = 100`, `1010 = 900`, `6090 = 0`, `4010 = 0`, balanced TB), legacy DB `6095` auto-creation, CSP `form-action 'self'`, and custom support WhatsApp configuration; synchronized project Markdown documentation (`README.md`, `PROJECT_CONTEXT.md`, `ROADMAP.md`, `docs/DEVELOPER_HANDOVER_GUIDE.md`, `docs/SECURITY_POLICY.md`, `docs/MASTER_ROADMAP_AND_VISION.md`, `CHANGELOG.md`) with migrations `001`–`037`, the 13-account Chart of Accounts, and all current API endpoints.
+
+---
+
 ## [Phase 7 & Phase 8 Completion: Tamper-Evident Audit Logging, Outbox CDC Sync, Desktop Host Supervisor & Full Test/Linter Expansion] - 2026-11-07
 
 ### Added

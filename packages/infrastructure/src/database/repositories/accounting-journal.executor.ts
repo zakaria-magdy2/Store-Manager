@@ -23,6 +23,7 @@ export const accountDefaults = [
   ['5010', 'تكلفة البضاعة المباعة', 'EXPENSE', 'DEBIT'],
   ['5090', 'فروق تكلفة المورد والمخزون', 'EXPENSE', 'DEBIT'],
   ['6090', 'مصروفات تشغيل عامة', 'EXPENSE', 'DEBIT'],
+  ['6095', 'فروقات الصندوق', 'EXPENSE', 'DEBIT'],
 ] as const;
 
 function conflict(message: string): Error {

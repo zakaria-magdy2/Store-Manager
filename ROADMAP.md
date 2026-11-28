@@ -23,7 +23,7 @@ Welcome to the RetailOS engineering workspace. All architectural decisions, comp
    - The authoritative architectural blueprint specifying the full retail operating model.
 
 5. 📋 **[Project Master Context & Tracking](PROJECT_CONTEXT.md)**:
-   - Real-time milestone status, completed gates, and test metrics.
+   - Real-time milestone status, migrations `001`–`037`, and verified gate results.
 
 ---
 
