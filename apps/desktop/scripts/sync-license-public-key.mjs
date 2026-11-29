@@ -1,8 +1,8 @@
 import { createPublicKey } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileIfPresent } from './read-file-if-present.mjs';
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const desktopDir = dirname(scriptsDir);
@@ -48,9 +48,7 @@ const expectedContent = [
 ].join('\n');
 
 const checkOnly = process.argv.includes('--check');
-const currentContent = existsSync(generatedTargetPath)
-  ? await readFile(generatedTargetPath, 'utf8')
-  : null;
+const currentContent = await readFileIfPresent(generatedTargetPath, 'utf8');
 
 if (checkOnly) {
   if (currentContent !== expectedContent) {

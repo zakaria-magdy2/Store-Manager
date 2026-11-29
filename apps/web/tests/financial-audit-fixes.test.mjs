@@ -285,13 +285,23 @@ test('P1/P2 financial audit fixes: cross-actor shift drawer movements, single-sh
     assert.equal(historyOpen.body.shifts[0].expectedCash, '90000');
 
     // 1e. CASHIER closes shift with actualCash = 90000 -> variance MUST be 0!
-    const closeRes = await apiJson('/api/shifts/end', {
+    const forbiddenHandoverRes = await apiJson('/api/shifts/end', {
       method: 'POST',
       cookie: cashierCookie,
       body: JSON.stringify({
         shiftId: shiftStart.body.shift.id,
         actualCash: '90000',
         handoverCash: '90000',
+      }),
+    });
+    assert.equal(forbiddenHandoverRes.status, 403);
+    const closeRes = await apiJson('/api/shifts/end', {
+      method: 'POST',
+      cookie: cashierCookie,
+      body: JSON.stringify({
+        shiftId: shiftStart.body.shift.id,
+        actualCash: '90000',
+        handoverCash: '0',
       }),
     });
     assert.equal(closeRes.status, 200);
@@ -714,10 +724,16 @@ test('P1/P2 financial audit fixes: cross-actor shift drawer movements, single-sh
     const auditExchange = await apiJson('/api/audit-logs?action=SALE_EXCHANGED&limit=5', { cookie: dayOwnerCookie });
     assert.ok(auditExchange.body.entries.some((e) => e.entityId === exchangeRes.body.saleId && e.action === 'SALE_EXCHANGED'));
 
-    const closeExShift = await apiJson('/api/shifts/end', {
+    const forbiddenExchangeHandover = await apiJson('/api/shifts/end', {
       method: 'POST',
       cookie: cashierCookie,
       body: JSON.stringify({ shiftId: exchangeShiftStart.body.shift.id, actualCash: '65000', handoverCash: '65000' }),
+    });
+    assert.equal(forbiddenExchangeHandover.status, 403);
+    const closeExShift = await apiJson('/api/shifts/end', {
+      method: 'POST',
+      cookie: cashierCookie,
+      body: JSON.stringify({ shiftId: exchangeShiftStart.body.shift.id, actualCash: '65000', handoverCash: '0' }),
     });
     assert.equal(closeExShift.status, 200);
 

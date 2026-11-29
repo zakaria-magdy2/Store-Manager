@@ -102,15 +102,15 @@ if (exeOverride) {
       throw new Error(`Windows desktop build failed: ${build.error?.message ?? build.status}`);
     }
   }
-  const candidate = join(releaseDir, 'win-unpacked', 'RetailOS.exe');
+  const candidate = join(releaseDir, 'win-unpacked', 'Raff.exe');
   if (!existsSync(candidate)) {
-    throw new Error('RetailOS.exe not found in release/win-unpacked/. Run desktop:dist:win first.');
+    throw new Error('Raff.exe not found in release/win-unpacked/. Run desktop:dist:win first.');
   }
   targetExe = candidate;
 }
 
-if (!existsSync(targetExe) || basename(targetExe).toLowerCase() !== 'retailos.exe') {
-  throw new Error(`Expected an existing RetailOS.exe, received: ${targetExe}`);
+if (!existsSync(targetExe) || !['raff.exe', 'retailos.exe'].includes(basename(targetExe).toLowerCase())) {
+  throw new Error(`Expected an existing Raff.exe, received: ${targetExe}`);
 }
 
 const tempSandbox = await mkdtemp(join(tmpdir(), 'retailos-accept-'));
@@ -167,7 +167,7 @@ async function launchDesktop() {
     childStderr = `${childStderr}${chunk}`.slice(-8_000);
   });
   if (!(Number.isInteger(child.pid) && child.pid > 0)) {
-    throw new Error('Failed to capture spawned RetailOS.exe PID');
+    throw new Error('Failed to capture spawned Raff.exe PID');
   }
   unverifiedMainPid = child.pid;
   const spawnedChild = child;
@@ -175,7 +175,7 @@ async function launchDesktop() {
     spawnedChild.once('exit', (code, signal) => {
       const diagnostics = [childStdout, childStderr].filter(Boolean).join('\n').trim();
       reject(new Error(
-        `RetailOS.exe exited before process identity verification (code=${code}, signal=${signal ?? 'none'})${diagnostics ? `\n${diagnostics}` : ''}`,
+        `Raff.exe exited before process identity verification (code=${code}, signal=${signal ?? 'none'})${diagnostics ? `\n${diagnostics}` : ''}`,
       ));
     });
   });
@@ -189,7 +189,7 @@ async function launchDesktop() {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`RetailOS.exe exited before server readiness (code=${child.exitCode})`);
+      throw new Error(`Raff.exe exited before server readiness (code=${child.exitCode})`);
     }
     try {
       if (existsSync(controlFilePath)) {

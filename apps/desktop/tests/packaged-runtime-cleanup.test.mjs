@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
+import { readFileIfPresent } from '../scripts/read-file-if-present.mjs';
 import {
   assertSafeTestEnvironment,
   captureSpawnedMainIdentity,
@@ -1380,5 +1381,36 @@ test('validateServerProcessOwnership verifies live parent identity and rejects P
     assert.equal(existsSync(sentinel), true);
   } finally {
     await rm(sandboxUnverifiedRoot, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+test('[P1-9] packaged runtime scripts target Raff.exe and listRunningRetailOsPids detects Raff.exe', async () => {
+  const table = new Map([
+    [5100, { pid: 5100, parentPid: 100, name: 'Raff.exe', executablePath: 'C:\\Program Files\\Raff\\Raff.exe', commandLine: null, creationDate: '2026-11-29T00:00:00.0000000Z' }],
+    [5101, { pid: 5101, parentPid: 100, name: 'RetailOS.exe', executablePath: 'C:\\Temp\\RetailOS.exe', commandLine: null, creationDate: '2026-11-29T00:00:00.0000000Z' }],
+    [5102, { pid: 5102, parentPid: 100, name: 'explorer.exe', executablePath: 'C:\\Windows\\explorer.exe', commandLine: null, creationDate: '2026-11-29T00:00:00.0000000Z' }],
+  ]);
+  const res = listRunningRetailOsPids({ queryProcessTable: () => table, platform: 'win32' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.pids.sort((a, b) => a - b), [5100, 5101]);
+
+  const packagedScriptUrl = new URL('../scripts/test-packaged-runtime.mjs', import.meta.url);
+  const acceptanceScriptUrl = new URL('../scripts/test-installed-acceptance.mjs', import.meta.url);
+  const packagedSrc = await readFile(packagedScriptUrl, 'utf8');
+  const acceptanceSrc = await readFile(acceptanceScriptUrl, 'utf8');
+  assert.match(packagedSrc, /join\(unpackedSourceDir,\s*'Raff\.exe'\)/);
+  assert.doesNotMatch(packagedSrc, /join\(unpackedSourceDir,\s*'RetailOS\.exe'\)/);
+  assert.match(acceptanceSrc, /'win-unpacked',\s*'Raff\.exe'/);
+});
+
+test('[CodeQL-ج] public key sync helper returns null for a missing generated file and reads an existing file', async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'retailos-license-key-read-'));
+  const missingPath = join(sandbox, 'generated-key.mjs');
+  try {
+    assert.equal(await readFileIfPresent(missingPath, 'utf8'), null);
+    await writeFile(missingPath, 'test-key-content', 'utf8');
+    assert.equal(await readFileIfPresent(missingPath, 'utf8'), 'test-key-content');
+  } finally {
+    await rm(sandbox, { recursive: true, force: true }).catch(() => undefined);
   }
 });

@@ -171,6 +171,7 @@ const state = {
   isSaving: false,
   report: null,
   reportKey: null,
+  reportOffset: 0,
   reportFrom: null,
   reportTo: null,
   productStats: null,
@@ -1539,6 +1540,9 @@ function shellView() {
   const isCashier = state.data.user.role === 'CASHIER' || Boolean(state.data.capabilities.cashierMode);
   const cashierAllowedPages = ['pos', 'inventory', 'sales'];
   const visibleNavItems = isCashier ? navItems.filter((item) => cashierAllowedPages.includes(item.id)) : navItems;
+  const mobileNavItems = visibleNavItems
+    .filter((item) => ['pos', 'sales', 'inventory', 'reports'].includes(item.id))
+    .filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting);
   const pageTitle = navItems.find((item) => item.id === state.page)?.label ?? extraPageTitles[state.page] ?? 'الرئيسية';
   const menuExtraItems = `${state.data.capabilities.canManageUsers ? `<button type="button" class="account-menu-item" role="menuitem" data-page="users">${icon('users', 17)}<span>المستخدمون وسجل الحضور</span></button>` : ''}${state.data.capabilities.canManageBackups ? `<button type="button" class="account-menu-item" role="menuitem" data-page="backups">${icon('store', 17)}<span>النسخ الاحتياطي اليومي</span></button>` : ''}<button type="button" class="account-menu-item" role="menuitem" data-page="license">${icon('clock', 17)}<span>الاشتراك والترخيص</span></button>${state.data.capabilities.canViewAuditLogs ? `<button type="button" class="account-menu-item" role="menuitem" data-page="audit-logs">${icon('scan', 17)}<span>سجل المراجعة والأمان</span></button>` : ''}`;
   const activeShift = state.data.activeShift;
@@ -1571,9 +1575,9 @@ function shellView() {
   const searchShortcutLabel = /mac/i.test(navigator.platform || '') ? '⌘ K' : 'Ctrl+K';
   const selectedStore = state.data.stores.find((store) => store.id === state.data.selectedStoreId) ?? state.data.stores[0];
   const storeControlMarkup = state.data.stores.length > 1
-    ? `<label class="store-select-wrap">${icon('store', 16)}<select id="store-select" ${state.data.user.storeId ? 'disabled' : ''}>${state.data.stores.map((store) => `<option value="${store.id}" ${store.id === state.data.selectedStoreId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('')}</select><span class="select-arrow" aria-hidden="true">${icon('chevron', 14)}</span></label>`
+      ? `<label class="store-select-wrap">${icon('store', 16)}<select id="store-select" ${state.data.user.storeId ? 'disabled' : ''}>${state.data.stores.map((store) => `<option value="${escapeHtml(store.id)}" ${store.id === state.data.selectedStoreId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('')}</select><span class="select-arrow" aria-hidden="true">${icon('chevron', 14)}</span></label>`
     : `<div class="store-select-wrap store-badge-static" title="${escapeHtml(selectedStore?.name ?? '')}">${icon('store', 16)}<span class="store-badge-name">${escapeHtml(selectedStore?.name ?? '')}</span></div>`;
-  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${item.id}" aria-label="${item.label}" title="${item.label}">${icon(item.icon, 19)}<span>${item.label}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${roleLabel(state.data.user.role)}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${pageTitle}</div><h1>${pageTitle}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="ابحث عن منتج أو فاتورة..." value="${escapeHtml(state.query)}"><kbd>${searchShortcutLabel}</kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount > 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount > 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount > 0 ? `<span class="notif-count-badge">${totalAlertsCount > 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main>`;
+  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${escapeHtml(roleLabel(state.data.user.role))}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${escapeHtml(pageTitle)}</div><h1>${escapeHtml(pageTitle)}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="ابحث عن منتج أو فاتورة..." value="${escapeHtml(state.query)}"><kbd>${searchShortcutLabel}</kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount > 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount > 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount > 0 ? `<span class="notif-count-badge">${totalAlertsCount > 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main><nav class="mobile-bottom-nav" aria-label="التنقل الرئيسي">${mobileNavItems.map((item) => `<button type="button" class="mobile-nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-current="${state.page === item.id ? 'page' : 'false'}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span></button>`).join('')}</nav>`;
 }
 
 function roleLabel(role) {
@@ -1607,17 +1611,45 @@ function pageView() {
 function userRoleLabel(role) {
   return ({ OWNER: '\u0645\u0627\u0644\u0643 \u0627\u0644\u0646\u0638\u0627\u0645', STORE_MANAGER: '\u0645\u062f\u064a\u0631 \u0641\u0631\u0639', CASHIER: '\u0643\u0627\u0634\u064a\u0631', AUDITOR: '\u0645\u0631\u0627\u062c\u0639' })[role] ?? role;
 }
+const auditActionLabels = {
+  ACCOUNTING_PERIOD_CLOSED: 'إقفال فترة محاسبية', ATTENDANCE_CHECK_IN: 'تسجيل الحضور',
+  AUTH_LOGIN_FAILED: 'محاولة دخول فاشلة', AUTH_LOGIN_SUCCESS: 'تسجيل الدخول بنجاح', AUTH_LOGOUT: 'تسجيل الخروج',
+  BACKUP_EXPORTED: 'تصدير نسخة احتياطية', BACKUP_MIRROR_SYNCED: 'مزامنة النسخة الخارجية', BACKUP_SETTINGS_UPDATED: 'تحديث إعدادات النسخ الاحتياطي',
+  CATEGORY_UPDATED: 'تحديث تصنيف', CLOCK_WATERMARK_RESET_BY_VENDOR_TOKEN: 'إعادة ضبط وقت النظام بترخيص المورد',
+  DAILY_BACKUP_CREATED: 'إنشاء نسخة يومية', DAILY_BACKUP_KEY_EXPORT_FAILED: 'فشل تصدير مفتاح النسخة اليومية',
+  DAILY_BACKUP_KEY_EXPORTED: 'تصدير مفتاح النسخة اليومية', DAILY_BACKUP_MASTER_KEY_FAILED: 'فشل تعيين مفتاح النسخ الاحتياطي',
+  DAILY_BACKUP_MASTER_KEY_SET: 'تعيين مفتاح النسخ الاحتياطي', DAILY_BACKUP_MASTER_KEY_UPDATED: 'تحديث مفتاح النسخ الاحتياطي',
+  DEV_OPERATIONAL_DATA_RESET: 'إعادة ضبط بيانات التشغيل التجريبية', EXPENSE_DELETED: 'حذف مصروف', EXPENSE_UPDATED: 'تعديل مصروف',
+  INVENTORY_ADJUSTED: 'تسوية مخزون', INVENTORY_DAMAGE_RECORDED: 'تسجيل تالف مخزون', INVENTORY_TRANSFERRED: 'تحويل مخزون بين الفروع',
+  LICENSE_ACTIVATED: 'تفعيل الترخيص', OPENING_BALANCE_POSTED: 'تسجيل أرصدة افتتاحية', OPENING_INVENTORY_IMPORTED: 'استيراد مخزون افتتاحي',
+  OWNER_PASSWORD_RESET_BY_VENDOR_TOKEN: 'إعادة تعيين كلمة مرور المالك بترخيص المورد', OWNER_SETUP: 'إعداد حساب المالك',
+  PASSWORD_CHANGED: 'تغيير كلمة المرور', PRODUCT_CREATED: 'إضافة منتج', PRODUCT_UPDATED: 'تعديل منتج',
+  PURCHASE_RECORDED: 'تسجيل فاتورة شراء', PURCHASE_UPDATED: 'تعديل فاتورة شراء', RECURRING_OBLIGATION_UPDATED: 'تعديل التزام شهري',
+  SALE_COMPLETED: 'إتمام عملية بيع', SALE_EXCHANGED: 'استبدال منتج', SHIFT_CLOSED: 'إغلاق شيفت', SHIFT_SCHEDULE_UPDATED: 'تعديل جدول الشيفتات',
+  STOCKTAKE_CANCELLED: 'إلغاء جلسة جرد', STOCKTAKE_COMMITTED: 'اعتماد الجرد', STOCKTAKE_CREATED: 'بدء جلسة جرد',
+  STORE_CREATED: 'إضافة فرع', STORE_UPDATED: 'تعديل فرع', SUPPLIER_OPENING_DEBT_RECORDED: 'تسجيل مديونية افتتاحية لتاجر',
+  SUPPLIER_OPENING_DEBT_UPDATED: 'تعديل مديونية افتتاحية لتاجر', SUPPLIER_PAYMENT_DELETED: 'حذف سداد تاجر',
+  SUPPLIER_PAYMENT_RECORDED: 'تسجيل سداد تاجر', SUPPLIER_PAYMENT_UPDATED: 'تعديل سداد تاجر',
+  SUPPLIER_REFUND_RECEIVED: 'استلام رد نقدي من تاجر', SUPPLIER_RETURN_RECORDED: 'تسجيل مرتجع لتاجر', SUPPLIER_UPDATED: 'تعديل بيانات تاجر',
+  TREASURY_TRANSFERRED: 'تحويل بين الدرج والخزينة والبنك', USER_CREATED: 'إضافة مستخدم', USER_UPDATED: 'تعديل مستخدم',
+};
+
+function auditActionLabel(action) {
+  return auditActionLabels[action] ?? 'عملية مسجلة';
+}
+
 function auditLogsView() {
   const verification = state.auditChainVerification;
   const entries = state.auditLogs ?? [];
   const badge = verification ? `<span class="status-pill ${verification.valid ? 'status-complete' : 'status-low'}">${verification.valid ? `سلسلة التدقيق سليمة ومؤمنة (${verification.checkedCount} سجل)` : 'تحذير: تعارض في سلسلة التوقيع الرقمي'}</span>` : '<span class="status-pill">جاري التحقق من السلسلة...</span>';
-  const rows = entries.map((entry) => `<tr><td><strong>#${entry.sequenceNo}</strong></td><td>${escapeHtml(employeeDateLabel(entry.createdAt, true))}</td><td><strong>${escapeHtml(entry.actorUsername)}</strong><br><small>${escapeHtml(userRoleLabel(entry.actorRole))}</small></td><td><span class="sku-code">${escapeHtml(entry.action)}</span></td><td>${escapeHtml(entry.summary)}</td><td><span class="sku-code" title="${escapeHtml(entry.entryHash)}">${escapeHtml(entry.entryHash.slice(0, 12))}…</span></td></tr>`).join('');
+  const rows = entries.map((entry) => `<tr><td><strong>#${entry.sequenceNo}</strong></td><td>${escapeHtml(employeeDateLabel(entry.createdAt, true))}</td><td><strong>${escapeHtml(entry.actorUsername)}</strong><br><small>${escapeHtml(userRoleLabel(entry.actorRole))}</small></td><td><span class="sku-code">${escapeHtml(auditActionLabel(entry.action))}</span></td><td>${escapeHtml(entry.summary)}</td><td><span class="sku-code" title="${escapeHtml(entry.entryHash)}">${escapeHtml(entry.entryHash.slice(0, 12))}…</span></td></tr>`).join('');
   return `<section class="panel"><div class="panel-heading"><div><h3>سجل المراجعة والأمان (غير قابل للتعديل)</h3><p>جميع العمليات الحساسة موثقة ومربوطة بتوقيع رقمي متسلسل (SHA-256).</p></div>${badge}</div>${rows ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>التوقيت</th><th>المستخدم</th><th>نوع العملية</th><th>البيان</th><th>بصمة التدقيق</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-row">لا توجد سجلات مراجعة حالية</div>'}</section>`;
 }
 
 function invalidateFinancialCaches() {
   state.report = null;
   state.reportKey = null;
+  state.reportOffset = 0;
   state.productStats = null;
   state.supplierStats = null;
   state.analyticsKey = null;
@@ -4202,7 +4234,20 @@ function profitLossView() {
           </div>
         ` : `<div class="empty-row">لا توجد مصروفات مسجلة خلال الفترة من ${escapeHtml(report.from)} إلى ${escapeHtml(report.to)}.</div>`}
       </section>
+
+      <section class="panel compact-panel" style="margin-top:14px;">
+        <div class="panel-heading"><div><h3>مدفوعات التجار خلال الفترة</h3><p>الدفعات الابتدائية والأقساط والتعديلات المسجلة في الدفاتر</p></div><span class="status-pill">الإجمالي: ${money(report.supplierPayments?.totalPaid)}</span></div>
+        ${(report.supplierPayments?.items ?? []).length ? `<div class="table-scroll"><table class="compact-table zebra-table"><thead><tr><th>التاريخ</th><th>التاجر</th><th>رقم الفاتورة</th><th>نوع الدفعة</th><th>طريقة الدفع</th><th>المسؤول</th><th>المبلغ</th></tr></thead><tbody>${report.supplierPayments.items.map((item) => `<tr><td>${escapeHtml(String(item.paidAt ?? '').slice(0, 10))}</td><td>${escapeHtml(item.supplierName ?? 'تاجر')}</td><td><span class="invoice-number-chip"><bdi dir="ltr">#${escapeHtml(item.invoiceNumber ?? '')}</bdi></span></td><td>${item.type === 'INITIAL' ? 'دفعة أولى' : item.type === 'REVERSAL' ? 'عكس دفعة' : 'قسط'}</td><td>${methodLabel(item.paymentMethod === 'BANK_TRANSFER' ? 'OTHER' : item.paymentMethod)}</td><td>${escapeHtml(item.actorName ?? 'المسؤول')}</td><td class="table-total">${money(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مدفوعات للتجار خلال هذه الفترة.</div>'}
+      </section>
     `;
+    const pageSize = report.pagination?.limit ?? 100;
+    const pageOffset = report.pagination?.offset ?? 0;
+    const pageTotal = Math.max(report.pagination?.expenseItemsTotal ?? 0, report.pagination?.supplierPaymentsTotal ?? 0);
+    const pageCount = Math.max(1, Math.ceil(pageTotal / pageSize));
+    const pageNumber = Math.floor(pageOffset / pageSize) + 1;
+    if (pageCount > 1) {
+      contentHtml += `<nav class="pl-pagination" aria-label="صفحات تقرير الأرباح والخسائر"><button type="button" class="button button-secondary button-sm" data-pl-page="${Math.max(0, pageOffset - pageSize)}" ${pageOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${pageNumber} من ${pageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-page="${pageOffset + pageSize}" ${pageNumber >= pageCount ? 'disabled' : ''}>التالي</button></nav>`;
+    }
   }
 
   return `
@@ -4279,7 +4324,7 @@ function topProductsView() {
   const maxColorUnits = topColors.reduce((max, c) => BigInt(c.unitsSold) > max ? BigInt(c.unitsSold) : max, 1n);
 
   const catalogProducts = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive);
-  const soldProductIds = new Set(products.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.productId));
+  const soldProductIds = new Set(products.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id));
   const dormantProducts = catalogProducts.filter((p) => !soldProductIds.has(p.id));
   let totalStockUnits = 0n;
   let totalStockCostMinor = 0n;
@@ -4305,7 +4350,7 @@ function topProductsView() {
   const topSellingBlock = `
     <section class="panel compact-panel">
       <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3><p>ترتيب الموديلات حسب الكمية المباعة وقيمة المبيعات والأرباح</p></div><span class="status-pill status-complete">${products.length} موديل مباع</span></div>
-      ${products.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>الكود</th><th>الكمية المباعة</th><th>الفواتير</th><th>إجمالي المبيعات</th><th>تكلفة المباع</th><th>مجمل الربح</th><th>الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td><span class="product-rank ${index === 0 ? 'product-rank-first' : ''}">${index + 1}</span></td><td><strong>${escapeHtml(product.name)}</strong></td><td><span class="sku-code">${escapeHtml(product.sku || '—')}</span></td><td><div class="product-units-cell"><strong>${product.unitsSold}</strong><span class="product-units-track"><i style="width:${Math.max(5, Number((BigInt(product.unitsSold) * 100n) / maxUnitsSold))}%"></i></span></div></td><td>${product.orderCount}</td><td class="table-total">${money(product.netRevenue)}</td><td class="table-total">${product.cogs ? money(product.cogs) : '—'}</td><td class="table-total">${product.grossProfit ? money(product.grossProfit) : '—'}</td><td><span class="kpi-tag ${Number(product.marginPercent ?? 0) >= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}">${escapeHtml(product.marginPercent ?? '0.0')}%</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
+      ${products.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>الكود</th><th>الكمية المباعة</th><th>الفواتير</th><th>إجمالي المبيعات</th><th>تكلفة المباع</th><th>مجمل الربح</th><th>الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td><span class="product-rank ${index === 0 ? 'product-rank-first' : ''}">${index + 1}</span></td><td><strong>${escapeHtml(product.name)}</strong></td><td><span class="sku-code">${escapeHtml(product.sku || '—')}</span></td><td><div class="product-units-cell"><strong>${product.unitsSold}</strong><span class="product-units-track"><i style="width:${Math.max(5, Number((BigInt(product.unitsSold) * 100n) / maxUnitsSold))}%"></i></span></div></td><td>${product.orderCount}</td><td class="table-total">${money(product.netRevenue)}</td><td class="table-total">${product.cogs && BigInt(product.cogs.amount) > 0n ? money(product.cogs) : '—'}</td><td class="table-total">${product.grossProfit ? money(product.grossProfit) : '—'}</td><td><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent) >= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}">${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
     </section>`;
 
   const sizesColorsBlock = `
@@ -4334,9 +4379,9 @@ function topProductsView() {
         <article class="compact-kpi-card"><small>إجمالي القطع بالمخزن الآن</small><strong class="compact-kpi-value">${totalStockUnits} قطعة</strong><small>موزعة على ${catalogProducts.length} موديل أساسي</small></article>
         <article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بسعر الشراء المرجح (WAC)</small></article>
         <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong><small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small></article>
-        <article class="compact-kpi-card"><small>موديلات راكدة (لم تُباع في الفترة)</small><strong class="compact-kpi-value">${dormantProducts.length} موديل</strong><small>موديلات بها نواقص: ${state.data.lowStock.length}</small></article>
+        <article class="compact-kpi-card"><small>موديلات راكدة (لم تُبع في الفترة)</small><strong class="compact-kpi-value">${dormantProducts.length} موديل</strong><small>موديلات بها نواقص: ${state.data.lowStock.length}</small></article>
       </div>
-      ${dormantProducts.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>الموديل الراكد في الفترة</th><th>كود الموديل</th><th>الرصيد الحالي بالمخزن</th><th>عدد المقاسات/الألوان</th></tr></thead><tbody>${dormantProducts.slice(0, 10).map((p) => { const activeVars = p.variants.filter((v) => v.isActive); const stock = activeVars.reduce((s, v) => s + BigInt(v.quantity), 0n); return `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td><span class="sku-code">${escapeHtml(p.sku)}</span></td><td><strong>${stock}</strong> قطعة</td><td>${activeVars.length} فرع</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">كل الموديلات المسجلة تحركت وحققت مبيعات في هذه الفترة!</div>'}
+      ${dormantProducts.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>الموديل الراكد في الفترة</th><th>كود الموديل</th><th>الرصيد الحالي بالمخزن</th><th>عدد المقاسات/الألوان</th></tr></thead><tbody>${dormantProducts.slice(0, 10).map((p) => { const activeVars = p.variants.filter((v) => v.isActive); const stock = activeVars.reduce((s, v) => s + BigInt(v.quantity), 0n); return `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td><span class="sku-code">${escapeHtml(p.sku)}</span></td><td><strong>${stock}</strong> قطعة</td><td>${activeVars.length} تركيبة</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">كل الموديلات المسجلة تحركت وحققت مبيعات في هذه الفترة!</div>'}
     </section>`;
 
   const selectedContent = section === 'most_purchased' ? mostPurchasedBlock
@@ -4385,7 +4430,7 @@ function topProductsView() {
       <div class="compact-kpi-grid">
         <article class="compact-kpi-card"><div class="compact-kpi-top"><span>أكثر موديل طلبناه من التجار</span><span class="kpi-tag kpi-tag-teal">الوارد</span></div><strong class="compact-kpi-value">${stats.topPurchasedByUnits ? escapeHtml(stats.topPurchasedByUnits.name) : '—'}</strong><small>${stats.topPurchasedByUnits ? `طلبنا ${stats.topPurchasedByUnits.unitsOrdered} قطعة (صافي ${stats.topPurchasedByUnits.netUnitsReceived})` : 'لا توجد مشتريات في الفترة'}</small></article>
         <article class="compact-kpi-card"><div class="compact-kpi-top"><span>الأكثر مبيعًا للعملاء</span><span class="kpi-tag kpi-tag-indigo">المبيعات</span></div><strong class="compact-kpi-value">${stats.topByUnits ? escapeHtml(stats.topByUnits.name) : '—'}</strong><small>${stats.topByUnits ? `${stats.topByUnits.unitsSold} قطعة مباعة · ${money(stats.topByUnits.netRevenue)}` : 'لا توجد مبيعات في الفترة'}</small></article>
-        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>الأعلى ربحية (مجمل ربح)</span><span class="kpi-tag kpi-tag-green">الربح</span></div><strong class="compact-kpi-value">${stats.topByProfit ? escapeHtml(stats.topByProfit.name) : (stats.topByRevenue ? escapeHtml(stats.topByRevenue.name) : '—')}</strong><small>${stats.topByProfit ? `ربح ${money(stats.topByProfit.grossProfit)} (هامش ${stats.topByProfit.marginPercent}%)` : '—'}</small></article>
+        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>الأعلى ربحية (مجمل ربح)</span><span class="kpi-tag kpi-tag-green">الربح</span></div><strong class="compact-kpi-value">${stats.topByProfit ? escapeHtml(stats.topByProfit.name) : '—'}</strong><small>${stats.topByProfit ? `ربح ${money(stats.topByProfit.grossProfit)} (هامش ${stats.topByProfit.marginPercent}%)` : 'تكلفة الشراء غير متاحة لحساب الربح'}</small></article>
         <article class="compact-kpi-card"><div class="compact-kpi-top"><span>أكثر مقاس ولون مطلوبين</span><span class="kpi-tag kpi-tag-amber">المقاسات</span></div><strong class="compact-kpi-value">${topSizes[0] ? `مقاس ${escapeHtml(topSizes[0].size)}` : '—'} ${topColors[0] ? `· ${escapeHtml(topColors[0].color)}` : ''}</strong><small>${topSizes[0] ? `${topSizes[0].unitsSold} قطعة لأعلى مقاس` : 'بيانات المقاسات والألوان'}</small></article>
       </div>
       ${selectedContent}
@@ -5536,6 +5581,9 @@ function supplierModal(html, formId, endpoint, convert = (data) => data, success
     'monthly-actual-form': 'تأكيد المصروف الفعلي',
     'opening-cash-form': 'رصيد الكاش الافتتاحي',
     'treasury-transfer-form': 'تحويل نقدية بين الدرج والخزينة والبنك',
+    'transfer-form': 'تحويل مخزون بين الفروع',
+    'damage-form': 'تسجيل تالف أو إعدام مخزون',
+    'adjust-form': 'تسوية رصيد المخزون',
   };
   const modalTitle = modalTitles[formId] ?? 'تسجيل سداد';
   root.innerHTML = `<div class="modal-backdrop"><section class="modal-card ${formId === 'purchase-form' ? 'product-variants-modal' : ''}" role="dialog" aria-modal="true"><div class="modal-heading"><h2>${modalTitle}</h2><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="${formId}" class="form-stack modal-form">${html}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">${submitText}</button></div></form></section></div>`;
@@ -6915,7 +6963,7 @@ function bindSuppliers() {
               مقاسات الموديل (${matrix.colors.length} ألوان × ${matrix.sizes.length} مقاسات):
             </span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>
+              ${matrix.sizes.length >= 3 ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>' : ''}
               <button type="button" class="date-preset-chip" data-fill-serie="one">+1 لكل المقاسات</button>
               <button type="button" class="date-preset-chip" data-clear-all style="color:var(--rose, #be123c);">تصفير</button>
             </div>
@@ -9946,8 +9994,13 @@ async function showJournalLedgerModal() {
   let entries = [];
   let total = 0;
   let offset = 0;
-  let from = state.reportFrom || '';
-  let to = state.reportTo || '';
+  const validDateFilter = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
+  let from = validDateFilter(state.reportFrom || '') ? state.reportFrom : '';
+  let to = validDateFilter(state.reportTo || '') ? state.reportTo : '';
   let sourceType = '';
   const sourceLabels = {
     SALE: 'فاتورة بيع',
@@ -9957,9 +10010,9 @@ async function showJournalLedgerModal() {
     SUPPLIER_RETURN: 'مرتجع لتاجر',
     SUPPLIER_REFUND: 'استرداد نقدي من تاجر',
     EXPENSE: 'مصروف',
-    CASH_TRANSFER: 'تحويل خزينة',
-    SHIFT_VARIANCE: 'تسوية شيفت',
-    INVENTORY_ADJUSTMENT: 'تسوية / جرد مخزون',
+    TRANSFER: 'تحويل خزينة',
+    SESSION_CLOSING: 'تسوية شيفت',
+    ADJUSTMENT: 'تسوية / جرد مخزون',
   };
 
   const loadPage = async (append) => {
@@ -9989,8 +10042,8 @@ async function showJournalLedgerModal() {
               ${Object.entries(sourceLabels).map(([k, lbl]) => `<option value="${k}" ${sourceType === k ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
             <div class="pro-date-inputs">
-              <div class="pro-input-wrap"><label>من:</label><input type="date" name="from" value="${from}"></div>
-              <div class="pro-input-wrap"><label>إلى:</label><input type="date" name="to" value="${to}"></div>
+              <div class="pro-input-wrap"><label>من:</label><input type="date" name="from" value="${escapeHtml(from)}"></div>
+              <div class="pro-input-wrap"><label>إلى:</label><input type="date" name="to" value="${escapeHtml(to)}"></div>
               <button type="submit" class="button button-primary button-sm">تطبيق</button>
               ${from || to || sourceType ? '<button type="button" id="reset-journal-filter" class="button button-secondary button-sm">الكل</button>' : ''}
             </div>
@@ -10026,9 +10079,12 @@ async function showJournalLedgerModal() {
       const nextFrom = String(fd.get('from') ?? '').trim();
       const nextTo = String(fd.get('to') ?? '').trim();
       if ((nextFrom && !nextTo) || (!nextFrom && nextTo)) { toast('حدد تاريخي البداية والنهاية معاً', 'error'); return; }
+      if ((nextFrom && !validDateFilter(nextFrom)) || (nextTo && !validDateFilter(nextTo))) { toast('صيغة التاريخ غير صالحة', 'error'); return; }
+      const nextSourceType = String(fd.get('sourceType') ?? '').trim();
+      if (nextSourceType && !Object.hasOwn(sourceLabels, nextSourceType)) { toast('نوع القيد غير صالح', 'error'); return; }
       from = nextFrom;
       to = nextTo;
-      sourceType = String(fd.get('sourceType') ?? '').trim();
+      sourceType = nextSourceType;
       offset = 0;
       void loadPage(false);
     });
@@ -10179,14 +10235,15 @@ function bindProfitLoss() {
   const today = localDateIso();
   state.reportFrom ??= today;
   state.reportTo ??= today;
-  const load = async (from, to) => {
+  const load = async (from, to, offset = state.reportOffset ?? 0) => {
     state.reportFrom = from;
     state.reportTo = to;
-    const key = `${state.data.selectedStoreId}:${from}:${to}`;
+    state.reportOffset = offset;
+    const key = `${state.data.selectedStoreId}:${from}:${to}:${offset}`;
     if (state.reportKey === key) return;
     state.reportKey = key;
     try {
-      const query = new URLSearchParams({ from, to, storeId: state.data.selectedStoreId, tzOffset: String(new Date().getTimezoneOffset()) });
+      const query = new URLSearchParams({ from, to, storeId: state.data.selectedStoreId, tzOffset: String(new Date().getTimezoneOffset()), offset: String(offset), limit: '50' });
       state.report = await api(`/api/reports/profit-loss?${query}`);
       render();
     } catch (error) {
@@ -10198,7 +10255,13 @@ function bindProfitLoss() {
     state.plRange = btn.dataset.plRange;
     const range = computePresetRange(btn.dataset.plRange);
     state.reportKey = null;
+    state.reportOffset = 0;
     void load(range.from, range.to);
+  }));
+  document.querySelectorAll('[data-pl-page]').forEach((btn) => btn.addEventListener('click', () => {
+    const offset = Number.parseInt(btn.dataset.plPage ?? '0', 10);
+    state.reportKey = null;
+    void load(state.reportFrom ?? today, state.reportTo ?? today, Number.isFinite(offset) && offset >= 0 ? offset : 0);
   }));
   document.querySelector('#profit-loss-filter')?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -10208,9 +10271,10 @@ function bindProfitLoss() {
     if (from > to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
     state.plRange = syncPresetWithDates(null, from, to, ['today', '7d', '30d', 'month', 'year'], null, 'today');
     state.reportKey = null;
+    state.reportOffset = 0;
     void load(from, to);
   });
-  if (!state.report || state.reportKey !== `${state.data.selectedStoreId}:${state.reportFrom}:${state.reportTo}`) void load(state.reportFrom, state.reportTo);
+  if (!state.report || state.reportKey !== `${state.data.selectedStoreId}:${state.reportFrom}:${state.reportTo}:${state.reportOffset ?? 0}`) void load(state.reportFrom, state.reportTo, state.reportOffset ?? 0);
 }
 
 let shortcutsBound = false;

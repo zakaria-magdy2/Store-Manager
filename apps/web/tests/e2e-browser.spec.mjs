@@ -579,6 +579,86 @@ test.describe.serial('RetailOS Real-Browser E2E Suite (1366x768 RTL)', () => {
       ).toBeLessThanOrEqual(metrics.innerWidth);
     }
   });
+
+  test('Round 2 UI fixes: stock modal titles, responsive split checkout, mobile navigation, and P&L paging', async () => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.click('.nav-item[data-page="inventory"]');
+    await page.click('#record-damage-btn');
+    await expect(page.locator('#modal-root .modal-heading h2')).toHaveText('تسجيل تالف أو إعدام مخزون');
+    await page.click('#modal-root [data-close-modal]');
+    await page.click('#adjust-stock-btn');
+    await expect(page.locator('#modal-root .modal-heading h2')).toHaveText('تسوية رصيد المخزون');
+    await page.click('#modal-root [data-close-modal]');
+    if (await page.locator('#transfer-stock-btn').isVisible()) {
+      await page.click('#transfer-stock-btn');
+      await expect(page.locator('#modal-root .modal-heading h2')).toHaveText('تحويل مخزون بين الفروع');
+      await page.click('#modal-root [data-close-modal]');
+    }
+
+    await page.click('.nav-item[data-page="pos"]');
+    if (await page.locator('#pos-start-shift-now-btn').isVisible()) {
+      await page.click('#pos-start-shift-now-btn');
+      await page.fill('#start-shift-opening-cash', '500');
+      await page.click('#start-shift-form button[type="submit"]');
+      await acceptConfirmModal(page);
+    }
+    await page.locator('#pos-search').fill('6221234567890');
+    await page.locator('#pos-search').press('Enter');
+    await expect(page.locator('#pos-total-pieces')).toHaveText('1');
+    await page.click('.payment-method[data-method="SPLIT"]');
+    const splitBounds = await page.evaluate(() => {
+      const panel = globalThis.document.querySelector('#pos-split-panel');
+      const cart = globalThis.document.querySelector('.cart-panel');
+      const inputs = [...globalThis.document.querySelectorAll('#pos-split-panel input, #pos-split-panel select')];
+      const box = (element) => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
+      return { panel: box(panel), cart: box(cart), inputs: inputs.map(box), viewport: globalThis.innerWidth };
+    });
+    expect(splitBounds.inputs.length).toBe(3);
+    expect(splitBounds.inputs.every((box) => box.width > 0 && box.right <= splitBounds.cart.right + 1 && box.right <= splitBounds.viewport)).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.mobile-bottom-nav')).toBeVisible();
+    await expect(page.locator('.mobile-nav-item')).toHaveCount(4);
+    const mobileMetrics = await page.evaluate(() => {
+      const bell = globalThis.document.querySelector('#global-notifications-btn').getBoundingClientRect();
+      return { width: globalThis.innerWidth, scrollWidth: globalThis.document.documentElement.scrollWidth, bellLeft: bell.left, bellRight: bell.right };
+    });
+    expect(mobileMetrics.scrollWidth).toBeLessThanOrEqual(390);
+    expect(mobileMetrics.bellLeft).toBeGreaterThanOrEqual(0);
+    expect(mobileMetrics.bellRight).toBeLessThanOrEqual(390);
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const reportOffsets = [];
+    await page.route('**/api/reports/profit-loss?*', async (route) => {
+      const liveResponse = await route.fetch();
+      const report = await liveResponse.json();
+      const pageOffset = Number(new URL(route.request().url()).searchParams.get('offset') ?? '0');
+      report.expenseItemsTotal = 51;
+      report.expenseItems = pageOffset === 0 ? Array.from({ length: 50 }, (_, i) => ({ ...(report.expenseItems?.[0] ?? { expenseDate: '2026-11-01', categoryName: 'اختبار', type: 'DIRECT', paymentMethod: 'CASH', notes: '', actorName: 'اختبار', amount: { amount: '1', currency: 'EGP', decimals: 2 } }), expenseDate: `2026-11-${String((i % 28) + 1).padStart(2, '0')}` })) : [report.expenseItems?.[0]].filter(Boolean);
+      report.pagination = { ...report.pagination, offset: pageOffset, limit: 50, expenseItemsTotal: 51, supplierPaymentsTotal: report.pagination?.supplierPaymentsTotal ?? 0 };
+      reportOffsets.push(pageOffset);
+      await route.fulfill({ status: liveResponse.status(), contentType: 'application/json', body: JSON.stringify(report) });
+    });
+    await page.reload();
+    await expect(page.locator('aside.sidebar')).toBeVisible();
+    await page.click('.nav-item[data-page="reports"]');
+    await expect(page.locator('.pl-pagination')).toContainText('صفحة 1 من 2');
+    await page.locator('[data-pl-page="50"]').click();
+    await expect(page.locator('.pl-pagination')).toContainText('صفحة 2 من 2');
+    await expect(page.locator('#pl-section-content')).toContainText('مدفوعات التجار خلال الفترة');
+    expect(reportOffsets).toContain(50);
+    await page.unroute('**/api/reports/profit-loss?*');
+  });
+
+  test('Round 2 UI fixes: translated audit action names and corrected dormant model labels', async () => {
+    await page.click('.nav-item[data-page="top-products"]');
+    await expect(page.locator('main')).toContainText('لم تُبع في الفترة');
+    await expect(page.locator('main')).not.toContainText(/\d+ فرع/);
+    await page.click('#account-menu-toggle');
+    await page.click('.account-menu [data-page="audit-logs"]');
+    await expect(page.locator('main')).toContainText('تسجيل الدخول بنجاح');
+    await expect(page.locator('main')).not.toContainText('AUTH_LOGIN_SUCCESS');
+  });
 });
 
 test.describe('RetailOS Pre-Pilot Browser Resilience: 503 Retry & Lockout Backup Export', () => {

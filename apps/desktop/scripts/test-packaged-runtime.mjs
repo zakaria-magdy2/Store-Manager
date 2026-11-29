@@ -408,7 +408,7 @@ export function listRunningRetailOsPids({
       : queryWindowsProcessTable({ runCommand, platform });
     const pids = [];
     for (const entry of table.values()) {
-      if (typeof entry.name === 'string' && entry.name.toLowerCase() === 'retailos.exe') {
+      if (typeof entry.name === 'string' && ['raff.exe', 'retailos.exe'].includes(entry.name.toLowerCase())) {
         pids.push(entry.pid);
       }
     }
@@ -1026,13 +1026,17 @@ export function assertSafeTestEnvironment(
 
     if (!Array.isArray(customProtectedInstallDirs)) {
       if (process.env.LOCALAPPDATA) {
+        rawProtectedInstallDirs.push(join(process.env.LOCALAPPDATA, 'Programs', 'Raff'));
+        rawProtectedInstallDirs.push(join(process.env.LOCALAPPDATA, 'Raff'));
         rawProtectedInstallDirs.push(join(process.env.LOCALAPPDATA, 'Programs', 'RetailOS'));
         rawProtectedInstallDirs.push(join(process.env.LOCALAPPDATA, 'RetailOS'));
       }
       if (process.env.ProgramFiles) {
+        rawProtectedInstallDirs.push(join(process.env.ProgramFiles, 'Raff'));
         rawProtectedInstallDirs.push(join(process.env.ProgramFiles, 'RetailOS'));
       }
       if (process.env['ProgramFiles(x86)']) {
+        rawProtectedInstallDirs.push(join(process.env['ProgramFiles(x86)'], 'Raff'));
         rawProtectedInstallDirs.push(join(process.env['ProgramFiles(x86)'], 'RetailOS'));
       }
       if (process.env.APPDATA) {
@@ -1450,7 +1454,7 @@ export async function runPackagedRuntimeTest({ argv = process.argv } = {}) {
   let trackedServerIdentity = null;
   let unverifiedMainPid = null;
   const unverifiedDuringRun = [];
-  let targetExePath = join(unpackedSourceDir, 'RetailOS.exe');
+  let targetExePath = join(unpackedSourceDir, 'Raff.exe');
   let expectedServerScriptPath = join(unpackedSourceDir, 'resources', 'web', 'server.mjs');
   const ownedProcesses = new Map();
   let primaryError = null;
@@ -1462,7 +1466,7 @@ export async function runPackagedRuntimeTest({ argv = process.argv } = {}) {
     const stderrContent = sanitizeStartupDiagnostics(childStderrTail);
     const safeLogContent = sanitizeStartupDiagnostics(logContent);
     return [
-      earlyExitError?.message ?? `RetailOS.exe exited prematurely (code=${String(child?.exitCode)}, signal=${String(child?.signalCode)})`,
+      earlyExitError?.message ?? `Raff.exe exited prematurely (code=${String(child?.exitCode)}, signal=${String(child?.signalCode)})`,
       stderrContent && `Electron stderr:\n${stderrContent}`,
       safeLogContent,
     ]
@@ -1473,7 +1477,7 @@ export async function runPackagedRuntimeTest({ argv = process.argv } = {}) {
   try {
     preExistingPids = assertSafeTestEnvironment(explicitExe, tempUserDataDir);
 
-    let targetAppDir = unpackedSourceDir;
+    let targetAppDir;
     let copiedOutOfRepo = false;
 
     if (explicitExe) {
@@ -1481,12 +1485,12 @@ export async function runPackagedRuntimeTest({ argv = process.argv } = {}) {
       targetAppDir = dirname(targetExePath);
     } else {
       assert.ok(
-        existsSync(join(unpackedSourceDir, 'RetailOS.exe')),
-        `Packaged executable not found at ${join(unpackedSourceDir, 'RetailOS.exe')}. Run desktop packaging first.`,
+        existsSync(join(unpackedSourceDir, 'Raff.exe')),
+        `Packaged executable not found at ${join(unpackedSourceDir, 'Raff.exe')}. Run desktop packaging first.`,
       );
       targetAppDir = join(tempSandbox, 'app');
       await cp(unpackedSourceDir, targetAppDir, { recursive: true, dereference: true });
-      targetExePath = join(targetAppDir, 'RetailOS.exe');
+      targetExePath = join(targetAppDir, 'Raff.exe');
       copiedOutOfRepo = true;
     }
 
@@ -1547,14 +1551,14 @@ export async function runPackagedRuntimeTest({ argv = process.argv } = {}) {
       childStderrTail = `${childStderrTail}${String(chunk)}`.slice(-16_000);
     });
     if (!(typeof child.pid === 'number' && Number.isInteger(child.pid) && child.pid > 0)) {
-      throw new Error('Failed to capture spawned RetailOS.exe PID');
+      throw new Error('Failed to capture spawned Raff.exe PID');
     }
     unverifiedMainPid = child.pid;
 
     child.once('exit', (code, signal) => {
       if (!controlData) {
         earlyExitError = new Error(
-          `RetailOS.exe exited prematurely (code=${String(code)}, signal=${String(signal)})`,
+          `Raff.exe exited prematurely (code=${String(code)}, signal=${String(signal)})`,
         );
       }
     });
