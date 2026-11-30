@@ -627,6 +627,18 @@ test.describe.serial('RetailOS Real-Browser E2E Suite (1366x768 RTL)', () => {
     expect(mobileMetrics.bellLeft).toBeGreaterThanOrEqual(0);
     expect(mobileMetrics.bellRight).toBeLessThanOrEqual(390);
 
+    await page.route('**/api/shifts/current*', async (route) => {
+      const live = await route.fetch();
+      const current = await live.json();
+      if (current.currentShift) current.currentShift.expectedCash = '-100';
+      await route.fulfill({ status: live.status(), contentType: 'application/json', body: JSON.stringify(current) });
+    });
+    await page.click('#pos-end-shift-now-btn');
+    await expect(page.locator('#end-shift-modal-body')).toContainText('العجز النقدي المتوقع');
+    await expect(page.locator('#end-shift-modal-body')).toContainText('-1.00 EGP');
+    await page.locator('#end-shift-modal-body [data-close-modal]').click();
+    await page.unroute('**/api/shifts/current*');
+
     await page.setViewportSize({ width: 1366, height: 768 });
     const reportOffsets = [];
     await page.route('**/api/reports/profit-loss?*', async (route) => {

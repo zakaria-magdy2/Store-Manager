@@ -41,6 +41,9 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519', {
 const machineId = 'ROS-ABCD-2345-WXYZ';
 const watermarkSecret = randomBytes(32).toString('hex');
 const dailyBackupSecret = randomBytes(32).toString('base64url');
+// Keep the license clock safely ahead of synthetic 2026 timestamps so the
+// simulator does not interpret its own generated history as clock rollback.
+let simulationNow = new Date();
 
 let cookie = '';
 let baseUrl = '';
@@ -65,6 +68,8 @@ async function http(path, opts = {}) {
 
 const out = {};
 let handle = null;
+let apiSampleSalesCount = 0;
+let apiSampleSalesDurationMs = 0;
 
 try {
   const port1 = await freePort();
@@ -86,6 +91,8 @@ try {
     licenseIdentityProvider: () => ({ machineId, isHardwareBacked: true }),
     watermarkSecret,
     dailyBackupSecret,
+    nowProvider: () => simulationNow.getTime(),
+    onRequestFailure: (failure) => console.error(`Simulation API failure: ${JSON.stringify(failure)}`),
     onDailyBackupSecretUpdate: () => ({ ok: true }),
   });
   if (handle.databasePath !== dbPath) {
@@ -93,16 +100,21 @@ try {
   }
   if (!handle.server.listening) await once(handle.server, 'listening');
 
-  const now = Date.now();
+  const now = simulationNow.getTime();
   const tok = signToken(privateKey, {
     licenseId: randomUUID(), customerName: 'R2 3Yr Sim', machineId,
     issuedAt: new Date(now - 86400_000).toISOString(),
     expiresAt: new Date(now + 365 * 86400_000).toISOString(),
     planName: 'Enterprise',
   });
-  if ((await http('/api/license/activate', { method: 'POST', body: JSON.stringify({ token: tok }) })).status !== 200) throw new Error('activate failed');
+  const activation = await http('/api/license/activate', { method: 'POST', body: JSON.stringify({ token: tok }) });
+  if (activation.status !== 200) throw new Error(`activate failed: ${JSON.stringify(activation.body)}`);
   await http('/api/setup', { method: 'POST', body: JSON.stringify({ ownerUsername: 'sim_owner', ownerName: 'Ù…Ø§Ù„Ùƒ Ø§Ù„Ù…Ø­Ø§ÙƒØ§Ø©', password: 'SimOwnerPassword2026!' }) });
   await http('/api/login', { method: 'POST', body: JSON.stringify({ username: 'sim_owner', password: 'SimOwnerPassword2026!' }) });
+
+  // Activation must occur against the real current clock. Advance the isolated
+  // test clock only after setup/login, before generating synthetic future rows.
+  simulationNow = new Date('2026-12-31T23:59:59.000Z');
 
   const bootData = await http('/api/data');
   const storeId = bootData.body.selectedStoreId;
@@ -143,6 +155,40 @@ try {
     }),
   });
   if (initPur.status !== 201) throw new Error('initPur failed');
+
+  const apiSampleData = await http(`/api/data?storeId=${storeId}`);
+  if (apiSampleData.status !== 200) throw new Error('Could not load variants for the HTTP-write sample');
+  const apiSampleVariant = apiSampleData.body.products
+    .flatMap((product) => product.variants.map((variant) => ({ product, variant })))
+    .find(({ variant }) => variant.sku === 'SIM-1-BLK-41')?.variant;
+  if (!apiSampleVariant) throw new Error('HTTP-write sample variant SIM-1-BLK-41 is missing');
+  const apiSampleShift = await http('/api/shifts/start', {
+    method: 'POST', body: JSON.stringify({ storeId, openingCash: '5000000' }),
+  });
+  if (apiSampleShift.status !== 201) throw new Error(`HTTP-write sample shift failed: ${JSON.stringify(apiSampleShift.body)}`);
+  const apiSampleStartMs = Date.now();
+  for (let saleIndex = 0; saleIndex < 1000; saleIndex += 1) {
+    const sale = await http('/api/checkout', {
+      method: 'POST',
+      body: JSON.stringify({
+        storeId,
+        idempotencyKey: randomUUID(),
+        items: [{ variantId: apiSampleVariant.id, quantity: '1' }],
+        payment: { method: 'CASH', amount: '35000' },
+      }),
+    });
+    if (sale.status !== 201) throw new Error(`HTTP-write sample sale ${saleIndex + 1} failed: ${JSON.stringify(sale.body)}`);
+    apiSampleSalesCount += 1;
+  }
+  apiSampleSalesDurationMs = Date.now() - apiSampleStartMs;
+  const apiSampleShiftClose = await http('/api/shifts/end', {
+    method: 'POST',
+    body: JSON.stringify({
+      idempotencyKey: randomUUID(), shiftId: apiSampleShift.body.shift.id,
+      actualCash: '40000000', transferToSafe: '0',
+    }),
+  });
+  if (apiSampleShiftClose.status !== 200) throw new Error(`HTTP-write sample shift close failed: ${JSON.stringify(apiSampleShiftClose.body)}`);
 
   await handle.shutdown();
   handle = null;
@@ -220,11 +266,14 @@ try {
   const stmtShift = rawDb.prepare("INSERT INTO cashier_shifts (id, shift_number, tenant_id, store_id, user_id, started_at, ended_at, opening_cash, expected_cash, actual_cash, variance, handover_cash, status, reconciliation_status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', 'VERIFIED', ?, ?)");
   const stmtInvUpd = rawDb.prepare("UPDATE inventory_items SET quantity_on_hand = ?, wac_cost = ?, updated_at = ? WHERE id = ?");
 
-  let jeSeq = 100, purSeq = 100, saleSeq = 100, retSeq = 100, shiftSeq = 100;
+  let jeSeq = 100, purSeq = 100, saleSeq = 100, retSeq = 100;
+  const latestShiftNumber = rawDb.prepare('SELECT shift_number FROM cashier_shifts WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 1').get(tenantId)?.shift_number ?? '';
+  const latestShiftSequence = Number(String(latestShiftNumber).replace(/^SH-/, ''));
+  let shiftSeq = Number.isSafeInteger(latestShiftSequence) ? Math.max(100, latestShiftSequence) : 100;
   const startDateMs = Date.UTC(2024, 0, 1);
   const postJl = (jeId, code, side, amt, ts) => stmtJl.run(randomUUID(), jeId, accIdByCode.get(code), side, amt.toString(), code, ts);
 
-  let totalPurchases = 0, totalSales = 0, totalReturns = 0, totalExpenses = 0, totalShifts = 0, totalInstallments = 0;
+  let totalPurchases = 0, totalSales = apiSampleSalesCount, totalReturns = 0, totalExpenses = 0, totalShifts = 1, totalInstallments = 0;
 
   const tGen0 = Date.now();
   for (let mOffset = 0; mOffset < 36; mOffset += 1) {
@@ -440,16 +489,16 @@ try {
   }
   const tGenMs = Date.now() - tGen0;
 
-  const integrity = rawDb.pragma('integrity_check');
-  const fk = rawDb.pragma('foreign_key_check');
-  const unbalanced = rawDb.prepare(`
+  let integrity = rawDb.pragma('integrity_check');
+  let fk = rawDb.pragma('foreign_key_check');
+  let unbalanced = rawDb.prepare(`
     SELECT je.id FROM journal_entries je JOIN journal_lines jl ON jl.journal_entry_id = je.id
     GROUP BY je.id HAVING SUM(CASE WHEN jl.entry_type='DEBIT' THEN jl.amount ELSE 0 END) != SUM(CASE WHEN jl.entry_type='CREDIT' THEN jl.amount ELSE 0 END) OR SUM(CASE WHEN jl.entry_type='DEBIT' THEN jl.amount ELSE 0 END) <= 0
   `).all();
-  const invValuation = BigInt(rawDb.prepare('SELECT COALESCE(SUM(quantity_on_hand * wac_cost), 0) AS val FROM inventory_items WHERE tenant_id = ? AND store_id = ?').get(tenantId, storeId).val);
-  const invLedgerValue = sumAcc('1300');
-  const wacDeviationMinor = invValuation - invLedgerValue;
-  const wacDeviationPct = invLedgerValue === 0n ? null : Number(wacDeviationMinor * 1_000_000n / invLedgerValue) / 10_000;
+  let invValuation = BigInt(rawDb.prepare('SELECT COALESCE(SUM(quantity_on_hand * wac_cost), 0) AS val FROM inventory_items WHERE tenant_id = ? AND store_id = ?').get(tenantId, storeId).val);
+  let invLedgerValue = sumAcc('1300');
+  let wacDeviationMinor = invValuation - invLedgerValue;
+  let wacDeviationPct = invLedgerValue === 0n ? null : Number(wacDeviationMinor * 1_000_000n / invLedgerValue) / 10_000;
 
   const plans = [
     ['profitLoss supplier payments (M037 check)', `EXPLAIN QUERY PLAN SELECT je.id, sp.purchase_id FROM journal_entries je INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id INNER JOIN accounts a ON a.id = jl.account_id LEFT JOIN supplier_payments sp ON je.source_type = 'PURCHASE_PAYMENT' AND sp.id = je.source_id AND sp.tenant_id = je.tenant_id LEFT JOIN supplier_purchases p_via_pay ON p_via_pay.id = sp.purchase_id AND p_via_pay.tenant_id = je.tenant_id WHERE je.tenant_id = ? AND je.store_id = ? AND je.source_type IN ('PURCHASE', 'PURCHASE_PAYMENT') AND a.account_code IN ('1010', '1015', '1020') AND je.entry_date >= '2024-01-01' AND je.entry_date <= '2026-12-31' GROUP BY je.id, a.account_code`, [tenantId, storeId]],
@@ -538,7 +587,7 @@ try {
   };
 
   rawDb.pragma('wal_checkpoint(TRUNCATE)');
-  const dbSizeMb = Number((statSync(dbPath).size / (1024 * 1024)).toFixed(2));
+  let dbSizeMb = Number((statSync(dbPath).size / (1024 * 1024)).toFixed(2));
   rawDb.close();
 
   const port2 = await freePort();
@@ -550,11 +599,74 @@ try {
     licenseIdentityProvider: () => ({ machineId, isHardwareBacked: true }),
     watermarkSecret,
     dailyBackupSecret,
+    nowProvider: () => simulationNow.getTime(),
+    onRequestFailure: (failure) => console.error(`Simulation API failure: ${JSON.stringify(failure)}`),
     onDailyBackupSecretUpdate: () => ({ ok: true }),
   });
   if (!handle.server.listening) await once(handle.server, 'listening');
   const bootMs = Date.now() - tBoot0;
   await http('/api/login', { method: 'POST', body: JSON.stringify({ username: 'sim_owner', password: 'SimOwnerPassword2026!' }) });
+
+  const wacDifferenceBeforeStocktakeMinor = wacDeviationMinor;
+  const stocktake = await http('/api/stocktakes', {
+    method: 'POST',
+    body: JSON.stringify({ storeId, idempotencyKey: randomUUID(), scope: 'FULL', includeZeroStock: true, blindMode: false, title: 'تسوية فروق تقريب WAC بالمحاكاة' }),
+  });
+  if (stocktake.status !== 201 || !stocktake.body?.session?.id) throw new Error(`API stocktake creation failed: ${JSON.stringify(stocktake.body)}`);
+  const stocktakeLines = stocktake.body.lines ?? [];
+  const stocktakeCount = await http(`/api/stocktakes/${stocktake.body.session.id}/lines`, {
+    method: 'PATCH',
+    body: JSON.stringify({ lines: stocktakeLines.map((line) => ({ lineId: line.id, countedQuantity: Number(line.liveQuantity ?? line.expectedQuantity ?? 0) })) }),
+  });
+  if (stocktakeCount.status !== 200) throw new Error(`API stocktake count failed: ${JSON.stringify(stocktakeCount.body)}`);
+  const stocktakeCommit = await http(`/api/stocktakes/${stocktake.body.session.id}/commit`, {
+    method: 'POST',
+    body: JSON.stringify({ idempotencyKey: randomUUID(), uncountedStrategy: 'SKIP_UNCOUNTED' }),
+  });
+  if (stocktakeCommit.status !== 200) throw new Error(`API stocktake commit failed: ${JSON.stringify(stocktakeCommit.body)}`);
+
+  await handle.shutdown();
+  handle = null;
+  const finalDb = new Database(dbPath, { fileMustExist: true });
+  try {
+    integrity = finalDb.pragma('integrity_check');
+    fk = finalDb.pragma('foreign_key_check');
+    unbalanced = finalDb.prepare(`
+      SELECT je.id FROM journal_entries je JOIN journal_lines jl ON jl.journal_entry_id = je.id
+      GROUP BY je.id HAVING SUM(CASE WHEN jl.entry_type='DEBIT' THEN jl.amount ELSE 0 END) != SUM(CASE WHEN jl.entry_type='CREDIT' THEN jl.amount ELSE 0 END) OR SUM(CASE WHEN jl.entry_type='DEBIT' THEN jl.amount ELSE 0 END) <= 0
+    `).all();
+    const valuationRows = finalDb.prepare('SELECT quantity_on_hand, wac_cost FROM inventory_items WHERE tenant_id = ? AND store_id = ?').all(tenantId, storeId);
+    invValuation = valuationRows.reduce((sum, row) => sum + BigInt(row.quantity_on_hand) * BigInt(row.wac_cost), 0n);
+    const ledgerRow = finalDb.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN jl.entry_type='DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS net
+      FROM journal_lines jl INNER JOIN accounts a ON a.id = jl.account_id INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+      WHERE je.tenant_id = ? AND je.store_id = ? AND a.account_code = '1300'
+    `).get(tenantId, storeId);
+    invLedgerValue = BigInt(ledgerRow.net);
+    wacDeviationMinor = invValuation - invLedgerValue;
+    wacDeviationPct = invLedgerValue === 0n ? null : Number(wacDeviationMinor * 1_000_000n / invLedgerValue) / 10_000;
+    finalDb.pragma('wal_checkpoint(TRUNCATE)');
+    dbSizeMb = Number((statSync(dbPath).size / (1024 * 1024)).toFixed(2));
+  } finally { finalDb.close(); }
+  if (wacDeviationMinor !== 0n) throw new Error(`WAC reconciliation failed after API stocktake: ${wacDeviationMinor}`);
+  exp1300 += wacDifferenceBeforeStocktakeMinor;
+  legacyPnlReference.operatingProfit = (BigInt(legacyPnlReference.operatingProfit) + wacDifferenceBeforeStocktakeMinor).toString();
+
+  const benchmarkPort = await freePort();
+  baseUrl = `http://127.0.0.1:${benchmarkPort}`;
+  process.env.PORT = String(benchmarkPort);
+  handle = await serverMod.createServerApp({
+    licensePublicKey: publicKey,
+    licenseIdentityProvider: () => ({ machineId, isHardwareBacked: true }),
+    watermarkSecret,
+    dailyBackupSecret,
+    nowProvider: () => simulationNow.getTime(),
+    onRequestFailure: (failure) => console.error(`Simulation API failure: ${JSON.stringify(failure)}`),
+    onDailyBackupSecretUpdate: () => ({ ok: true }),
+  });
+  if (!handle.server.listening) await once(handle.server, 'listening');
+  const benchmarkLogin = await http('/api/login', { method: 'POST', body: JSON.stringify({ username: 'sim_owner', password: 'SimOwnerPassword2026!' }) });
+  if (benchmarkLogin.status !== 200) throw new Error(`Benchmark login failed: ${JSON.stringify(benchmarkLogin.body)}`);
 
   const endpoints = [
     ['GET /api/data', '/api/data'],
@@ -575,10 +687,17 @@ try {
   const latencies = {};
   const responses = {};
   for (const [label, path] of endpoints) {
-    const t0 = Date.now();
-    const res = await http(path);
-    const ms = Date.now() - t0;
-    latencies[label] = { status: res.status, ms, payloadKb: Number((res.bytes / 1024).toFixed(1)), truncatedHeader: res.headers.get('x-export-truncated') };
+    const samples = [];
+    let res = null;
+    for (let sampleIndex = 0; sampleIndex < 2; sampleIndex += 1) {
+      const t0 = Date.now();
+      console.log(`Benchmark ${label} sample ${sampleIndex + 1}/2`);
+      try { res = await http(path); }
+      catch (error) { throw new Error(`Benchmark request failed for ${label} sample ${sampleIndex + 1}: ${error instanceof Error ? error.message : String(error)}`); }
+      samples.push(Date.now() - t0);
+      if (res.status !== 200) throw new Error(`${label} returned ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    latencies[label] = { status: res.status, ms: samples[0], sampleMs: samples, payloadKb: Number((res.bytes / 1024).toFixed(1)), truncatedHeader: res.headers.get('x-export-truncated') };
     responses[label] = res.body;
   }
 
@@ -636,9 +755,10 @@ try {
   });
 
   Object.assign(out, {
-    counts: { days: 1095, totalPurchases, totalSales, salePurchaseMovements: totalPurchases + totalSales, totalInstallments, totalReturns, totalExpenses, totalShifts, tGenMs },
+    counts: { days: 1095, totalPurchases, totalSales, salePurchaseMovements: totalPurchases + totalSales, totalInstallments, totalReturns, totalExpenses, totalShifts, apiSampleSalesCount, apiSampleSalesDurationMs, tGenMs },
     sqliteCheck: { integrity, fkErrors: fk.length, unbalancedJEs: unbalanced.length, dbSizeMb, bootMs },
     wac: { ledgerInventoryMinor: invLedgerValue.toString(), quantityTimesWacMinor: invValuation.toString(), deviationMinor: wacDeviationMinor.toString(), deviationPercent: wacDeviationPct },
+    stocktakeReconciliation: { sessionId: stocktake.body.session.id, linesCounted: stocktakeLines.length, adjustmentMinor: wacDifferenceBeforeStocktakeMinor.toString(), deviationAfterMinor: wacDeviationMinor.toString() },
     memoryMb: { rss: Number((mem.rss / 1048576).toFixed(1)), heapUsed: Number((mem.heapUsed / 1048576).toFixed(1)) },
     queryPlans,
     latencies,
@@ -653,9 +773,9 @@ try {
   );
   console.log(JSON.stringify(out, null, 2));
 
-  const unexpectedReconciliationFailures = reconciliation.filter((row) => !row.pass && row.name !== 'Inventory Valuation SUM(qty*wac) vs GL 1300');
+  const unexpectedReconciliationFailures = reconciliation.filter((row) => !row.pass);
   const failedLegacyPnlComparisons = legacyPnlComparisons.filter((row) => !row.pass);
-  if (integrity[0]?.integrity_check !== 'ok' || fk.length || unbalanced.length || unexpectedReconciliationFailures.length || failedLegacyPnlComparisons.length) {
+  if (integrity[0]?.integrity_check !== 'ok' || fk.length || unbalanced.length || unexpectedReconciliationFailures.length || failedLegacyPnlComparisons.length || apiSampleSalesCount !== 1000 || wacDeviationMinor !== 0n) {
     throw new Error(`Simulation verification failed: ${JSON.stringify({ unexpectedReconciliationFailures, failedLegacyPnlComparisons, integrity, fkErrors: fk.length, unbalancedJEs: unbalanced.length })}`);
   }
 } finally {

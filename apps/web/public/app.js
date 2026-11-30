@@ -2574,6 +2574,9 @@ function inventoryView() {
     if (modelHasLow) lowStockModelsCount += 1;
     if (modelHasStock) inStockModelsCount += 1;
   }
+  if (data.capabilities.canViewCogs && data.inventoryBookValue) {
+    totalStockCostMinor = BigInt(data.inventoryBookValue.amount);
+  }
   const expectedStockProfitMinor = totalStockRetailMinor - totalStockCostMinor;
   const isNegativeExpectedProfit = expectedStockProfitMinor < 0n;
   const expectedProfitClass = isNegativeExpectedProfit ? 'text-rose' : 'text-green';
@@ -3290,6 +3293,8 @@ async function showEndShiftModal() {
 
     const modalBody = root.querySelector('#end-shift-modal-body');
     if (!modalBody) return;
+    const expectedCashBig = BigInt(currentShift.expectedCash || '0');
+    const expectedCashIsShortage = expectedCashBig < 0n;
 
     const shiftSummaryCard = `
       <div style="background:var(--surface-soft);border:1px solid var(--line-strong, var(--line));border-radius:14px;padding:16px 18px;margin-bottom:18px;">
@@ -3320,13 +3325,11 @@ async function showEndShiftModal() {
           </div>
         </div>
         <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line-strong, var(--line));display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <strong style="font-size:13.5px;color:var(--ink);">النقدية المتوقع وجودها بالدرج:</strong>
-          <strong style="font-size:17px;color:var(--purple);">${format(currentShift.expectedCash)}</strong>
+          <strong style="font-size:13.5px;color:${expectedCashIsShortage ? 'var(--rose, #be123c)' : 'var(--ink)'};">${expectedCashIsShortage ? 'العجز النقدي المتوقع:' : 'النقدية المتوقع وجودها بالدرج:'}</strong>
+          <strong style="font-size:17px;color:${expectedCashIsShortage ? 'var(--rose, #be123c)' : 'var(--purple)'};">${format(currentShift.expectedCash)}</strong>
         </div>
       </div>
     `;
-
-    const expectedCashBig = BigInt(currentShift.expectedCash || '0');
 
     if (isCashier) {
       modalBody.innerHTML = `
@@ -4338,6 +4341,9 @@ function topProductsView() {
         totalStockRetailMinor += q * BigInt(v.price.amount);
       }
     }
+  }
+  if (state.data.capabilities.canViewCogs && state.data.inventoryBookValue) {
+    totalStockCostMinor = BigInt(state.data.inventoryBookValue.amount);
   }
   const expectedStockProfitMinor = totalStockRetailMinor > totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
 

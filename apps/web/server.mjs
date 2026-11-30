@@ -1538,6 +1538,17 @@ async function computeDrawerBookBalanceMinor(conn, tenantId, storeId) {
   return drawer;
 }
 
+function computeInventoryLedgerBalanceMinor(rawDb, tenantId, storeId) {
+  const row = rawDb.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS balance
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.tenant_id = ? AND je.store_id = ? AND a.account_code = '1300'
+  `).get(tenantId, storeId);
+  return BigInt(row?.balance ?? 0);
+}
+
 function resolveLastClosedShiftRemainingCash(rawDb, tenantId, storeId) {
   const row = rawDb.prepare(`
     SELECT ended_at, actual_cash, handover_cash
@@ -3002,7 +3013,7 @@ async function profitLossReport(ctx, url) {
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ?
-      AND je.idempotency_key LIKE 'opening-balance:%'
+      AND (je.idempotency_key LIKE 'opening-balance:%' OR je.idempotency_key LIKE 'shift-open:%')
       AND a.account_code IN ('1010', '1015', '1020')
       AND je.entry_date >= ? AND je.entry_date <= ?
   `).get(ctx.tenantId, storeId, fromStr, toStr);
@@ -3958,7 +3969,8 @@ async function financialMapReport(ctx, url) {
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
-    WHERE je.tenant_id = ? AND je.store_id = ? AND je.idempotency_key LIKE 'opening-balance:%'
+    WHERE je.tenant_id = ? AND je.store_id = ?
+      AND (je.idempotency_key LIKE 'opening-balance:%' OR je.idempotency_key LIKE 'shift-open:%')
   `;
   const openingParams = [ctx.tenantId, storeId];
   if (from && to) { openingSql += ` AND je.entry_date >= ? AND je.entry_date <= ?`; openingParams.push(from, to); }
@@ -4852,6 +4864,9 @@ async function currentData(ctx, url) {
   const userMap = new Map(allTenantUsers.map((u) => [u.id, u.fullName || u.username]));
   const rawSalesList = canViewSales ? await saleRepo.listByStore(ctx, storeId, 100) : [];
   const rawDbData = database.getRawDatabase();
+  const inventoryLedgerBalanceMinor = canViewCogs
+    ? computeInventoryLedgerBalanceMinor(rawDbData, ctx.tenantId, storeId)
+    : null;
   const dataSaleMetrics = canViewSales ? loadSaleReturnsAndCogs(rawDbData, ctx.tenantId, storeId, rawSalesList.map((s) => s.id)) : new Map();
   const sales = canViewSales ? rawSalesList.map((s) => ({
     ...enrichSerializedSale(saleJson(s), dataSaleMetrics, tenant.currency, canViewCogs),
@@ -5096,6 +5111,7 @@ async function currentData(ctx, url) {
     customerReturnsTotal,
     accountingPeriods: accountingPeriods.map((period) => ({ id: period.id, name: period.name, startDate: period.start_date, endDate: period.end_date, status: period.status, closedAt: period.closed_at })),
     drawerBookBalance: drawerBookBalanceMinor !== null ? moneyJson(Money.fromMinor(drawerBookBalanceMinor, tenant.currency)) : null,
+    inventoryBookValue: inventoryLedgerBalanceMinor !== null ? moneyJson(Money.fromMinor(inventoryLedgerBalanceMinor, tenant.currency)) : null,
     treasuryBalances: treasuryMinor ? {
       drawer: moneyJson(Money.fromMinor(treasuryMinor.drawer, tenant.currency)),
       safe: moneyJson(Money.fromMinor(treasuryMinor.safe, tenant.currency)),
@@ -6512,6 +6528,7 @@ function computeShiftDrawerMovements(rawDb, tenantId, storeId, startIso, endIso 
     WHERE je.tenant_id = ? AND je.store_id = ? AND a.account_code = '1010'
       AND je.source_type NOT IN ('SALE', 'RETURN', 'SESSION_CLOSING')
       AND COALESCE(je.idempotency_key, '') NOT LIKE 'opening-balance:%'
+      AND COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'
       AND replace(je.created_at, ' ', 'T') >= replace(?, ' ', 'T')
       ${endIso ? "AND replace(je.created_at, ' ', 'T') <= replace(?, ' ', 'T')" : ''}
     GROUP BY je.source_type, isPriorExpense
@@ -6803,6 +6820,28 @@ if (method === 'GET' && path === '/api/shifts/current') {
             });
           }
         }
+      } else if (hasExplicitOpeningCash && openingCash > 0n) {
+        const tenantForOpen = await trx
+          .selectFrom('tenants')
+          .select(['currency', 'timezone'])
+          .where('id', '=', ctx.tenantId)
+          .executeTakeFirst();
+        const openCurrency = tenantForOpen?.currency ?? 'EGP';
+        const openEntryDate = businessDateInTimeZone(new Date(nowIso), resolveValidTimeZone(tenantForOpen?.timezone));
+        await postJournalEntry(trx, ctx, {
+          storeId,
+          currency: openCurrency,
+          date: new Date(nowIso),
+          entryDate: openEntryDate,
+          sourceType: 'OPENING_BALANCE',
+          sourceId: shiftId,
+          idempotencyKey: `shift-open:${shiftId}`,
+          description: `إثبات رأس المال الافتتاحي لدرج الشيفت الأول (${shiftNumber})`,
+          lines: [
+            { accountCode: '1010', side: 'DEBIT', amount: openingCash, memo: 'رصيد الدرج الافتتاحي للشيفت الأول' },
+            { accountCode: '3010', side: 'CREDIT', amount: openingCash, memo: 'رأس المال المقابل لرصيد الدرج الافتتاحي' },
+          ],
+        });
       }
 
       const tzOffsetMinutes = normalizeTzOffsetMinutes(body?.tzOffset);
@@ -6952,7 +6991,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       const openingCashMinor = BigInt(shift.opening_cash ?? 0);
       const drawerMov = computeShiftDrawerMovements(rawDb, ctx.tenantId, shift.store_id, shift.started_at, nowIso);
       const rawExpectedCashMinor = openingCashMinor + cashSalesMinor - cashReturnsMinor + drawerMov.netOtherDrawerDelta;
-      const expectedCashMinor = rawExpectedCashMinor < 0n ? 0n : rawExpectedCashMinor;
+      const expectedCashMinor = rawExpectedCashMinor;
 
       const varianceIdempotencyKey = `shift-close:${shift.id}`;
       const existingVarianceEntry = await trx
@@ -10399,7 +10438,21 @@ if (method === 'GET' && path === '/api/shifts/current') {
       }
 
       let journalEntryId = null;
-      if (surplusCostTotal > 0n || shortageCostTotal > 0n) {
+      const inventoryRowsAfterCount = await trx.selectFrom('inventory_items')
+        .select(['quantity_on_hand', 'wac_cost'])
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('store_id', '=', session.store_id)
+        .execute();
+      const wacInventoryValueMinor = inventoryRowsAfterCount.reduce(
+        (sum, row) => sum + BigInt(row.quantity_on_hand) * BigInt(row.wac_cost),
+        0n,
+      );
+      const inventoryLedgerBeforeStocktakeEntry = computeInventoryLedgerBalanceMinor(
+        database.getRawDatabase(), ctx.tenantId, session.store_id,
+      );
+      const plannedStocktakeLedgerDelta = surplusCostTotal - shortageCostTotal;
+      const wacRoundingVariance = wacInventoryValueMinor - inventoryLedgerBeforeStocktakeEntry - plannedStocktakeLedgerDelta;
+      if (surplusCostTotal > 0n || shortageCostTotal > 0n || wacRoundingVariance !== 0n) {
         const journalLines = [];
         if (surplusCostTotal > 0n) {
           journalLines.push({ accountCode: '1300', side: 'DEBIT', amount: surplusCostTotal, memo: `زيادة مخزون جرد ${session.session_number}` });
@@ -10408,6 +10461,13 @@ if (method === 'GET' && path === '/api/shifts/current') {
         if (shortageCostTotal > 0n) {
           journalLines.push({ accountCode: '5090', side: 'DEBIT', amount: shortageCostTotal, memo: `عجز مخزون جرد ${session.session_number}` });
           journalLines.push({ accountCode: '1300', side: 'CREDIT', amount: shortageCostTotal, memo: `خصم عجز جرد ${session.session_number}` });
+        }
+        if (wacRoundingVariance > 0n) {
+          journalLines.push({ accountCode: '1300', side: 'DEBIT', amount: wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+          journalLines.push({ accountCode: '5090', side: 'CREDIT', amount: wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+        } else if (wacRoundingVariance < 0n) {
+          journalLines.push({ accountCode: '5090', side: 'DEBIT', amount: -wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+          journalLines.push({ accountCode: '1300', side: 'CREDIT', amount: -wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
         }
         const journalKey = `stocktake-commit-${session.id}`;
         try {

@@ -615,8 +615,8 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(profitLoss.payload.profitLoss.cogs.amount, '1200');
   assert.equal(profitLoss.payload.profitLoss.directExpenses.amount, '1750');
   assert.equal(profitLoss.payload.profitLoss.monthlyExpenses.amount, '10000');
-  assert.equal(profitLoss.payload.profitLoss.shiftCashVarianceLoss.amount, '-47750');
-  assert.equal(profitLoss.payload.profitLoss.operatingProfit.amount, '34800');
+  assert.equal(profitLoss.payload.profitLoss.shiftCashVarianceLoss.amount, '-22750');
+  assert.equal(profitLoss.payload.profitLoss.operatingProfit.amount, '9800');
   assert.equal(profitLoss.payload.cashFlow.cashSales.amount, '0');
   assert.equal(profitLoss.payload.cashFlow.directExpenseOutflow.amount, '1750');
   assert.equal(profitLoss.payload.cashFlow.monthlyObligationOutflow.amount, '10000');
@@ -640,7 +640,7 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(data.payload.supplierReturns.length, 1);
   assert.equal(updatedFirstPurchase.payments.length, 2);
   assert.equal(updatedFirstPurchase.items[0].quantity, '2');
-  assert.equal(data.payload.accountingEntries.length, 9);
+  assert.equal(data.payload.accountingEntries.length, 10);
   assert.ok(data.payload.accountingEntries.every((entry) => entry.balanced));
   assert.ok(data.payload.accountingEntries.some((entry) => entry.sourceType === 'SESSION_CLOSING'));
   const purchaseJournal = data.payload.accountingEntries.find((entry) => entry.sourceType === 'PURCHASE' && entry.debitTotal === '14000');
@@ -1767,7 +1767,7 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.equal(pl.payload.supplierPayments.items[0].supplierName, 'شركة النور للتوريد');
     assert.equal(pl.payload.supplierPayments.items[0].amount.amount, '500000');
     assert.equal(pl.payload.profitLoss.shiftCashVarianceLoss.amount, '-510000');
-    assert.equal(pl.payload.cashPosition.netCashRemaining.amount, '60000');
+    assert.equal(pl.payload.cashPosition.netCashRemaining.amount, '570000');
 
     const finMapPartial = await finReq(`/api/reports/financial-map?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
     assert.equal(finMapPartial.response.status, 200);
@@ -1811,7 +1811,7 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     const finalFinMap = await finReq(`/api/reports/financial-map?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
     assert.equal(finalFinMap.payload.summary.netSales, '0');
     assert.equal(finalFinMap.payload.summary.operatingProfit, '510000');
-    assert.equal(finalFinMap.payload.summary.netCashFlow, '10000');
+    assert.equal(finalFinMap.payload.summary.netCashFlow, '520000');
 
     const finalData = await finReq(`/api/data?storeId=${storeId}`, { cookieStr: ownerCookie });
     assert.equal(finalData.payload.products.find((p) => p.id === product.payload.id).variants[0].quantity, '50');
@@ -2002,8 +2002,8 @@ test('keeps /api/sales strictly pure while separating profit-loss expenses and f
     assert.equal(fmReport.payload.summary.totalExpensesPaid, '50000');
     assert.equal(fmReport.payload.summary.inventoryAdjustmentsLoss, '20000');
     assert.equal(fmReport.payload.summary.operatingProfit, '20000');
-    assert.equal(fmReport.payload.summary.netCashFlow, '30000');
-    assert.equal(fmReport.payload.summary.runningFinalCash, '30000');
+    assert.equal(fmReport.payload.summary.netCashFlow, '80000');
+    assert.equal(fmReport.payload.summary.runningFinalCash, '80000');
 
     const types = fmReport.payload.timeline.map((e) => e.type);
     for (const expectedType of ['SUPPLIER_PURCHASE', 'SUPPLIER_PAYMENT', 'SALE', 'CUSTOMER_RETURN', 'SUPPLIER_RETURN', 'EXPENSE', 'INVENTORY_EVENT']) {
@@ -2337,7 +2337,7 @@ test('multi-unit sale with line and cart discounts keeps P&L, Financial Map, Sal
     assert.equal(fm.payload.summary.netSales, '36000');
     assert.equal(fm.payload.summary.totalCogs, '16000');
     assert.equal(fm.payload.summary.operatingProfit, '36000');
-    assert.equal(fm.payload.summary.netCashFlow, '36000');
+    assert.equal(fm.payload.summary.netCashFlow, '52000');
 
     assert.equal(salesPage.response.status, 200);
     assert.equal(salesPage.payload.payload.summary.netSales.amount, '36000');
