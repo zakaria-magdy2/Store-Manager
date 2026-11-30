@@ -3816,7 +3816,7 @@ function suppliersView() {
       <details class="purchase-card">
         <summary class="purchase-summary-row">
           <div class="purchase-summary-info">
-            <span class="purchase-inv-tag">${icon(isOpeningDebt ? 'wallet' : 'box', 14)} ${escapeHtml(invoiceLabel)}</span>
+            <span class="purchase-inv-tag">${icon(isOpeningDebt ? 'wallet' : 'box', 14)} <bdi dir="ltr">#${escapeHtml(invoiceLabel)}</bdi></span>
             ${isOpeningDebt ? '<span class="purchase-meta-pill" style="background:rgba(217,119,6,0.12);color:#92400e;">مديونية افتتاحية (بدون فاتورة)</span>' : ''}
             <span class="purchase-date-pill">${icon('calendar', 14)} ${dateFormatted}</span>
             <span class="purchase-meta-pill">${isOpeningDebt ? 'سُجلت بواسطة' : 'المستلم'}: <strong>${escapeHtml(purchase.createdByName || 'المسؤول')}</strong></span>
@@ -6145,12 +6145,12 @@ function bindSuppliers() {
           <div class="purchase-compact-stats">
             <span class="purchase-stat-chip">
               <small>الجملة:</small>
-              <strong id="planner-cost-total">0.00 ${currency}</strong>
+              <strong id="planner-cost-total"><bdi dir="ltr">0.00 ${currency}</bdi></strong>
               <em id="planner-pieces-count" class="planner-sub-muted">(0 قطعة)</em>
             </span>
             <span class="purchase-stat-chip">
               <small>البيع:</small>
-              <strong id="planner-retail-total" style="color:var(--purple);">0.00 ${currency}</strong>
+              <strong id="planner-retail-total" style="color:var(--purple);"><bdi dir="ltr">0.00 ${currency}</bdi></strong>
               <em id="planner-priced-count" class="planner-sub-muted">(0/0)</em>
             </span>
             <span class="purchase-stat-chip">
@@ -6635,9 +6635,16 @@ function bindSuppliers() {
       const plannerProfitSubEl = form.querySelector('#planner-profit-sub');
       const invoiceProfitEl = form.querySelector('#invoice-expected-profit-text');
 
-      if (plannerCostEl) plannerCostEl.textContent = fmtMoney(totalCostMinor);
+      const setLtrMoney = (element, value) => {
+        if (!element) return;
+        const valueNode = document.createElement('bdi');
+        valueNode.dir = 'ltr';
+        valueNode.textContent = value;
+        element.replaceChildren(valueNode);
+      };
+      setLtrMoney(plannerCostEl, fmtMoney(totalCostMinor));
       if (plannerPiecesEl) plannerPiecesEl.textContent = `(${totalPieces.toString()} قطعة)`;
-      if (plannerRetailEl) plannerRetailEl.textContent = fmtMoney(totalAssignedRetailMinor);
+      setLtrMoney(plannerRetailEl, fmtMoney(totalAssignedRetailMinor));
       if (plannerPricedEl) plannerPricedEl.textContent = `(${pricedPieces.toString()}/${totalPieces.toString()} مسعّرة)`;
 
       if (pricedPieces === 0n) {

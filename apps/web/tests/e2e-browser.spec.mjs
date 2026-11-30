@@ -659,6 +659,78 @@ test.describe.serial('RetailOS Real-Browser E2E Suite (1366x768 RTL)', () => {
     await expect(page.locator('main')).toContainText('تسجيل الدخول بنجاح');
     await expect(page.locator('main')).not.toContainText('AUTH_LOGIN_SUCCESS');
   });
+
+  test('P2-17 modal tables, invoice direction, and EGP ordering at 1366x768', async () => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const inspectAndCapture = async (name, trigger, tableSelector = '.table-scroll table') => {
+      await trigger();
+      const card = page.locator('#modal-root .modal-card').last();
+      await expect(card).toBeVisible();
+      await expect(card.locator(tableSelector)).toBeVisible();
+      const metrics = await card.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const scroll = element.querySelector('.table-scroll');
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
+          viewportHeight: globalThis.innerHeight,
+          scrollClientWidth: scroll?.clientWidth ?? 0,
+          scrollContentWidth: scroll?.scrollWidth ?? 0,
+          scrollClientHeight: scroll?.clientHeight ?? 0,
+          scrollContentHeight: scroll?.scrollHeight ?? 0,
+        };
+      });
+      expect(metrics.left, `${name} clipped on left`).toBeGreaterThanOrEqual(0);
+      expect(metrics.right, `${name} clipped on right`).toBeLessThanOrEqual(1366);
+      expect(metrics.top, `${name} clipped on top`).toBeGreaterThanOrEqual(0);
+      expect(metrics.bottom, `${name} clipped on bottom`).toBeLessThanOrEqual(768);
+      expect(metrics.scrollClientWidth, `${name} table lacks a visible scroll viewport`).toBeGreaterThan(0);
+      await page.screenshot({ path: `test-results/p2-17-${name}.png`, fullPage: false });
+      await page.locator('#modal-root [data-close-modal]').first().click();
+      return metrics;
+    };
+
+    await page.click('.nav-item[data-page="reports"]');
+    const trialBalance = await inspectAndCapture('trial-balance', () => page.click('#btn-open-trial-balance'));
+    const journal = await inspectAndCapture('journal-ledger', () => page.click('#btn-open-journal-ledger'));
+    expect(trialBalance.bottom).toBeLessThanOrEqual(768);
+    expect(journal.bottom).toBeLessThanOrEqual(768);
+
+    await page.click('.nav-item[data-page="suppliers"]');
+    await page.click('#new-purchase');
+    const purchaseModal = page.locator('.modal-card:has(#purchase-form)');
+    await expect(purchaseModal).toBeVisible();
+    const purchaseBounds = await purchaseModal.evaluate((element) => {
+      const r = element.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    });
+    expect(purchaseBounds.left).toBeGreaterThanOrEqual(0);
+    expect(purchaseBounds.right).toBeLessThanOrEqual(1366);
+    expect(purchaseBounds.top).toBeGreaterThanOrEqual(0);
+    expect(purchaseBounds.bottom).toBeLessThanOrEqual(768);
+    await expect(purchaseModal.locator('.table-scroll table, table')).toBeVisible();
+    await expect(purchaseModal.locator('#planner-cost-total bdi')).toHaveText(/0\.00 EGP/);
+    await expect(purchaseModal.locator('#planner-retail-total bdi')).toHaveText(/0\.00 EGP/);
+    await page.screenshot({ path: 'test-results/p2-17-purchase-invoice.png', fullPage: false });
+    await page.locator('#modal-root [data-close-modal]').first().click();
+
+    const invoiceChip = page.locator('.purchase-card .purchase-inv-tag').first();
+    await expect(invoiceChip).toBeVisible();
+    const invoiceDirection = await invoiceChip.evaluate((element) => {
+      const style = globalThis.getComputedStyle(element);
+      const number = element.querySelector('bdi');
+      return { direction: style.direction, unicodeBidi: style.unicodeBidi, numberDirection: number ? globalThis.getComputedStyle(number).direction : null, numberBidi: number ? globalThis.getComputedStyle(number).unicodeBidi : null, text: element.textContent };
+    });
+    expect(invoiceDirection.numberDirection).toBe('ltr');
+    expect(invoiceDirection.numberBidi).toBe('isolate');
+    expect(invoiceDirection.text).toMatch(/#\s*[A-Z0-9-]+/i);
+
+    const currencyText = await page.locator('.purchase-card .purchase-summary-total').first().innerText();
+    expect(currencyText).toMatch(/[\d٠-٩][\d٠-٩,.]*\s+EGP/);
+  });
 });
 
 test.describe('RetailOS Pre-Pilot Browser Resilience: 503 Retry & Lockout Backup Export', () => {
