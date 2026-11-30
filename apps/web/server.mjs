@@ -2019,6 +2019,29 @@ function formatTimestampInTimeZone(value, timeZone) {
   return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
 }
 
+function formatTimestampInTimeZoneWithFormatter(value, formatter, timeZone) {
+  let date;
+  if (value instanceof Date) {
+    date = value;
+  } else {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+    date = new Date(normalized);
+  }
+  if (!Number.isFinite(date.getTime())) return String(value ?? '');
+
+  // en-CA emits the exact sortable date/time fields we need. Avoid allocating
+  // a formatToParts array and its records for every row in a large CSV export.
+  const formatted = formatter.format(date);
+  if (formatted[10] === ',' && formatted[11] === ' ') {
+    return `${formatted.slice(0, 10)} ${formatted.slice(12)}`;
+  }
+  return formatTimestampInTimeZone(value, timeZone);
+}
+
 function escapeCsvCell(value) {
   const str = String(value ?? '');
   const isPlainSignedNumber = /^-?\d+(?:\.\d+)?$/.test(str);
@@ -5941,6 +5964,7 @@ async function handleApi(req, res, url) {
     if (exportType === 'sales') {
       ctx.assertPermission(Permissions.REPORTS_DAILY_VIEW);
       headerRow = ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي', 'المدفوع', 'الحالة'];
+      const salesTimestampFormatter = getCachedDateTimeFormatter(exportTz);
       const sqlParams = [ctx.tenantId, storeId];
       let salesSql = 'SELECT sale_number, created_at, customer_name, currency, total, paid_total, status FROM sales WHERE tenant_id = ? AND store_id = ?';
       if (bounds) {
@@ -5952,7 +5976,7 @@ async function handleApi(req, res, url) {
       rawRows = rawDb.prepare(salesSql).all(...sqlParams);
       formatRow = (s) => [
         s.sale_number,
-        formatTimestampInTimeZone(s.created_at, exportTz),
+        formatTimestampInTimeZoneWithFormatter(s.created_at, salesTimestampFormatter, exportTz),
         s.customer_name ?? 'عميل نقدي',
         Money.fromMinor(BigInt(s.total ?? 0), s.currency).toDecimalString(),
         Money.fromMinor(BigInt(s.paid_total ?? 0), s.currency).toDecimalString(),

@@ -1,0 +1,405 @@
+{
+  "counts": {
+    "days": 1095,
+    "totalPurchases": 20805,
+    "totalSales": 61320,
+    "salePurchaseMovements": 82125,
+    "totalInstallments": 3285,
+    "totalReturns": 2190,
+    "totalExpenses": 2190,
+    "totalShifts": 1095,
+    "tGenMs": 1435765
+  },
+  "sqliteCheck": {
+    "integrity": [
+      {
+        "integrity_check": "ok"
+      }
+    ],
+    "fkErrors": 0,
+    "unbalancedJEs": 0,
+    "dbSizeMb": 305.56,
+    "bootMs": 3870
+  },
+  "wac": {
+    "ledgerInventoryMinor": "4682293530",
+    "quantityTimesWacMinor": "4685239398",
+    "deviationMinor": "2945868",
+    "deviationPercent": 0.0629
+  },
+  "memoryMb": {
+    "rss": 389.5,
+    "heapUsed": 98.5
+  },
+  "queryPlans": {
+    "profitLoss supplier payments (M037 check)": [
+      "SEARCH je USING INDEX idx_journal_entries_tenant_store_date (tenant_id=? AND store_id=? AND entry_date>? AND entry_date<?)",
+      "SEARCH jl USING INDEX idx_journal_lines_entry_id (journal_entry_id=?)",
+      "SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)",
+      "SEARCH sp USING INDEX sqlite_autoindex_supplier_payments_1 (id=?) LEFT-JOIN",
+      "SEARCH p_via_pay USING COVERING INDEX sqlite_autoindex_supplier_purchases_2 (tenant_id=? AND id=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "profitLoss sales scan (3yr)": [
+      "SEARCH sales USING INDEX idx_sales_tenant_store_created (tenant_id=? AND store_id=? AND created_at>? AND created_at<?)",
+      "SEARCH sale_items USING INDEX idx_sale_items_sale_line (sale_id=?)"
+    ],
+    "top-products sale_items join": [
+      "SEARCH s USING INDEX idx_sales_tenant_store_created (tenant_id=? AND store_id=? AND created_at>? AND created_at<?)",
+      "SEARCH si USING INDEX idx_sale_items_sale_line (sale_id=?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "trialBalance join": [
+      "SEARCH je USING INDEX idx_journal_entries_tenant_store_date (tenant_id=? AND store_id=?)",
+      "SEARCH jl USING INDEX idx_journal_lines_entry_id (journal_entry_id=?)",
+      "SEARCH a USING INDEX sqlite_autoindex_accounts_1 (id=?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "sales list paginated": [
+      "SEARCH sales USING INDEX idx_sales_tenant_store_created (tenant_id=? AND store_id=?)",
+      "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+    ]
+  },
+  "latencies": {
+    "GET /api/data": {
+      "status": 200,
+      "ms": 5562,
+      "payloadKb": 784.4,
+      "truncatedHeader": null
+    },
+    "GET /api/sales?limit=50 (3yr)": {
+      "status": 200,
+      "ms": 1643,
+      "payloadKb": 107.5,
+      "truncatedHeader": null
+    },
+    "GET /api/purchases?limit=50": {
+      "status": 200,
+      "ms": 537,
+      "payloadKb": 74,
+      "truncatedHeader": null
+    },
+    "GET /api/shifts?limit=50": {
+      "status": 200,
+      "ms": 1334,
+      "payloadKb": 130.2,
+      "truncatedHeader": null
+    },
+    "GET /api/journal-entries?limit=50": {
+      "status": 200,
+      "ms": 83,
+      "payloadKb": 46,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/trial-balance": {
+      "status": 200,
+      "ms": 3481,
+      "payloadKb": 15.6,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/profit-loss (30d)": {
+      "status": 200,
+      "ms": 2250,
+      "payloadKb": 73.8,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/profit-loss (3yr limit=100)": {
+      "status": 200,
+      "ms": 6361,
+      "payloadKb": 90.3,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/financial-map (30d)": {
+      "status": 200,
+      "ms": 2662,
+      "payloadKb": 114.1,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/financial-map (3yr ALL)": {
+      "status": 200,
+      "ms": 6542,
+      "payloadKb": 114.9,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/purchases (3yr)": {
+      "status": 200,
+      "ms": 672,
+      "payloadKb": 7.5,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/top-products (3yr)": {
+      "status": 200,
+      "ms": 7779,
+      "payloadKb": 16.2,
+      "truncatedHeader": null
+    },
+    "GET /api/reports/export.csv?type=sales (3yr)": {
+      "status": 200,
+      "ms": 1593,
+      "payloadKb": 4301.1,
+      "truncatedHeader": "false"
+    }
+  },
+  "legacyPnlReference": {
+    "grossSales": "2146200000",
+    "discounts": "26280000",
+    "returns": "76650000",
+    "netSales": "2043270000",
+    "cogs": "1187136470",
+    "grossProfit": "856133530",
+    "directExpenses": "10950000",
+    "shiftCashVarianceLoss": "5550",
+    "operatingProfit": "845177980",
+    "cashSales": "721605000",
+    "electronicSales": "1321665000"
+  },
+  "legacyPnlComparisons": [
+    {
+      "metric": "grossSales",
+      "legacyArrayValue": "2146200000",
+      "sqlReportValue": "2146200000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "discounts",
+      "legacyArrayValue": "26280000",
+      "sqlReportValue": "26280000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "returns",
+      "legacyArrayValue": "76650000",
+      "sqlReportValue": "76650000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "netSales",
+      "legacyArrayValue": "2043270000",
+      "sqlReportValue": "2043270000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "cogs",
+      "legacyArrayValue": "1187136470",
+      "sqlReportValue": "1187136470",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "grossProfit",
+      "legacyArrayValue": "856133530",
+      "sqlReportValue": "856133530",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "directExpenses",
+      "legacyArrayValue": "10950000",
+      "sqlReportValue": "10950000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "shiftCashVarianceLoss",
+      "legacyArrayValue": "5550",
+      "sqlReportValue": "5550",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "operatingProfit",
+      "legacyArrayValue": "845177980",
+      "sqlReportValue": "845177980",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "cashSales",
+      "legacyArrayValue": "721605000",
+      "sqlReportValue": "721605000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "metric": "electronicSales",
+      "legacyArrayValue": "1321665000",
+      "sqlReportValue": "1321665000",
+      "diff": "0",
+      "pass": true
+    }
+  ],
+  "reconciliation": [
+    {
+      "name": "TrialBalance.isBalanced",
+      "actual": "true",
+      "expected": "true",
+      "diff": "N/A",
+      "pass": true
+    },
+    {
+      "name": "GL 1010 (Drawer) vs Expected",
+      "actual": "100000",
+      "expected": "100000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1010 vs /api/data.treasuryBalances.drawer",
+      "actual": "100000",
+      "expected": "100000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1015 (Safe) vs Expected",
+      "actual": "516404450",
+      "expected": "516404450",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1015 vs /api/data.treasuryBalances.safe",
+      "actual": "516404450",
+      "expected": "516404450",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1020 (Bank) vs Expected",
+      "actual": "2039702500",
+      "expected": "2039702500",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1020 vs /api/data.treasuryBalances.bank",
+      "actual": "2039702500",
+      "expected": "2039702500",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 1300 (Inventory) vs Expected",
+      "actual": "4682293530",
+      "expected": "4682293530",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "Inventory Valuation SUM(qty*wac) vs GL 1300",
+      "actual": "4685239398",
+      "expected": "4682293530",
+      "diff": "2945868",
+      "pass": false
+    },
+    {
+      "name": "GL 2010 (AP) vs Expected",
+      "actual": "378322500",
+      "expected": "378322500",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "Suppliers balanceDue vs GL 2010",
+      "actual": "378322500",
+      "expected": "378322500",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "PurchaseSupplierReport unpaid vs GL 2010",
+      "actual": "378322500",
+      "expected": "378322500",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 4010 (Revenue) vs Expected",
+      "actual": "2043270000",
+      "expected": "2043270000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 5010 (COGS) vs Expected",
+      "actual": "1187136470",
+      "expected": "1187136470",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "P&L netSales vs GL 4010",
+      "actual": "2043270000",
+      "expected": "2043270000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "/api/sales summary.netSales vs GL 4010",
+      "actual": "2043270000",
+      "expected": "2043270000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "P&L cogs vs GL 5010",
+      "actual": "1187136470",
+      "expected": "1187136470",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 6090 (Expenses) vs Expected",
+      "actual": "10950000",
+      "expected": "10950000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "P&L directExpenses vs GL 6090",
+      "actual": "10950000",
+      "expected": "10950000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "/api/sales summary.directExpenses vs GL 6090",
+      "actual": "10950000",
+      "expected": "10950000",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "GL 6095 (Shift Var) vs Expected",
+      "actual": "5550",
+      "expected": "5550",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "P&L shiftCashVarianceLoss vs GL 6095",
+      "actual": "5550",
+      "expected": "5550",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "P&L netCashRemaining vs (1010+1015+1020)",
+      "actual": "2556206950",
+      "expected": "2556206950",
+      "diff": "0",
+      "pass": true
+    },
+    {
+      "name": "FinancialMap runningFinalCash vs P&L netCashRemaining",
+      "actual": "2556206950",
+      "expected": "2556206950",
+      "diff": "0",
+      "pass": true
+    }
+  ]
+}
