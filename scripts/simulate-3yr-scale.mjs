@@ -689,9 +689,9 @@ try {
   for (const [label, path] of endpoints) {
     const samples = [];
     let res = null;
-    for (let sampleIndex = 0; sampleIndex < 2; sampleIndex += 1) {
+    for (let sampleIndex = 0; sampleIndex < 3; sampleIndex += 1) {
       const t0 = Date.now();
-      console.log(`Benchmark ${label} sample ${sampleIndex + 1}/2`);
+      console.log(`Benchmark ${label} sample ${sampleIndex + 1}/3`);
       try { res = await http(path); }
       catch (error) { throw new Error(`Benchmark request failed for ${label} sample ${sampleIndex + 1}: ${error instanceof Error ? error.message : String(error)}`); }
       samples.push(Date.now() - t0);

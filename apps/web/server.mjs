@@ -3013,7 +3013,8 @@ async function profitLossReport(ctx, url) {
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ?
-      AND (je.idempotency_key LIKE 'opening-balance:%' OR je.idempotency_key LIKE 'shift-open:%')
+      AND (je.idempotency_key LIKE 'opening-balance:%'
+        OR (je.idempotency_key LIKE 'shift-open:%' AND je.source_type = 'OPENING_BALANCE'))
       AND a.account_code IN ('1010', '1015', '1020')
       AND je.entry_date >= ? AND je.entry_date <= ?
   `).get(ctx.tenantId, storeId, fromStr, toStr);
@@ -3970,7 +3971,8 @@ async function financialMapReport(ctx, url) {
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ?
-      AND (je.idempotency_key LIKE 'opening-balance:%' OR je.idempotency_key LIKE 'shift-open:%')
+      AND (je.idempotency_key LIKE 'opening-balance:%'
+        OR (je.idempotency_key LIKE 'shift-open:%' AND je.source_type = 'OPENING_BALANCE'))
   `;
   const openingParams = [ctx.tenantId, storeId];
   if (from && to) { openingSql += ` AND je.entry_date >= ? AND je.entry_date <= ?`; openingParams.push(from, to); }
