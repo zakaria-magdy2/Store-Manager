@@ -1,12 +1,12 @@
 {
   "name": "@retailos/desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "main": "./dist/main.js",
   "types": "./dist/index.d.ts",
-  "description": "RetailOS Electron Desktop Application",
-  "author": "RetailOS",
+  "description": "Raff (رَفّ) Electron Desktop Application",
+  "author": "Raff",
   "scripts": {
     "build": "node scripts/sync-license-public-key.mjs && tsc -b && node scripts/build-preload.mjs",
     "clean": "node -e \"import('node:fs/promises').then(async fs => { for (const p of ['dist','stage','release','tsconfig.tsbuildinfo']) await fs.rm(p, { recursive: true, force: true }); })\"",

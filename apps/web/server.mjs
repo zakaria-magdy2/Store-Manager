@@ -67,7 +67,6 @@ import {
   UpdateProductSchema,
 } from '@retailos/shared';
 import { z } from 'zod';
-import { isPreviewResetConfiguration, resetDevelopmentOperationalData } from './dev-data-reset.mjs';
 import { resolveSupportWhatsappConfig } from './public/support-config.mjs';
 import {
   generateOpeningInventoryTemplateXlsx,
@@ -397,12 +396,16 @@ const port = Number.parseInt(process.env.PORT ?? '4173', 10);
 const origin = `http://127.0.0.1:${port}`;
 const databasePath = process.env.RETAILOS_DB_PATH ? resolve(process.env.RETAILOS_DB_PATH) : join(dataDir, 'retailos.sqlite');
 const previewMarkerPath = join(appDir, 'preview-reset-mode.js');
-const developmentResetEnabled = isPreviewResetConfiguration({
-  previewMarkerExists: existsSync(previewMarkerPath) || Boolean(options.betaTrialConfig?.enabled),
+const previewResetModuleRequired = existsSync(previewMarkerPath) || Boolean(options.betaTrialConfig?.enabled);
+const previewResetModule = previewResetModuleRequired
+  ? await import('./dev-data-reset.mjs')
+  : null;
+const developmentResetEnabled = previewResetModule?.isPreviewResetConfiguration({
+  previewMarkerExists: previewResetModuleRequired,
   dataDir: options.betaTrialConfig?.enabled ? dataDir : process.env.RETAILOS_DATA_DIR,
   databasePath,
   electronRuntime: process.argv.includes('--electron-stdio-secret') || Boolean(options.betaTrialConfig?.enabled),
-});
+}) ?? false;
 let betaTrialConfig = options.betaTrialConfig?.enabled ? options.betaTrialConfig : null;
 if (!betaTrialConfig && developmentResetEnabled && existsSync(previewMarkerPath)) {
   try {
@@ -7697,7 +7700,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       }
     }
 
-    const resetResult = resetDevelopmentOperationalData(database.getRawDatabase());
+    const resetResult = previewResetModule.resetDevelopmentOperationalData(database.getRawDatabase());
     await recordAudit(ctx, {
       action: 'DEV_OPERATIONAL_DATA_RESET',
       entityType: 'DEVELOPMENT_DATA',

@@ -45,7 +45,7 @@ const CHANNELS = Object.freeze({
   PRINT_RECEIPT: 'retailos:desktop:print-receipt',
 } as const);
 
-const WINDOW_TITLE = 'رف — إدارة المتجر';
+const WINDOW_TITLE = 'رَفّ (Raff) — إدارة المتجر';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const overrideUserDataDir = process.env.RETAILOS_DESKTOP_USER_DATA_DIR?.trim();
@@ -54,6 +54,9 @@ const previewResetMarkerExists = app.isPackaged
 app.setName(resolveDesktopApplicationName(previewResetMarkerExists));
 if (overrideUserDataDir) {
   app.setPath('userData', resolve(overrideUserDataDir));
+} else {
+  const stableUserDataDirectory = previewResetMarkerExists ? 'RetailOS Beta' : 'RetailOS';
+  app.setPath('userData', join(app.getPath('appData'), stableUserDataDirectory));
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();
@@ -137,7 +140,7 @@ function resolveWebServerScriptPath(): string {
     }
   }
   throw new Error(
-    `RetailOS desktop startup error: Could not find embedded web server at any expected path (${candidates.join(', ')})`,
+    `Raff desktop startup error: Could not find embedded web server at any expected path (${candidates.join(', ')})`,
   );
 }
 

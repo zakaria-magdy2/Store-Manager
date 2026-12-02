@@ -255,7 +255,7 @@ try {
   preExistingPids = assertSafeTestEnvironment(exeOverride, tempSandbox);
 
   console.log(`\n🎯 Testing isolated packaged executable: ${targetExe}\n`);
-  assertCheck(existsSync(targetExe), 'RetailOS.exe exists');
+  assertCheck(existsSync(targetExe), 'Raff.exe exists');
   assertCheck(existsSync(join(dirname(targetExe), 'resources', 'app.asar')), 'resources/app.asar exists');
   assertCheck(existsSync(expectedServerScriptPath), 'Packaged web server exists');
 

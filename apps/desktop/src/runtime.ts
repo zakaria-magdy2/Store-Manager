@@ -16,8 +16,8 @@ import { EMBEDDED_LICENSE_PUBLIC_KEY_PEM } from './license-public-key.generated.
 
 export const DEFAULT_DESKTOP_PORT = 3210;
 
-export function resolveDesktopApplicationName(previewResetMarkerExists: boolean): 'RetailOS' | 'RetailOS Beta' {
-  return previewResetMarkerExists ? 'RetailOS Beta' : 'RetailOS';
+export function resolveDesktopApplicationName(previewResetMarkerExists: boolean): 'Raff' | 'Raff Beta' {
+  return previewResetMarkerExists ? 'Raff Beta' : 'Raff';
 }
 
 export const DESKTOP_IPC_CHANNELS = Object.freeze({
