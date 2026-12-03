@@ -5568,7 +5568,28 @@ function posView() {
   return `<div class="pos-layout"><section class="pos-catalog">${shiftBanner}<div class="pos-page-title"><div><span class="eyebrow eyebrow-dark">نقطة البيع</span><h2>عملية بيع جديدة</h2><p>${mustStartShift ? 'ابدأ الشيفت أولاً لإتاحة اختيار المنتجات وإتمام البيع.' : 'ابحث باسم الموديل أو الكود ثم اختر اللون والمقاس المطلوب بضغطة واحدة.'}</p></div><div class="pos-shortcut">${icon('scan', 18)}<span>نقطة بيع الفرع</span><kbd>F2</kbd></div></div><label class="pos-search">${icon('search', 20)}<input id="pos-search" placeholder="${mustStartShift ? 'ابدأ الشيفت أولاً لتفعيل نقطة البيع...' : 'ابحث باسم الموديل أو كود الموديل أو الباركود'}" value="${escapeHtml(state.query)}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : 'autofocus'}><kbd>Enter</kbd></label><div class="pos-category-row"><button type="button" class="category-chip ${!selectedCategory ? 'active' : ''}" data-pos-cat="" ${isCheckoutLocked ? 'disabled' : ''}>كل الموديلات <span>${state.data.products.filter((p) => p.isActive).length}</span></button>${state.data.categories.map((category) => { const count = state.data.products.filter((p) => p.isActive && p.categoryId === category.id).length; return `<button type="button" class="category-chip ${selectedCategory === category.id ? 'active' : ''}" data-pos-cat="${category.id}" ${isCheckoutLocked ? 'disabled' : ''}>${escapeHtml(category.name)} <span>${count}</span></button>`; }).join('')}</div><div class="pos-products" style="${mustStartShift ? 'opacity:0.55;' : ''}">${products.map((product, index) => { const stock = product.variants.reduce((sum, variant) => sum + BigInt(variant.quantity), 0n); const pricingSummary = summarizeProductPricing(product); const price = pricingSummary.labelText; const subMeta = product.matrix.isMatrix ? `${product.matrix.rawColors.length ? `${product.matrix.rawColors.length} لون` : ''}${product.matrix.rawColors.length && product.matrix.rawSizes.length ? ' · ' : ''}${product.matrix.sizeRangeLabel}` : `${product.variants.length} نسخة`; return `<button class="pos-product-card" data-pick-product="${product.id}" ${(mustStartShift || isCheckoutLocked || (product.itemKind === 'PRODUCT' && stock <= 0n)) ? 'disabled' : ''}><span class="pos-product-art ${product.imagePath ? 'has-image' : `art-${index % 6}`}">${product.imagePath ? renderProductThumb(product, '', 'pos-product-thumb') : icon('box', 27)}</span><span class="pos-product-info"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.sku)} · ${escapeHtml(subMeta)} · ${product.itemKind === 'SERVICE' ? 'خدمة' : `${stock} متاح`}</small><b>${escapeHtml(price)}</b></span><span class="add-product-mark">${icon('plus', 16)}</span></button>`; }).join('') || `<div class="pos-no-products"><div class="empty-illustration">${icon('search', 27)}</div><strong>${state.data.products.length ? 'مفيش منتج مطابق للبحث' : 'أضف منتجاتك الأول'}</strong><span>المدير يضيف المنتجات من صفحة المشتريات عند تسجيل فاتورة شراء.</span></div>`}</div></section><aside class="cart-panel"><div class="cart-header"><div><span class="eyebrow eyebrow-dark">الفاتورة الحالية</span><h3>فاتورة جديدة</h3></div><button id="clear-cart" class="text-action" ${(state.cart.length && !isCheckoutLocked) ? '' : 'disabled'}>مسح الكل</button></div>${pendingBanner}<div class="cart-store-name">${icon('store', 16)} ${escapeHtml(state.data.stores.find((store) => store.id === state.data.selectedStoreId)?.name ?? '')}<span class="live-dot"></span></div><div class="cart-items" id="cart-items">${mustStartShift ? `<div class="cart-empty"><span class="cart-empty-icon cart-empty-icon-shift">${icon('clock', 23)}</span><strong>يجب بدء الشيفت أولاً</strong><p>لا يمكن إجراء أي عملية بيع قبل تسجيل بدء الشيفت واستلام الدرج.</p><button type="button" id="cart-start-shift-btn" class="button button-sm shift-start-cta" style="margin-top:12px;">${icon('play', 15)}<span>بدء الشيفت الآن</span></button></div>` : state.cart.length ? state.cart.map((item) => { const matchedProd = productByVariantId.get(item.variantId); const valAttr = item.rawQuantity !== undefined ? item.rawQuantity : String(item.quantity); const normalizedLineQty = normalizeLocalizedNumberInput(valAttr); const lineTotalMinor = (/^[1-9]\d{0,5}$/.test(normalizedLineQty)) ? (BigInt(item.price.amount) * BigInt(normalizedLineQty)).toString() : '0'; return `<div class="cart-line"><div class="cart-line-main"><span class="cart-line-art ${matchedProd?.imagePath ? 'has-image' : ''}">${matchedProd?.imagePath ? renderProductThumb(matchedProd, icon('box', 16), 'cart-line-thumb') : icon('box', 16)}</span><div><strong>${escapeHtml(item.name)}</strong><small>${money(item.price)} × ${item.quantity}</small></div><button class="remove-line" data-remove="${item.variantId}" aria-label="حذف" ${isCheckoutLocked ? 'disabled' : ''}>×</button></div><div class="cart-line-bottom"><div class="quantity-control"><button type="button" aria-label="إنقاص الكمية" data-qty="${item.variantId}" data-delta="-1" ${isCheckoutLocked ? 'disabled' : ''}>−</button><input type="text" inputmode="numeric" class="cart-qty-input" data-qty-input="${item.variantId}" aria-label="كمية ${escapeHtml(item.name)}" value="${escapeHtml(valAttr)}" ${isCheckoutLocked ? 'disabled' : ''} style="width:46px;text-align:center;font-weight:800;border:1px solid var(--line);border-radius:7px;padding:2px 4px;background:var(--surface);color:var(--ink);font-size:13px;"><button type="button" aria-label="زيادة الكمية" data-qty="${item.variantId}" data-delta="1" ${isCheckoutLocked ? 'disabled' : ''}>+</button></div><strong data-line-total="${item.variantId}">${money({ ...item.price, amount: lineTotalMinor })}</strong></div></div>`; }).join('') : `<div class="cart-empty"><span class="cart-empty-icon">${icon('bag', 23)}</span><strong>الفاتورة لسه فاضية</strong><p>اختار منتج من القائمة بالبحث أو اللمس (أو بالباركود إن وجد) عشان تضيفه.</p></div>`}</div><div class="cart-footer"><div class="cart-totals"><div><span>عدد القطع</span><strong id="pos-total-pieces">${totalPieces.toString()}</strong></div><div><span>الإجمالي الفرعي</span><strong id="pos-subtotal-summary">${money({ amount: subtotalMinor.toString(), currency, decimals })}</strong></div>${canDiscount ? `<div style="align-items:center;"><span>خصم الفاتورة (${currency})</span><input type="text" id="pos-discount-input" inputmode="decimal" aria-label="خصم الفاتورة" placeholder="0.00" value="${escapeHtml(state.cartDiscountRaw)}" ${(!mustStartShift && state.cart.length && !isCheckoutLocked) ? '' : 'disabled'} style="width:110px;text-align:left;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface);color:var(--ink);"></div>` : `<div><span>الخصم</span><strong id="pos-discount-summary">${money(discountMoneyObj)}</strong></div>`}<div class="cart-grand-total"><span>الإجمالي المستحق</span><strong id="pos-grand-total">${money(total)}</strong></div></div><div id="pos-input-error" role="alert" style="${hasError ? 'display:block;' : 'display:none;'}margin-bottom:10px;padding:8px 10px;border-radius:8px;background:rgba(190,18,60,0.09);border:1px solid rgba(190,18,60,0.3);color:#be123c;font-size:12px;font-weight:700;">${escapeHtml(errorMessage)}</div><div class="payment-heading"><span>طريقة الدفع</span></div><div class="payment-methods">${[['CASH', 'نقدي', '◉'], ['CARD', 'بطاقة', '▤'], ['MOBILE', 'محفظة', '▦'], ['SPLIT', 'دفع مجزأ (نقدي + إلكتروني)', '⇄']].map(([method, label, mark]) => `<button class="payment-method ${state.paymentMethod === method ? 'selected' : ''}" data-method="${method}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : ''}><span>${mark}</span>${label}</button>`).join('')}</div>${splitPanel}<button id="checkout-button" class="button button-primary checkout-button ${mustStartShift ? 'checkout-button-locked' : ''}" ${(!mustStartShift && !isCheckoutLocked && state.cart.length && !state.isSaving && !hasError) ? '' : 'disabled'}><span>${mustStartShift ? 'ابدأ الشيفت أولاً' : isCheckoutLocked ? 'بانتظار حسم العملية المعلقة' : 'إتمام البيع'}</span><strong>${money(total)}</strong></button><p class="secure-checkout">${icon('wallet', 14)} العملية هتتحفظ مباشرة في قاعدة بيانات المتجر</p></div></div>`;
 }
 
-function supplierModal(html, formId, endpoint, convert = (data) => data, successMessage = 'تم حفظ الحركة في سجل التاجر', method = 'POST') {
+function willBankTransferOverdraw(outflowMinor, existingBankOutflowMinor = 0n) {
+  const rawBank = state.data?.treasuryBalances?.bank?.amount;
+  if (rawBank === undefined || rawBank === null) return false;
+  const bankMinor = BigInt(String(rawBank));
+  const netOutflow = BigInt(outflowMinor ?? '0') - BigInt(existingBankOutflowMinor ?? '0');
+  return netOutflow > 0n && (bankMinor - netOutflow) < 0n;
+}
+
+async function confirmBankTransferIfInsufficient(paymentMethod, outflowMinor, existingBankOutflowMinor = 0n) {
+  if (paymentMethod !== 'BANK_TRANSFER') return true;
+  if (!willBankTransferOverdraw(outflowMinor, existingBankOutflowMinor)) return true;
+  const accepted = await showConfirmModal({
+    title: 'تحذير رصيد البنك',
+    message: 'رصيد البنك مش كافي. تكمل؟',
+    confirmText: 'كمّل',
+    cancelText: 'إلغاء',
+    danger: true,
+  });
+  return accepted ? 'confirmed' : false;
+}
+
+function supplierModal(html, formId, endpoint, convert = (data) => data, successMessage = 'تم حفظ الحركة في سجل التاجر', method = 'POST', options = {}) {
   const root = getModalRoot();
   const isPayment = formId === 'monthly-payment-form' || formId === 'purchase-payment-form';
   const submitText = isPayment ? 'تأكيد السداد' : 'حفظ';
@@ -5603,7 +5624,17 @@ function supplierModal(html, formId, endpoint, convert = (data) => data, success
     const button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
     try {
       const data = convert(Object.fromEntries(new FormData(event.currentTarget)));
-      await api(endpoint, { method, body: JSON.stringify(data) });
+      let skipConfirm = false;
+      if (typeof options?.confirmBeforeSubmit === 'function') {
+        const verdict = await options.confirmBeforeSubmit(data);
+        if (verdict === false) {
+          isSubmitting = false;
+          button.disabled = false;
+          return;
+        }
+        if (verdict === 'confirmed') skipConfirm = true;
+      }
+      await api(endpoint, { method, skipConfirm, body: JSON.stringify(data) });
       root.innerHTML = '';
       invalidateFinancialCaches();
       await loadData(state.data.selectedStoreId);
@@ -6377,6 +6408,8 @@ function bindSuppliers() {
         totalAmount: exactTotalMinor.toString(),
         paidAmount: toMinor(data.paidAmount, decimals),
       };
+    }, 'تم حفظ الحركة في سجل التاجر', 'POST', {
+      confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(payload.paymentMethod, payload.paidAmount),
     });
 
     const root = getModalRoot();
@@ -7585,6 +7618,13 @@ function bindSuppliers() {
       (data) => ({ ...data, amount: toMinor(data.amount, decimals) }),
       'تم تعديل الدفعة وتحديث رصيد التاجر والدرج والحسابات بنجاح',
       'PATCH',
+      {
+        confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(
+          payload.paymentMethod,
+          payload.amount,
+          payment.paymentMethod === 'BANK_TRANSFER' ? BigInt(payment.amount.amount) : 0n,
+        ),
+      },
     );
   }));
   document.querySelectorAll('.delete-supplier-payment').forEach((button) => button.addEventListener('click', async () => {
@@ -7650,7 +7690,9 @@ function bindSuppliers() {
   document.querySelectorAll('.pay-purchase').forEach((button) => button.addEventListener('click', () => {
     const decimals = currencyDecimals(state.data.company.currency), digits = BigInt(button.dataset.remaining).toString().padStart(decimals + 1, '0');
     const maxAmount = decimals ? `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}` : digits;
-    supplierModal(`<p>المتبقي: <strong>${money({ amount: button.dataset.remaining, currency: state.data.company.currency, decimals })}</strong></p><label>مبلغ السداد<input name="amount" inputmode="decimal" max="${maxAmount}" required></label><label>طريقة السداد<select name="paymentMethod"><option value="CASH">نقدي</option><option value="BANK_TRANSFER">تحويل بنكي</option><option value="CARD">بطاقة</option><option value="MOBILE">محفظة</option></select></label><label>رقم مرجعي<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'payment-form', `/api/purchases/${button.dataset.purchase}/payments`, (data) => ({ ...data, amount: toMinor(data.amount, currencyDecimals(state.data.company.currency)) }));
+    supplierModal(`<p>المتبقي: <strong>${money({ amount: button.dataset.remaining, currency: state.data.company.currency, decimals })}</strong></p><label>مبلغ السداد<input name="amount" inputmode="decimal" max="${maxAmount}" required></label><label>طريقة السداد<select name="paymentMethod"><option value="CASH">نقدي</option><option value="BANK_TRANSFER">تحويل بنكي</option><option value="CARD">بطاقة</option><option value="MOBILE">محفظة</option></select></label><label>رقم مرجعي<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'payment-form', `/api/purchases/${button.dataset.purchase}/payments`, (data) => ({ ...data, amount: toMinor(data.amount, currencyDecimals(state.data.company.currency)) }), 'تم حفظ الحركة في سجل التاجر', 'POST', {
+      confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(payload.paymentMethod, payload.amount),
+    });
   }));
   document.querySelectorAll('.collect-supplier-refund').forEach((button) => button.addEventListener('click', () => {
     const decimals = currencyDecimals(state.data.company.currency);
