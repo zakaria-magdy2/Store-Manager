@@ -3902,7 +3902,7 @@ function suppliersView() {
                       <td>${avgRetail !== null ? `<strong class="table-total text-purple">${money({ amount: avgRetail, currency: group.currency, decimals: group.decimals })}</strong>` : '<span class="text-muted">—</span>'}</td>
                       <td class="table-total">${money({ amount: group.totalCostMinor.toString(), currency: group.currency, decimals: group.decimals })}</td>
                       <td>
-                        <button type="button" class="button button-secondary button-sm view-model-sizes-btn" data-purchase-id="${purchase.id}" data-model-key="${group.key}">
+                        <button type="button" class="button button-secondary button-sm view-model-sizes-btn" data-purchase-id="${purchase.id}" data-model-key="${escapeHtml(group.key)}">
                           عرض المقاسات والألوان (${group.items.length})
                         </button>
                       </td>

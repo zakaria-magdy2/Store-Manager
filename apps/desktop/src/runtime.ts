@@ -1126,11 +1126,16 @@ export function startManagedServerChild(options: {
                   : {}),
               });
             } catch (persistError) {
+              const detail =
+                persistError instanceof Error
+                  ? persistError.stack ?? persistError.message
+                  : String(persistError);
+              appendLog(`[RetailOS Desktop] Daily backup key persist failed: ${detail}\n`);
               sendDailyKeyAck({
                 requestId: capturedRequestId,
                 ok: false,
                 error:
-                  persistError instanceof Error ? persistError.message : String(persistError),
+                  'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.',
               });
             }
           });

@@ -1109,7 +1109,7 @@ test('startManagedServerChild Request/ACK protocol: child REQ → onDailyBackupS
       watermarkSecret: 'd'.repeat(64),
       dailyBackupSecret: rotatedKey,
       onDailyBackupSecretUpdate: async () => {
-        throw new Error('Simulated DPAPI encryption failure');
+        throw new Error('EACCES: permission denied, rename C:\\Users\\secret\\daily-backup-key.bin');
       },
     });
 
@@ -1119,7 +1119,13 @@ test('startManagedServerChild Request/ACK protocol: child REQ → onDailyBackupS
     assert.ok(ackLine2, 'Child must receive a NACK response on DPAPI failure');
     const ackPayload2 = JSON.parse(ackLine2.slice('ACK_RESULT:'.length));
     assert.equal(ackPayload2.ok, false, 'NACK must indicate failure');
-    assert.ok(ackPayload2.error?.length > 0, 'NACK must include an error message');
+    assert.equal(
+      ackPayload2.error,
+      'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.',
+      'NACK must return fixed Arabic error message without raw host exception details',
+    );
+    assert.ok(!ackPayload2.error.includes('EACCES') && !ackPayload2.error.includes('C:\\'));
+    assert.ok(logs2.includes('EACCES: permission denied'), 'Detailed error must be logged internally');
 
     // Key must NOT have been changed after DPAPI failure
     const stillRotated = await resolveOrCreateDesktopDailyBackupSecret({

@@ -205,6 +205,9 @@ async function resolveHostStartupSecrets(options = {}) {
           }
         };
 
+        const DAILY_KEY_PERSIST_FAILED_AR =
+          'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.';
+
         const processControlBuffer = () => {
           let nlIndex = controlBuffer.indexOf('\n');
           while (nlIndex !== -1) {
@@ -223,9 +226,10 @@ async function resolveHostStartupSecrets(options = {}) {
                         historyCount: typeof ack.historyCount === 'number' ? ack.historyCount : undefined,
                       });
                     } else {
+                      console.error('[RetailOS Backup] Daily key persist NACK:', ack.error || 'unknown');
                       pending.reject(
                         Object.assign(
-                          new Error(ack.error || 'تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.'),
+                          new Error(DAILY_KEY_PERSIST_FAILED_AR),
                           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true },
                         ),
                       );
@@ -576,16 +580,15 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
           }),
         ]);
       } catch (persistErr) {
-        if (persistErr && typeof persistErr === 'object' && 'status' in persistErr) {
-          persistErr.exposeMessage = true;
+        if (persistErr && typeof persistErr === 'object' && 'status' in persistErr && Boolean(persistErr.exposeMessage)) {
           throw persistErr;
         }
+        console.error(
+          '[RetailOS Backup] Daily key persist failed:',
+          persistErr instanceof Error ? persistErr.message : String(persistErr),
+        );
         throw Object.assign(
-          new Error(
-            persistErr instanceof Error && persistErr.message
-              ? persistErr.message
-              : 'تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.',
-          ),
+          new Error('تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.'),
           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true, cause: persistErr },
         );
       } finally {
@@ -3269,6 +3272,26 @@ async function copyFileAtomic(sourcePath, destinationPath) {
   }
 }
 
+function formatMirrorSyncErrorAr(error) {
+  const code = typeof error?.code === 'string' ? error.code.toUpperCase() : '';
+  if (code === 'EACCES' || code === 'EPERM') {
+    return 'لا توجد صلاحية للكتابة في المجلد الخارجي. اختر مجلدًا آخر وحاول مرة أخرى.';
+  }
+  if (code === 'ENOSPC') {
+    return 'لا توجد مساحة كافية في القرص الخارجي. أفرغ مساحة وحاول مرة أخرى.';
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EEXIST') {
+    return 'المجلد الخارجي غير صالح أو غير متصل. تأكد من المسار وحاول مرة أخرى.';
+  }
+  if (code === 'EROFS') {
+    return 'القرص الخارجي للقراءة فقط. اختر قرصًا أو مجلدًا آخر.';
+  }
+  if (code === 'EBUSY' || code === 'EMFILE') {
+    return 'المجلد الخارجي مشغول حاليًا. انتظر لحظة وحاول مرة أخرى.';
+  }
+  return 'تعذر النسخ إلى المجلد الخارجي. تأكد من توصيل القرص والمساحة المتاحة وحاول مرة أخرى.';
+}
+
 async function syncDailyBackupToMirror(sourceDailyPath, dailyFilename, currentSettings = null) {
   const settings = currentSettings ?? await readBackupSettings();
   const mirrorDir = settings.mirrorPath?.trim();
@@ -3312,10 +3335,11 @@ async function syncDailyBackupToMirror(sourceDailyPath, dailyFilename, currentSe
     await writeBackupSettings(next).catch(() => undefined);
     return { status: 'OK', lastMirrorAt: next.lastMirrorAt, lastMirrorError: null, connected: true };
   } catch (error) {
+    console.error('[RetailOS Backup] Mirror sync failed:', error instanceof Error ? error.message : String(error));
     const next = {
       ...settings,
       lastMirrorStatus: 'ERROR',
-      lastMirrorError: error instanceof Error ? error.message : 'تعذر النسخ إلى المجلد الخارجي',
+      lastMirrorError: formatMirrorSyncErrorAr(error),
     };
     await writeBackupSettings(next).catch(() => undefined);
     return { status: 'ERROR', lastMirrorAt: next.lastMirrorAt, lastMirrorError: next.lastMirrorError, connected: false };
@@ -6360,7 +6384,7 @@ async function handleApi(req, res, url) {
     const backup = await ensureDailyBackup({ force: true, syncMirror: false });
     const syncResult = await syncDailyBackupToMirror(join(dailyBackupDir, backup.filename), backup.filename, settings);
     if (syncResult.status !== 'OK') {
-      throw Object.assign(new Error(syncResult.lastMirrorError || 'فشلت المزامنة مع المجلد الخارجي'), { status: 400 });
+      throw Object.assign(new Error(syncResult.lastMirrorError || 'تعذر النسخ إلى المجلد الخارجي. تأكد من توصيل القرص وحاول مرة أخرى.'), { status: 400 });
     }
     await recordAudit(ctx, {
       action: 'BACKUP_MIRROR_SYNCED',

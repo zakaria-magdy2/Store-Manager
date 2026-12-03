@@ -12,7 +12,7 @@
 | Parameter | Observed Value |
 | :--- | :--- |
 | **Operating System** | Microsoft Windows 10 Pro (`10.0.19045`, Build `19045`, `64-bit`) |
-| **Execution Account** | `desktop-8egblrn\dar_mr` (Standard non-Administrator user: `isAdmin: false`) |
+| **Execution Account** | `<path>` (Standard non-Administrator user: `isAdmin: false`) |
 | **Installer File** | `apps/desktop/release/RetailOS-Setup-0.1.0-x64.exe` (`132,740,278` bytes) |
 | **Installer SHA-256** | `3871F8D58589084173E0C5DF532470AA02DD9880F375DA06038A6BE923BE1E26` |
 | **Installed Binary (`RetailOS.exe`) SHA-256** | `B0AD1F967D20DB7A84DAFE8F9170D41AA0C4F924F521EB32AD816397DB491D9B` |
@@ -55,7 +55,7 @@
   3. Inspect module loading in `app.asar` via `RetailOS.exe` (`ELECTRON_RUN_AS_NODE=1`):
      ```text
      Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@retailos/infrastructure' imported from
-     C:\Users\DAR_MR\AppData\Local\Temp\retailos-acc-20261119-173844\app\resources\app.asar\dist\runtime.js
+     <path>
      ```
 - **Impact:** Any user installing `RetailOS-Setup-0.1.0-x64.exe` on a clean Windows machine cannot start the desktop application at all. All workspace automated tests passed only because `apps/desktop/tests/desktop-host.test.mjs` resolves `@retailos/infrastructure` from monorepo workspace `node_modules`, whereas `electron-builder` strips `node_modules` from `app.asar`.
 - **Status:** Source code intentionally unmodified per strict acceptance rules; awaiting approval before remediation.
@@ -70,7 +70,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File "...\scratch\phase1-env.ps1"
 
 # Phase 1 Isolated Silent Install
-RetailOS-Setup-0.1.0-x64.exe /S /D=C:\Users\DAR_MR\AppData\Local\Temp\retailos-acc-20261119-173844\app
+RetailOS-Setup-0.1.0-x64.exe /S /D=<path>
 
 # Autonomous Acceptance Harness (Phases 1-6 against installed files)
 node "...\scratch\run-packaged-acceptance.mjs"
@@ -133,11 +133,11 @@ All 13 business operations completed cleanly against the installed `resources/we
 
 ## 7. Captured GUI Screenshots (Sensitive Values Excluded)
 
-1. Unlicensed Gate (`acc_01_packaged_license_gate.png`): [acc_01_packaged_license_gate.png](file:///C:/Users/DAR_MR/.gemini/antigravity/brain/335741ff-4d28-4719-983e-962b34bb2d70/screenshots/acc_01_packaged_license_gate.png)
-2. Dashboard Post-Activation & Sales (`acc_02_packaged_dashboard.png`): [acc_02_packaged_dashboard.png](file:///C:/Users/DAR_MR/.gemini/antigravity/brain/335741ff-4d28-4719-983e-962b34bb2d70/screenshots/acc_02_packaged_dashboard.png)
-3. POS Screen (`acc_03_packaged_pos.png`): [acc_03_packaged_pos.png](file:///C:/Users/DAR_MR/.gemini/antigravity/brain/335741ff-4d28-4719-983e-962b34bb2d70/screenshots/acc_03_packaged_pos.png)
-4. P&L Financial Report (`acc_04_packaged_reports.png` — confirms `1016.67` Net Sales, `420.00` COGS, `132.00` Expenses + Shift Shortage, `464.67` Net Profit, `500.00` Unpaid Obligations alert): [acc_04_packaged_reports.png](file:///C:/Users/DAR_MR/.gemini/antigravity/brain/335741ff-4d28-4719-983e-962b34bb2d70/screenshots/acc_04_packaged_reports.png)
-5. Backup Safety Screen (`acc_05_packaged_backups.png`): [acc_05_packaged_backups.png](file:///C:/Users/DAR_MR/.gemini/antigravity/brain/335741ff-4d28-4719-983e-962b34bb2d70/screenshots/acc_05_packaged_backups.png)
+1. Unlicensed Gate (`acc_01_packaged_license_gate.png`): `<path>`
+2. Dashboard Post-Activation & Sales (`acc_02_packaged_dashboard.png`): `<path>`
+3. POS Screen (`acc_03_packaged_pos.png`): `<path>`
+4. P&L Financial Report (`acc_04_packaged_reports.png` — confirms `1016.67` Net Sales, `420.00` COGS, `132.00` Expenses + Shift Shortage, `464.67` Net Profit, `500.00` Unpaid Obligations alert): `<path>`
+5. Backup Safety Screen (`acc_05_packaged_backups.png`): `<path>`
 
 ---
 

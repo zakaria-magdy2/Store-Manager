@@ -511,14 +511,20 @@ async function bootDesktopApplication(): Promise<void> {
         writeDesktopLog('server requested controlled restart after restore', true);
       },
       onDailyBackupSecretUpdate: (nextSecret) => {
-        const task = pendingDailyKeyPersist.then(() =>
-          updateDesktopDailyBackupSecret({
-            userDataDir: paths.userDataDir,
-            dailyBackupSecret: nextSecret,
-            safeStorage,
-            requireDpapi,
-          }),
-        );
+        const task = pendingDailyKeyPersist
+          .then(() =>
+            updateDesktopDailyBackupSecret({
+              userDataDir: paths.userDataDir,
+              dailyBackupSecret: nextSecret,
+              safeStorage,
+              requireDpapi,
+            }),
+          )
+          .catch((err: unknown) => {
+            const detail = err instanceof Error ? err.stack ?? err.message : String(err);
+            writeDesktopLog(`daily backup key persist failed: ${detail}`, true);
+            throw err;
+          });
         pendingDailyKeyPersist = task.then(
           () => undefined,
           () => undefined,
