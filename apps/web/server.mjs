@@ -6650,7 +6650,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const openingCashMinor = BigInt(openShift.opening_cash ?? 0);
     const drawerMov = computeShiftDrawerMovements(rawDb, ctx.tenantId, storeId, openShift.started_at);
     const rawExpectedCashMinor = openingCashMinor + cashSalesMinor - cashReturnsMinor + drawerMov.netOtherDrawerDelta;
-    const expectedCashMinor = rawExpectedCashMinor < 0n ? 0n : rawExpectedCashMinor;
+    const expectedCashMinor = rawExpectedCashMinor;
 
     return json(res, 200, {
       currentShift: {

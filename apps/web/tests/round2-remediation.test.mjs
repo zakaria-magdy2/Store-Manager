@@ -343,12 +343,14 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
         body: JSON.stringify({ storeId: sC, idempotencyKey: randomUUID(), categoryCode: 'SUPPLIES', expenseDate: today, amount: '80000', paymentMethod: 'CASH_DRAWER' }),
       })).status, 201);
       const curC3 = await ctx.api(`/api/shifts/current?storeId=${sC}`);
-      assert.ok(BigInt(curC3.body.currentShift.expectedCash) >= 0n, `expectedCash should not be negative: ${curC3.body.currentShift.expectedCash}`);
+      assert.equal(curC3.body.currentShift.expectedCash, '-10000', 'an overdrawn drawer must expose its negative expected balance');
       const endC3 = await ctx.api('/api/shifts/end', {
         method: 'POST',
         body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: shC3.body.shift.id, actualCash: '0', transferToSafe: '0' }),
       });
       assert.equal(endC3.status, 200);
+      assert.equal(endC3.body.shift.expectedCash, curC3.body.currentShift.expectedCash);
+      assert.equal(endC3.body.shift.variance, '10000');
 
       // Subcase (d): Explicit openingCash differing from GL 1010 must post variance to 6095 and reconcile GL 1010
       const sD = (await ctx.api('/api/stores', { method: 'POST', body: JSON.stringify({ name: 'فرع د2', code: 'P02D' }) })).body.id;
@@ -651,14 +653,20 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
         body: JSON.stringify({ idempotencyKey: randomUUID(), storeId, categoryCode: 'UTILITIES', amount: '200', paymentMethod: 'CASH_DRAWER', expenseDate: new Date().toISOString().slice(0, 10) }),
       });
       assert.equal(expense.status, 201, JSON.stringify(expense.body));
+      const current = await ctx.api('/api/shifts/current');
+      assert.equal(current.status, 200, JSON.stringify(current.body));
+      assert.equal(current.body.currentShift.expectedCash, '-100', 'the live API must preserve a negative expected drawer balance');
       const ended = await ctx.api('/api/shifts/end', {
         method: 'POST', body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: started.body.shift.id, actualCash: '0', transferToSafe: '0' }),
       });
       assert.equal(ended.status, 200, JSON.stringify(ended.body));
       assert.equal(ended.body.shift.expectedCash, '-100');
+      assert.equal(ended.body.shift.variance, '100', 'the displayed closing variance must equal actual cash minus the saved expected balance');
       const shifts = await ctx.api(`/api/shifts?storeId=${storeId}`);
       assert.equal(shifts.status, 200);
-      assert.equal(shifts.body.shifts.find((s) => s.id === started.body.shift.id).expectedCash, '-100');
+      const saved = shifts.body.shifts.find((s) => s.id === started.body.shift.id);
+      assert.equal(saved.expectedCash, '-100');
+      assert.equal(saved.variance, ended.body.shift.variance, 'the shift history must preserve the same closing variance');
     });
 
     await t.test('[P1-4] top-products includes productId matching id for sold and purchased products', async () => {
