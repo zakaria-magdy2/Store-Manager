@@ -77,7 +77,7 @@ function loadPendingCheckoutFromStorage() {
       try {
         localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
       } catch { /* ignore */ }
-      toast('تم مسح بيانات فاتورة معلّقة غير صالحة من المتصفح', 'error');
+      toast('تم مسح فاتورة معلّقة غير صالحة. ابدأ فاتورة جديدة.', 'error');
       return null;
     }
     return parsed;
@@ -85,7 +85,7 @@ function loadPendingCheckoutFromStorage() {
     try {
       localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
     } catch { /* ignore */ }
-    toast('تم مسح بيانات فاتورة معلّقة تالفة من المتصفح', 'error');
+    toast('تم مسح فاتورة معلّقة تالفة. ابدأ فاتورة جديدة.', 'error');
     return null;
   }
 }
@@ -333,10 +333,10 @@ async function compressProductImageFile(file) {
   const mime = String(file?.type || '').toLowerCase();
   const hasImageExt = /\.(png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(String(file?.name || ''));
   if (!file || (!mime.startsWith('image/') && !hasImageExt)) {
-    throw new Error('يرجى اختيار ملف صورة صالح (PNG أو JPG أو WebP)');
+    throw new Error('صيغة الصورة غير مدعومة. اختر صورة بصيغة JPG أو PNG.');
   }
   if (file.size > 10 * 1024 * 1024) {
-    throw new Error('حجم الصورة كبير جدًا (الحد الأقصى 10 ميجابايت قبل الضغط)');
+    throw new Error('حجم الصورة كبير جدًا. اختر صورة أصغر من 10 ميجابايت.');
   }
   const sourceUrl = await readFileAsDataUrl(file);
   const img = await new Promise((resolve, reject) => {
@@ -348,7 +348,7 @@ async function compressProductImageFile(file) {
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('تعذر معالجة الصورة في المتصفح');
+  if (!ctx) throw new Error('تعذر تجهيز الصورة. جرّب صورة أخرى.');
 
   const maxLimit = 220_000;
   let dataUrl = '';
@@ -423,7 +423,7 @@ function bindProductImagePicker(container) {
   pickBtn?.addEventListener('click', () => fileInput?.click());
   cameraBtn?.addEventListener('click', async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      toast('الكاميرا غير متاحة في هذا المتصفح أو يجب فتح النظام عبر اتصال آمن', 'error');
+      toast('الكاميرا غير متاحة. تأكد من توصيلها ومنح الإذن للبرنامج.', 'error');
       return;
     }
 
@@ -476,7 +476,7 @@ function bindProductImagePicker(container) {
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
         const context = canvas.getContext('2d');
-        if (!context) throw new Error('تعذر معالجة الصورة في المتصفح');
+        if (!context) throw new Error('تعذر تجهيز الصورة. جرّب صورة أخرى.');
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise((resolve, reject) => canvas.toBlob(
           (result) => result ? resolve(result) : reject(new Error('تعذر التقاط الصورة')),
@@ -608,7 +608,7 @@ async function api(path, options = {}) {
     });
   } catch (networkError) {
     if (networkError instanceof TypeError) {
-      throw Object.assign(new Error('تعذر الاتصال بالخادم المحلي — تأكد من تشغيل البرنامج وحاول مرة أخرى'), { cause: networkError, isNetworkError: true });
+      throw Object.assign(new Error('تعذر الاتصال بالبرنامج. أعد فتحه وحاول مرة أخرى.'), { cause: networkError, isNetworkError: true });
     }
     throw Object.assign(networkError, { isNetworkError: true });
   }
@@ -640,7 +640,7 @@ async function api(path, options = {}) {
       state.licenseBypassForLogin = false;
       render();
     }
-    throw Object.assign(new Error(result.error || 'حصل خطأ، حاول مرة تانية'), { status: response.status, payload: result });
+    throw Object.assign(new Error(result.error || 'تعذر إتمام العملية. حاول مرة أخرى.'), { status: response.status, payload: result });
   }
   return result;
 }
@@ -900,7 +900,7 @@ async function fetchLicenseStatusSafe() {
   try {
     const lic = await api('/api/license/status');
     if (!lic || typeof lic !== 'object' || typeof lic.status !== 'string') {
-      return buildRetryableLicenseState(null, 'استجابة غير صالحة من خادم الترخيص المحلي — جاري إعادة المحاولة.');
+      return buildRetryableLicenseState(null, 'جاري التحقق من الاشتراك، انتظر لحظة.');
     }
     if (!isRetryableLicenseStatus(lic)) clearLicenseHardwareRetry();
     return lic;
@@ -909,7 +909,7 @@ async function fetchLicenseStatusSafe() {
       return buildRetryableLicenseState(error);
     }
     return buildRetryableLicenseState(error, error?.isNetworkError
-      ? 'تعذر الاتصال بالخادم المحلي للتحقق من الترخيص — جاري إعادة المحاولة تلقائيًا.'
+      ? 'تعذر التحقق من الاشتراك مؤقتًا. جاري إعادة المحاولة.'
       : undefined);
   }
 }
@@ -949,7 +949,7 @@ async function retryLicenseStatusNow() {
       try {
         state.bootstrap = await api('/api/bootstrap');
       } catch (error) {
-        state.license = buildRetryableLicenseState(error, 'تعذر الاتصال بالخادم المحلي — جاري إعادة المحاولة تلقائيًا.');
+        state.license = buildRetryableLicenseState(error, 'جاري إعادة الاتصال بالبرنامج، انتظر لحظة.');
         return;
       }
     }
@@ -958,7 +958,7 @@ async function retryLicenseStatusNow() {
       try {
         await hydrateAuthenticatedSession();
       } catch (error) {
-        state.license = buildRetryableLicenseState(error, 'تعذر تحميل بيانات الجلسة — جاري إعادة المحاولة تلقائيًا.');
+        state.license = buildRetryableLicenseState(error, 'تعذر تحميل البيانات مؤقتًا. جاري إعادة المحاولة.');
       }
     }
   } finally {
@@ -1003,7 +1003,7 @@ async function start() {
   } catch (error) {
     // Bootstrap/transport failure is transient on slow Windows boots: stay fail-closed and retry, never fatal.
     state.bootstrap = null;
-    state.license = buildRetryableLicenseState(error, 'تعذر الاتصال بالخادم المحلي أثناء بدء التشغيل — جاري إعادة المحاولة تلقائيًا.');
+    state.license = buildRetryableLicenseState(error, 'البرنامج قيد التشغيل، انتظر لحظة.');
     render();
     return;
   }
@@ -1011,7 +1011,7 @@ async function start() {
     try {
       await hydrateAuthenticatedSession();
     } catch (error) {
-      state.license = buildRetryableLicenseState(error, 'تعذر تحميل بيانات الجلسة — جاري إعادة المحاولة تلقائيًا.');
+      state.license = buildRetryableLicenseState(error, 'تعذر تحميل البيانات مؤقتًا. جاري إعادة المحاولة.');
     }
   }
   render();
@@ -1022,9 +1022,9 @@ function licenseStatusMeta(lic) {
   if (status === 'HARDWARE_UNAVAILABLE') {
     return {
       title: 'جاري التحقق من هوية الجهاز',
-      reason: lic?.reason || 'تعذر التحقق المؤقت من معرف الجهاز أثناء بدء تشغيل ويندوز — يعيد النظام المحاولة تلقائيًا.',
+      reason: lic?.reason || 'جاري التحقق من الجهاز أثناء تشغيل الويندوز، انتظر لحظة.',
       pillClass: 'status-low',
-      pillText: 'إعادة التحقق (503)',
+      pillText: 'جاري التحقق',
     };
   }
   if (status === 'LICENSE_CHECK_RETRYABLE') {
@@ -1046,7 +1046,7 @@ function licenseStatusMeta(lic) {
   if (status === 'EXPIRED') {
     return {
       title: 'انتهت صلاحية الاشتراك',
-      reason: lic?.reason || 'منتهي الصلاحية — يرجى إرسال كود الجهاز للمطور للحصول على كود التجديد.',
+      reason: lic?.reason || 'انتهى الاشتراك. أرسل كود الجهاز للدعم الفني للحصول على كود تجديد.',
       pillClass: 'status-low',
       pillText: 'منتهي الصلاحية',
     };
@@ -1054,7 +1054,7 @@ function licenseStatusMeta(lic) {
   if (status === 'MACHINE_MISMATCH') {
     return {
       title: 'كود التفعيل غير مطابق لهذا الجهاز',
-      reason: lic?.reason || 'الكود خاص بجهاز آخر — انسخ كود هذا الجهاز وأرسله للمطور لتفعيله.',
+      reason: lic?.reason || 'هذا الكود خاص بجهاز آخر. انسخ كود هذا الجهاز وأرسله للدعم الفني.',
       pillClass: 'status-low',
       pillText: 'جهاز غير مطابق',
     };
@@ -1069,7 +1069,7 @@ function licenseStatusMeta(lic) {
   }
   return {
     title: 'تفعيل برنامج رَفّ',
-    reason: lic?.reason || 'غير مفعّل — انسخ كود الجهاز وأرسله للمطور للحصول على كود التفعيل.',
+    reason: lic?.reason || 'البرنامج غير مفعّل. انسخ كود الجهاز وأرسله للدعم الفني.',
     pillClass: 'status-low',
     pillText: 'غير مفعّل',
   };
@@ -1094,7 +1094,7 @@ function licenseActivationView() {
       </div>
       ${isHardwareUnavailable ? `
         <div id="license-hardware-retry-box" class="form-stack">
-          <p style="margin:0;color:var(--text-secondary);font-size:13.5px;">بانتظار جاهزية التحقق من الترخيص وخدمات تعريف الجهاز في ويندوز. يعيد البرنامج المحاولة تلقائيًا كل 3 ثوانٍ مع إبقاء العمليات المالية متوقفة مؤقتًا لحماية البيانات.</p>
+          <p style="margin:0;color:var(--text-secondary);font-size:13.5px;">جاري التحقق من الاشتراك تلقائيًا، انتظر بضع ثوانٍ أو اضغط إعادة المحاولة.</p>
           <div class="license-actions-row">
             <button type="button" id="retry-license-status-btn" class="button button-primary button-wide">إعادة المحاولة الآن</button>
           </div>
@@ -1111,9 +1111,9 @@ function licenseActivationView() {
         ${isClockTampered ? `
           <form id="clock-reset-form" class="form-stack" style="padding:14px;border-radius:12px;background:rgba(14,165,233,0.08);border:1px solid rgba(14,165,233,0.35);">
             <strong style="font-size:13.5px;color:var(--ink);">استعادة التوقيت بعد ضبط ساعة الويندوز</strong>
-            <p style="margin:0;font-size:12.5px;color:var(--ink-soft);">1) اضبط تاريخ ووقت الويندوز الصحيحين أولًا. 2) أرسل كود الجهاز للدعم ليصدر لك <strong>كود إعادة ضبط الساعة (ROSCLK1)</strong> والصقه هنا:</p>
-            <label>كود إعادة ضبط الساعة من الدعم (ROSCLK1...)
-              <textarea id="clock-reset-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="ROSCLK1...."></textarea>
+            <p style="margin:0;font-size:12.5px;color:var(--ink-soft);">1) اضبط تاريخ ووقت الجهاز أولًا. 2) أرسل كود الجهاز للدعم الفني والصق كود ضبط الساعة هنا:</p>
+            <label>كود إعادة ضبط الساعة
+              <textarea id="clock-reset-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق الكود هنا..."></textarea>
             </label>
             <div class="license-actions-row">
               <button type="submit" id="clock-reset-submit-btn" class="button button-primary button-wide">إعادة ضبط ساعة النظام واستكمال العمل</button>
@@ -1121,7 +1121,7 @@ function licenseActivationView() {
           </form>
         ` : ''}
         <form id="license-activation-form" class="form-stack">
-          <label>كود التفعيل (ROS1...)
+          <label>كود التفعيل
             <textarea id="license-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق كود التفعيل هنا..."></textarea>
           </label>
           <div class="license-actions-row">
@@ -1131,7 +1131,7 @@ function licenseActivationView() {
       `}
       ${(canEmergencyBackup || canEmergencyLogin || state.user) ? `
         <div class="license-footer-actions">
-          ${canEmergencyBackup ? '<button type="button" id="license-open-backups-btn" class="button button-secondary button-sm">تصدير / استعادة نسخة احتياطية (.rfbackup)</button>' : ''}
+          ${canEmergencyBackup ? '<button type="button" id="license-open-backups-btn" class="button button-secondary button-sm">نسخة احتياطية</button>' : ''}
           ${canEmergencyLogin ? '<button type="button" id="license-open-login-btn" class="button button-secondary button-sm">تسجيل الدخول لتصدير أو استعادة نسخة احتياطية</button>' : ''}
           ${state.user ? '<button type="button" id="license-logout-btn" class="text-action">تسجيل الخروج</button>' : ''}
         </div>
@@ -1247,7 +1247,7 @@ function licenseView() {
     ? `${lic.daysRemaining} يوم متبقي`
     : meta.pillText;
   return `<div class="page-heading-row">
-    <div><p class="page-lead">بيانات الاشتراك والترخيص، كود الجهاز، وتجديد الرخصة دون الحاجة لإعادة تشغيل البرنامج.</p></div>
+    <div><p class="page-lead">حالة الاشتراك وكود الجهاز وتجديد التفعيل.</p></div>
     <span class="status-pill ${meta.pillClass}">${meta.pillText}</span>
   </div>
   <div class="compact-kpi-grid">
@@ -1262,20 +1262,20 @@ function licenseView() {
       <small>تاريخ الإصدار: ${escapeHtml(issuedText)} · العميل: ${escapeHtml(lic.customerName || '—')}</small>
     </article>
     <article class="compact-kpi-card">
-      <div class="compact-kpi-top"><span>معرف الرخصة</span><span class="kpi-tag kpi-tag-teal">Ed25519</span></div>
+      <div class="compact-kpi-top"><span>معرف الرخصة</span><span class="kpi-tag kpi-tag-teal">موثّق</span></div>
       <strong class="compact-kpi-value" dir="ltr" style="font-size:15px;">${escapeHtml(lic.licenseId || '—')}</strong>
-      <small>ترخيص موثّق ومرتبط بهذا الجهاز فقط (Offline).</small>
+      <small>مرتبط بهذا الجهاز ويعمل بدون إنترنت.</small>
     </article>
   </div>
   <section class="panel compact-panel">
-    <div class="panel-heading"><div><h3>كود الجهاز (Machine ID)</h3><p>أرسل هذا الكود للدعم الفني عند طلب كود تفعيل جديد أو تجديد الاشتراك.</p></div></div>
+    <div class="panel-heading"><div><h3>كود الجهاز</h3><p>أرسل هذا الكود للدعم الفني عند طلب كود تفعيل جديد أو تجديد الاشتراك.</p></div></div>
     <div class="license-machine-row" style="max-width:520px;">
       <input id="license-page-machine-id" type="text" readonly dir="ltr" value="${escapeHtml(lic.machineId || '—')}">
       <button type="button" id="copy-page-machine-id-btn" class="button button-secondary button-sm">نسخ الكود</button>
     </div>
   </section>
   <section class="panel compact-panel" style="margin-top:16px;">
-    <div class="panel-heading"><div><h3>تجديد أو تحديث كود التفعيل</h3><p>الصق كود التفعيل الجديد (<code>ROS1...</code>) لتمديد فترة الاشتراك فورًا.</p></div></div>
+    <div class="panel-heading"><div><h3>تجديد أو تحديث كود التفعيل</h3><p>الصق كود التفعيل الجديد لتجديد الاشتراك فورًا.</p></div></div>
     <form id="renew-license-form" class="form-stack" style="max-width:640px;">
       <label>كود التفعيل الجديد
         <textarea id="renew-license-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق كود التفعيل الجديد هنا..."></textarea>
@@ -1368,7 +1368,7 @@ function render() {
 }
 
 function setupView() {
-  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">نظام إدارة المتاجر</span><h1>كل شغلك<br>في مكان واحد.</h1><p>بيانات متجرك اتجهزت. أنشئ حساب المدير للبدء.</p><div class="story-stat"><span class="story-stat-dot"></span>${escapeHtml(state.bootstrap.companyName)} · ${escapeHtml(state.bootstrap.currency)}</div></div><div class="auth-story-footer">رَفّ · إدارة المتجر من مكان واحد</div></section><section class="auth-form-panel"><div class="auth-form-wrap"><span class="eyebrow eyebrow-dark">تجهيز حساب المدير</span><h2>مرحبًا بك</h2><p class="auth-subtitle">بيانات الدخول الخاصة بمدير المتجر</p><form id="setup-form" class="form-stack"><label>اسم المدير<input name="ownerName" required minlength="2" maxlength="100" placeholder="الاسم بالكامل" autocomplete="name"></label><label>اسم المستخدم<input name="ownerUsername" required minlength="3" maxlength="30" pattern="[a-z0-9_]+" placeholder="owner" autocomplete="username"><small>حروف إنجليزية صغيرة وأرقام وشرطة سفلية</small></label><label>كلمة المرور<input name="password" type="password" required minlength="12" maxlength="128" placeholder="12 حرفًا على الأقل" autocomplete="new-password"><small>استخدم عبارة مرور طويلة يصعب تخمينها</small></label><label>عبارة استعادة النسخ الاحتياطي الرئيسية (اختياري — 12 حرفًا على الأقل)<input name="dailyBackupPassphrase" type="password" minlength="12" maxlength="256" placeholder="اتركها فارغة للتوليد التلقائي الآمن" autocomplete="new-password"><small>تُستخدم لفك تشفير النسخ اليومية (.rfbackup) على أي جهاز بديل عند تعطل الكمبيوتر</small></label><button class="button button-primary button-wide" type="submit">إنشاء حساب المدير <span>${icon('arrow', 18)}</span></button><p class="form-footnote">بيانات الشركة والفرع تأتي من إعداد النسخة.</p></form></div></section></main>`;
+  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">نظام إدارة المتاجر</span><h1>كل شغلك<br>في مكان واحد.</h1><p>بيانات متجرك اتجهزت. أنشئ حساب المدير للبدء.</p><div class="story-stat"><span class="story-stat-dot"></span>${escapeHtml(state.bootstrap.companyName)} · ${escapeHtml(state.bootstrap.currency)}</div></div><div class="auth-story-footer">رَفّ · إدارة المتجر من مكان واحد</div></section><section class="auth-form-panel"><div class="auth-form-wrap"><span class="eyebrow eyebrow-dark">تجهيز حساب المدير</span><h2>مرحبًا بك</h2><p class="auth-subtitle">بيانات الدخول الخاصة بمدير المتجر</p><form id="setup-form" class="form-stack"><label>اسم المدير<input name="ownerName" required minlength="2" maxlength="100" placeholder="الاسم بالكامل" autocomplete="name"></label><label>اسم المستخدم<input name="ownerUsername" required minlength="3" maxlength="30" pattern="[a-z0-9_]+" placeholder="owner" autocomplete="username"><small>حروف إنجليزية صغيرة وأرقام وشرطة سفلية</small></label><label>كلمة المرور<input name="password" type="password" required minlength="12" maxlength="128" placeholder="12 حرفًا على الأقل" autocomplete="new-password"><small>استخدم عبارة مرور طويلة يصعب تخمينها</small></label><label>عبارة استعادة النسخ الاحتياطي الرئيسية (اختياري — 12 حرفًا على الأقل)<input name="dailyBackupPassphrase" type="password" minlength="12" maxlength="256" placeholder="اتركها فارغة للتوليد التلقائي الآمن" autocomplete="new-password"><small>تُستخدم لاستعادة النسخ اليومية على جهاز آخر عند الحاجة</small></label><button class="button button-primary button-wide" type="submit">إنشاء حساب المدير <span>${icon('arrow', 18)}</span></button><p class="form-footnote">بيانات الشركة والفرع تأتي من إعداد النسخة.</p></form></div></section></main>`;
 }
 
 function bindSetup() {
@@ -1406,7 +1406,7 @@ function loginView() {
   const postSetupKeyBanner = state.postSetupDailyBackupKey
     ? `<div id="post-setup-daily-key-banner" style="margin-bottom:14px;padding:12px 14px;border-radius:12px;border:1px solid rgba(15,118,110,0.35);background:rgba(15,118,110,0.08);display:flex;flex-direction:column;gap:8px;">
         <strong style="font-size:13.5px;color:#0f766e;">احفظ مفتاح استعادة النسخ اليومية خارج هذا الجهاز الآن</strong>
-        <p style="margin:0;font-size:12.5px;color:var(--text-secondary);">إذا تلف القرص الصلب بالكامل، ستحتاج هذا المفتاح لاستعادة ملفات <code>.rfbackup</code> من Google Drive أو OneDrive على جهاز جديد:</p>
+        <p style="margin:0;font-size:12.5px;color:var(--text-secondary);">ستحتاج هذا المفتاح لاستعادة نسخك اليومية على أي جهاز جديد:</p>
         <div class="license-machine-row">
           <input id="setup-daily-key-value" type="text" readonly dir="ltr" value="${escapeHtml(state.postSetupDailyBackupKey)}">
           <button type="button" id="copy-setup-daily-key-btn" class="button button-secondary button-sm">نسخ المفتاح</button>
@@ -1480,7 +1480,7 @@ async function showForgotPasswordModal() {
   }
   const machineId = String(state.license?.machineId ?? '').trim();
   const root = getModalRoot();
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="forgot-password-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استعادة حساب المدير</span><h2 id="forgot-password-title">إعادة تعيين كلمة المرور بكود طوارئ</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="forgot-password-form" class="form-stack modal-form"><p class="auth-subtitle" style="margin:0;">أرسل <strong>كود الجهاز</strong> التالي للدعم الفني (واتساب: <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(getSupportWhatsapp().phone)}</a>) ليصدر لك كود طوارئ مؤقت يعمل لمرة واحدة فقط.</p><label>كود الجهاز الخاص بك<div class="license-machine-row"><input id="forgot-machine-id-input" type="text" readonly dir="ltr" value="${escapeHtml(machineId || 'جاري التحميل...')}"><button type="button" id="copy-forgot-machine-id" class="button button-secondary button-sm">نسخ الكود</button></div></label><label>كود الطوارئ المؤقت من الدعم<textarea name="resetToken" rows="3" required dir="ltr" placeholder="ROSRST1...."></textarea></label><label>اسم مستخدم المدير (اختياري — يُترك فارغًا للتعرف عليه تلقائيًا)<input name="username" maxlength="30" autocomplete="username" placeholder="اتركه فارغًا أو اكتب اسم المستخدم"></label><label>كلمة المرور الجديدة (12 حرفًا على الأقل)<input name="newPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أدخل كلمة مرور جديدة من 12 حرفًا على الأقل"></label><label>تأكيد كلمة المرور الجديدة<input name="confirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور الجديدة"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">تغيير كلمة المرور</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="forgot-password-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استعادة حساب المدير</span><h2 id="forgot-password-title">إعادة تعيين كلمة المرور بكود طوارئ</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="forgot-password-form" class="form-stack modal-form"><p class="auth-subtitle" style="margin:0;">أرسل <strong>كود الجهاز</strong> التالي للدعم الفني (واتساب: <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(getSupportWhatsapp().phone)}</a>) ليصدر لك كود طوارئ مؤقت يعمل لمرة واحدة فقط.</p><label>كود الجهاز الخاص بك<div class="license-machine-row"><input id="forgot-machine-id-input" type="text" readonly dir="ltr" value="${escapeHtml(machineId || 'جاري التحميل...')}"><button type="button" id="copy-forgot-machine-id" class="button button-secondary button-sm">نسخ الكود</button></div></label><label>كود الطوارئ المؤقت من الدعم<textarea name="resetToken" rows="3" required dir="ltr" placeholder="الصق كود الطوارئ هنا..."></textarea></label><label>اسم مستخدم المدير (اختياري — يُترك فارغًا للتعرف عليه تلقائيًا)<input name="username" maxlength="30" autocomplete="username" placeholder="اتركه فارغًا أو اكتب اسم المستخدم"></label><label>كلمة المرور الجديدة (12 حرفًا على الأقل)<input name="newPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أدخل كلمة مرور جديدة من 12 حرفًا على الأقل"></label><label>تأكيد كلمة المرور الجديدة<input name="confirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور الجديدة"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">تغيير كلمة المرور</button></div></form></section></div>`;
 
   root.querySelectorAll('[data-close-modal]').forEach((btn) => btn.addEventListener('click', () => { root.innerHTML = ''; }));
   root.querySelector('#copy-forgot-machine-id')?.addEventListener('click', async () => {
@@ -1564,7 +1564,7 @@ function shellView() {
     ? `<div id="license-unlicensed-backup-banner" class="license-expiry-banner license-expiry-banner-critical" role="alert"><span>وضع الطوارئ: الاشتراك غير نشط حاليًا — يمكنك تصدير نسخة احتياطية فقط حتى إتمام التفعيل.</span><button type="button" class="button button-primary button-sm" id="license-return-activation-btn">العودة لشاشة التفعيل</button></div>`
     : '';
   const betaPreviewBanner = state.data.betaPreviewMode
-    ? `<div class="license-expiry-banner" role="status"><span>نسخة Beta تجريبية (صلاحية 7 أيام)${state.license?.daysRemaining !== null && state.license?.daysRemaining !== undefined ? ` · متبقي ${state.license.daysRemaining} يوم` : ''} — يمكنك تجربة كل شيء بحرية.</span>${state.data.developmentResetAvailable ? '<button type="button" class="button button-danger button-sm" id="banner-development-reset">مسح جميع البيانات</button>' : ''}</div>`
+    ? `<div class="license-expiry-banner" role="status"><span>نسخة تجريبية (صلاحية 7 أيام)${state.license?.daysRemaining !== null && state.license?.daysRemaining !== undefined ? ` · متبقي ${state.license.daysRemaining} يوم` : ''} — يمكنك تجربة كل شيء بحرية.</span>${state.data.developmentResetAvailable ? '<button type="button" class="button button-danger button-sm" id="banner-development-reset">مسح جميع البيانات</button>' : ''}</div>`
     : '';
   const deniedBanner = state.accessDeniedNotice
     ? `<div role="alert" style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:rgba(190,18,60,0.09);border:1px solid rgba(190,18,60,0.3);color:#be123c;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>${escapeHtml(state.accessDeniedNotice)}</span><button type="button" class="text-action" id="dismiss-access-denied">إغلاق</button></div>`
@@ -1641,9 +1641,9 @@ function auditActionLabel(action) {
 function auditLogsView() {
   const verification = state.auditChainVerification;
   const entries = state.auditLogs ?? [];
-  const badge = verification ? `<span class="status-pill ${verification.valid ? 'status-complete' : 'status-low'}">${verification.valid ? `سلسلة التدقيق سليمة ومؤمنة (${verification.checkedCount} سجل)` : 'تحذير: تعارض في سلسلة التوقيع الرقمي'}</span>` : '<span class="status-pill">جاري التحقق من السلسلة...</span>';
+  const badge = verification ? `<span class="status-pill ${verification.valid ? 'status-complete' : 'status-low'}">${verification.valid ? `السجل سليم (${verification.checkedCount} عملية)` : 'تحذير: يوجد تعارض في سجل المراجعة'}</span>` : '<span class="status-pill">جاري التحقق من السلسلة...</span>';
   const rows = entries.map((entry) => `<tr><td><strong>#${entry.sequenceNo}</strong></td><td>${escapeHtml(employeeDateLabel(entry.createdAt, true))}</td><td><strong>${escapeHtml(entry.actorUsername)}</strong><br><small>${escapeHtml(userRoleLabel(entry.actorRole))}</small></td><td><span class="sku-code">${escapeHtml(auditActionLabel(entry.action))}</span></td><td>${escapeHtml(entry.summary)}</td><td><span class="sku-code" title="${escapeHtml(entry.entryHash)}">${escapeHtml(entry.entryHash.slice(0, 12))}…</span></td></tr>`).join('');
-  return `<section class="panel"><div class="panel-heading"><div><h3>سجل المراجعة والأمان (غير قابل للتعديل)</h3><p>جميع العمليات الحساسة موثقة ومربوطة بتوقيع رقمي متسلسل (SHA-256).</p></div>${badge}</div>${rows ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>التوقيت</th><th>المستخدم</th><th>نوع العملية</th><th>البيان</th><th>بصمة التدقيق</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-row">لا توجد سجلات مراجعة حالية</div>'}</section>`;
+  return `<section class="panel"><div class="panel-heading"><div><h3>سجل المراجعة والأمان</h3><p>سجل محفوظ لجميع العمليات المهمة ولا يمكن تعديله.</p></div>${badge}</div>${rows ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>التوقيت</th><th>المستخدم</th><th>نوع العملية</th><th>البيان</th><th>رمز التحقق</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-row">لا توجد سجلات مراجعة حالية</div>'}</section>`;
 }
 
 function invalidateFinancialCaches() {
@@ -2646,7 +2646,7 @@ function inventoryView() {
       <div>
         <small class="inv-card-label">سعر التكلفة الفعلي (رأس المال)</small>
         <strong class="inv-card-value table-total">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong>
-        <span class="inv-card-sub">بسعر الشراء الفعلي (WAC)</span>
+        <span class="inv-card-sub">بسعر الشراء الفعلي</span>
       </div>
     </div>
     <div class="inventory-summary-card">
@@ -2664,7 +2664,7 @@ function inventoryView() {
       </div>
     </div>`;
 
-  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون للموديلات والأصناف الحالية وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length > 1 ? '<button class="button button-secondary" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير CSV</a></div></div>
+  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون للموديلات والأصناف الحالية وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length > 1 ? '<button class="button button-secondary" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير إكسيل</a></div></div>
   <div class="inventory-summary ${isCashier ? '' : 'expense-summary-grid'}">${summaryCardsHtml}
   </div>
   <section class="panel"><div class="panel-heading"><div><h3>أرصدة الموديلات والمقاسات</h3><p>اضغط على الموديل لعرض مصفوفة الألوان والمقاسات</p></div><label class="table-search">${icon('search', 17)}<input class="local-search" placeholder="ابحث عن الموديل أو الكود أو المقاس" value="${escapeHtml(state.query)}"></label></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>الموديل</th><th>كود الموديل</th><th>الألوان والمقاسات</th><th class="cell-center">إجمالي الرصيد</th>${!isCashier ? '<th>سعر التكلفة (الفعلي)</th><th>سعر البيع</th><th>المكسب المتوقع</th>' : '<th>سعر البيع</th>'}<th>حالة المقاسات</th></tr></thead><tbody>${items.map((product) => `<tr><td><button type="button" class="product-name-action inventory-product-details" data-product-id="${product.id}"><span class="product-avatar ${product.imagePath ? 'has-image' : ''}">${product.imagePath ? renderProductThumb(product) : escapeHtml(product.name.slice(0, 1))}</span><span class="product-name-stack"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || 'اضغط لعرض جدول المقاسات')}</small></span></button></td><td><span class="sku-code">${escapeHtml(product.sku)}</span></td><td>${product.matrix.isMatrix ? `<div class="model-sub-badges">${product.matrix.rawColors.length ? `<span class="model-chip model-chip-color">${escapeHtml(product.matrix.colorSummaryLabel)}</span>` : ''}${product.matrix.rawSizes.length ? `<span class="model-chip model-chip-size">${escapeHtml(product.matrix.sizeRangeLabel)}</span>` : ''}</div>` : `<small>${product.variants.length} نسخة</small>`}</td><td class="cell-center"><strong>${product.quantity}</strong> قطعة</td>${!isCashier ? (() => {
@@ -2794,7 +2794,7 @@ function salesView() {
   return `
     <div class="page-heading-row">
       <div>
-        <p class="page-lead">كل فواتير البيع والمرتجعات محفوظة مع صافي المبيعات وتكلفة البضاعة الأصلية ومكسب البيع وعدد الفواتير. اختر فترة أو ابحث برقم الفاتورة أو اسم المنتج.</p>
+        <p class="page-lead">سجل فواتير البيع والمرتجعات مع البحث بالفترة أو رقم الفاتورة أو اسم المنتج.</p>
       </div>
       <button class="button button-primary" data-page="pos">${icon('plus', 18)} بيع جديد</button>
     </div>
@@ -3425,9 +3425,9 @@ async function showEndShiftModal() {
 
         <div id="shift-variance-preview" style="display:none;padding:10px 14px;border-radius:10px;font-size:12px;font-weight:750;"></div>
 
-        <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">تحويل للخزنة (1015) (${currency})
+        <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">تحويل للخزينة (${currency})
           <input name="transferToSafe" id="shift-transfer-to-safe" inputmode="decimal" placeholder="0.00" value="0.00" style="padding:10px 14px;">
-          <small style="color:var(--muted);font-size:11px;">يُرحَّل قيد تحويل فوري (من الدرج 1010 إلى الخزينة 1015) ويبقى الباقي كرصيد فتح للشيفت القادم</small>
+          <small style="color:var(--muted);font-size:11px;">يُحوَّل للخزينة ويبقى الباقي في الدرج للشيفت القادم.</small>
         </label>
 
         <div id="shift-remaining-drawer-preview" style="display:none;padding:10px 14px;border-radius:10px;font-size:12.5px;font-weight:750;background:var(--surface-soft);border:1px solid var(--line);"></div>
@@ -3482,7 +3482,7 @@ async function showEndShiftModal() {
           } else {
             const left = actualMinor - transferMinor;
             remainingPreview.className = '';
-            remainingPreview.textContent = `المتبقي في الدرج (1010) لفتح الشيفت القادم: ${format(left.toString())}`;
+            remainingPreview.textContent = `المتبقي في الدرج للشيفت القادم: ${format(left.toString())}`;
           }
         }
       } catch {
@@ -3976,7 +3976,7 @@ function suppliersView() {
         <button class="button button-secondary" id="new-category">إضافة فئة</button>
         <button class="button button-secondary" id="toggle-archived-suppliers">${state.showArchivedSuppliers ? 'عرض التجار النشطين' : 'أرشيف التجار'}</button>
         <button class="button button-primary" id="new-purchase">تسجيل فاتورة شراء</button>
-        ${state.data.developmentResetAvailable ? '<button class="button button-danger" id="open-development-reset">مسح بيانات Beta</button>' : ''}
+        ${state.data.developmentResetAvailable ? '<button class="button button-danger" id="open-development-reset">مسح البيانات التجريبية</button>' : ''}
       </div>
     </div>
 
@@ -4383,7 +4383,7 @@ function topProductsView() {
       <div class="panel-heading"><div><h3>تقييم المخزون الحالي والأصناف الراكدة</h3><p>القيمة المالية للبضاعة الموجودة على الرف والربح المتوقع منها + الموديلات التي لم تتحرك</p></div></div>
       <div class="compact-kpi-grid">
         <article class="compact-kpi-card"><small>إجمالي القطع بالمخزن الآن</small><strong class="compact-kpi-value">${totalStockUnits} قطعة</strong><small>موزعة على ${catalogProducts.length} موديل أساسي</small></article>
-        <article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بسعر الشراء المرجح (WAC)</small></article>
+        <article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بمتوسط سعر الشراء</small></article>
         <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong><small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small></article>
         <article class="compact-kpi-card"><small>موديلات راكدة (لم تُبع في الفترة)</small><strong class="compact-kpi-value">${dormantProducts.length} موديل</strong><small>موديلات بها نواقص: ${state.data.lowStock.length}</small></article>
       </div>
@@ -4897,7 +4897,7 @@ function financialMapView() {
   return `
     <div class="page-heading-row">
       <div>
-        <p class="page-lead">المسار المالي: سجل شامل لكل الحركات والعمليات من الأحدث للأقدم (مبيعات، فواتير وسداد تجار، مصروفات، مرتجعات، جرد، وتحويلات) مع حركة السيولة عند كل خطوة.</p>
+        <p class="page-lead">سجل شامل لكل الحركات المالية وحركة السيولة من الأحدث للأقدم.</p>
       </div>
       <div>
         <button type="button" class="button button-secondary" data-page="reports">عرض تقرير الأرباح والخسائر ←</button>
@@ -5538,11 +5538,11 @@ function posView() {
   const isCheckoutLocked = Boolean(state.pendingCheckout);
   const pendingBanner = isCheckoutLocked ? `
     <div id="pending-checkout-banner" role="alert" style="margin-bottom:12px;padding:12px;border-radius:10px;background:rgba(217,119,6,0.12);border:1px solid rgba(217,119,6,0.45);color:var(--ink);">
-      <strong style="display:block;font-size:13px;color:#b45309;margin-bottom:4px;">توجد عملية بيع معلّقة غير مؤكدة (${escapeHtml(String(state.pendingCheckout.idempotencyKey).slice(0, 8))})</strong>
-      <p style="margin:0 0 8px;font-size:12px;color:var(--ink-soft);">تم قفل السلة لحماية المخزون ومنع تكرار الفاتورة. أعد المحاولة بنفس المفتاح بأمان أو راجع سجل المبيعات قبل التجاهل.</p>
+      <strong style="display:block;font-size:13px;color:#b45309;margin-bottom:4px;">توجد فاتورة بيع معلّقة لم يتأكد حفظها</strong>
+      <p style="margin:0 0 8px;font-size:12px;color:var(--ink-soft);">السلة مقفولة لمنع تكرار الفاتورة. أعد المحاولة أو راجع سجل المبيعات قبل المسح.</p>
       ${state.pendingCheckout.lastError ? `<div style="font-size:11.5px;color:#be123c;margin-bottom:8px;font-weight:700;">${escapeHtml(state.pendingCheckout.lastError)}</div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="retry-pending-checkout-btn" class="button button-primary button-sm" ${state.isSaving ? 'disabled' : ''}>${state.isSaving ? 'جاري إعادة المحاولة...' : 'إعادة المحاولة بنفس الفاتورة بأمان'}</button>
+        <button type="button" id="retry-pending-checkout-btn" class="button button-primary button-sm" ${state.isSaving ? 'disabled' : ''}>${state.isSaving ? 'جاري إعادة المحاولة...' : 'إعادة محاولة الحفظ'}</button>
         <button type="button" id="discard-pending-checkout-btn" class="button button-secondary button-sm" ${state.isSaving ? 'disabled' : ''}>تجاهل بعد مراجعة الفواتير</button>
       </div>
     </div>
@@ -5559,8 +5559,8 @@ function posView() {
       </div>
       <label style="font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>قناة التحصيل الإلكتروني</span>
         <select id="pos-split-elec-method" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:32px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--surface);color:var(--ink);font-weight:700;">
-          <option value="CARD" ${state.splitElectronicMethod === 'CARD' ? 'selected' : ''}>بطاقة (1020)</option>
-          <option value="MOBILE" ${state.splitElectronicMethod === 'MOBILE' ? 'selected' : ''}>محفظة إلكترونية (1020)</option>
+          <option value="CARD" ${state.splitElectronicMethod === 'CARD' ? 'selected' : ''}>بطاقة</option>
+          <option value="MOBILE" ${state.splitElectronicMethod === 'MOBILE' ? 'selected' : ''}>محفظة إلكترونية</option>
         </select>
       </label>
     </div>
@@ -5824,7 +5824,7 @@ function showDevelopmentResetModal() {
   const root = getModalRoot();
   const isZeroLoginBeta = Boolean(state.data?.betaAutoLogin);
   const expectedPhrase = isZeroLoginBeta ? 'مسح جميع البيانات' : 'مسح بيانات التطوير';
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="development-reset-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">إجراء خاص بنسخة Beta</span><h2 id="development-reset-title">مسح جميع البيانات التشغيلية</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="development-reset-form" class="form-stack modal-form"><div class="license-expiry-banner license-expiry-banner-critical"><span>سيتم مسح جميع المنتجات والمخزون والمبيعات والمشتريات والتجار والمصروفات والقيود والشيفتات لتبدأ من جديد على نظافة.</span></div><label>أعد كتابة عبارة التأكيد: <strong>${expectedPhrase}</strong><input name="confirmation" required autocomplete="off" placeholder="${expectedPhrase}"></label>${isZeroLoginBeta ? '' : '<label>كلمة مرور مدير النظام الحالية<input name="currentPassword" type="password" required autocomplete="current-password"></label>'}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-danger">مسح جميع البيانات</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="development-reset-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">النسخة التجريبية</span><h2 id="development-reset-title">مسح جميع البيانات التشغيلية</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="development-reset-form" class="form-stack modal-form"><div class="license-expiry-banner license-expiry-banner-critical"><span>سيتم مسح جميع المنتجات والمخزون والمبيعات والمشتريات والتجار والمصروفات والقيود والشيفتات لتبدأ من جديد على نظافة.</span></div><label>أعد كتابة عبارة التأكيد: <strong>${expectedPhrase}</strong><input name="confirmation" required autocomplete="off" placeholder="${expectedPhrase}"></label>${isZeroLoginBeta ? '' : '<label>كلمة مرور مدير النظام الحالية<input name="currentPassword" type="password" required autocomplete="current-password"></label>'}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-danger">مسح جميع البيانات</button></div></form></section></div>`;
   root.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', () => { root.innerHTML = ''; }));
   root.querySelector('#development-reset-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -6330,7 +6330,7 @@ function bindSuppliers() {
         } else {
           const plan = buildInlineProductPlan(section, gs);
           if (plan.name.length < 2) throw new Error('أدخل اسم المنتج الجديد (حرفان على الأقل)');
-          if (!plan.rawSku) throw new Error(`أدخل كود المنتج (SKU) للمنتج (${plan.name})`);
+          if (!plan.rawSku) throw new Error(`أدخل كود المنتج «${plan.name}»`);
           if (plan.duplicateOptionName) throw new Error(`لا يمكن تكرار اسم الخيار داخل المنتج (${plan.name})`);
           if (plan.incompleteOption) throw new Error(`أكمل اسم الخيار وقيمه للمنتج (${plan.name}) أو احذف الصف الفارغ`);
           if (plan.overLimit) throw new Error(`عدد التركيبات للمنتج (${plan.name}) يتجاوز الحد الأقصى (200 تركيبة)`);
@@ -9521,7 +9521,7 @@ function backupView() {
   const latestBackup = daily?.latestBackup ?? backupsList[0] ?? null;
   const suggestions = mirror?.suggestedDestinations ?? [];
 
-  return `<div class="page-heading-row"><div><p class="page-lead">نظام الحماية الشامل: حماية فورية ضد انقطاع الكهرباء (WAL + Synchronous FULL)، نسخ يومي محدث تلقائيًا، ومزامنة خارجية لحماية بياناتك لو الجهاز تعطل.</p></div><button type="button" class="button button-primary button-sm" id="run-daily-backup-now">${icon('plus', 16)} حفظ نسخة يومية فورية الآن</button></div>
+  return `<div class="page-heading-row"><div><p class="page-lead">حفظ تلقائي يومي لبيانات متجرك، مع إمكانية النسخ لمجلد خارجي والاستعادة في أي وقت.</p></div><button type="button" class="button button-primary button-sm" id="run-daily-backup-now">${icon('plus', 16)} حفظ نسخة يومية فورية الآن</button></div>
 
     ${startupRecovery?.startupRecoveryInfo?.recovered ? `
       <div class="safety-alert-banner safety-alert-recovered">
@@ -9538,8 +9538,8 @@ function backupView() {
           <span>حماية انقطاع الكهرباء</span>
           <span class="kpi-tag ${integrity?.quickCheckOk === false ? 'kpi-tag-red' : 'kpi-tag-green'}">${integrity?.quickCheckOk === false ? 'تحذير' : 'سليمة 100%'}</span>
         </div>
-        <strong class="compact-kpi-value">WAL + Full Sync</strong>
-        <small>كل عملية بيع تُكتب وتُثبّت مباشرة على القرص مع فحص سلامة تلقائي عند الفتح.</small>
+        <strong class="compact-kpi-value">حفظ فوري آمن</strong>
+        <small>تُحفظ كل عملية فورًا مع فحص تلقائي للبيانات عند الفتح.</small>
       </article>
 
       <article class="compact-kpi-card">
@@ -9582,8 +9582,8 @@ function backupView() {
     <section class="panel compact-panel">
       <div class="panel-heading">
         <div>
-          <h3>النسخ الاحتياطي الخارجي التلقائي (مشفر AES-256-GCM)</h3>
-          <p>يتم تشفير النسخ اليومية ونسخ المجلد الخارجي (.rfbackup) تلقائيًا بتشفير AES-256-GCM بمفتاح محلي محفوظ على هذا الجهاز فقط، حتى لو تم حفظها في OneDrive أو Google Drive أو فلاشة USB. لنقل البيانات إلى جهاز آخر بالكامل، احتفظ أيضًا بنسخة يدوية بكلمة مرور بالأسفل.</p>
+          <h3>النسخ الاحتياطي الخارجي التلقائي</h3>
+          <p>تُشفَّر النسخ اليومية والخارجية تلقائيًا لحماية بياناتك على الفلاشة أو السحابة. لنقل البيانات لجهاز آخر، احتفظ بمفتاح الاستعادة أو نزّل نسخة بكلمة مرور.</p>
         </div>
         <span class="status-pill ${mirrorStatus === 'OK' ? 'status-complete' : 'status-low'}">${mirrorBadgeLabel}</span>
       </div>
@@ -9623,19 +9623,19 @@ function backupView() {
             <button type="button" class="button button-secondary button-sm" id="set-daily-master-key-btn">تعيين / تحديث عبارة الاستعادة الرئيسية</button>
           ` : ''}
         </div>
-        ${daily?.historicalKeysCount ? `<div class="empty-row" style="margin-top:8px;">ملاحظة الأمان: يحتفظ النظام حاليًا بـ ${daily.historicalKeysCount} مفتاح استعادة سابق في المحفظة المشفرة (DPAPI) لتظل النسخ اليومية الأقدم قابلة للاستعادة دائمًا.</div>` : ''}
+        ${daily?.historicalKeysCount ? `<div class="empty-row" style="margin-top:8px;">ملاحظة: يحتفظ البرنامج بـ ${daily.historicalKeysCount} مفتاح استعادة سابق لتبقى النسخ الأقدم قابلة للاستعادة.</div>` : ''}
         ${mirror?.lastMirrorError ? `<div class="empty-row" style="color:var(--rose, #be123c);margin-top:8px;">${escapeHtml(mirror.lastMirrorError)}</div>` : ''}
       </form>
     </section>
 
     <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>النسخ الاحتياطي اليومي التلقائي (مشفر تلقائيًا .rfbackup)</h3><p>يتم إنشاء وتحديث نسخة اليوم المشفرة تلقائيًا كل ${daily?.refreshMinutes ?? 30} دقيقة وعند إغلاق الشيفت أو البرنامج، مع الاحتفاظ بآخر ${daily?.retentionDays ?? 30} يومًا والاستعادة بضغطة واحدة.</p></div><span class="status-pill status-complete">مفعّل ومشفر</span></div>
+      <div class="panel-heading"><div><h3>النسخ الاحتياطي اليومي التلقائي</h3><p>يتم إنشاء وتحديث نسخة اليوم المشفرة تلقائيًا كل ${daily?.refreshMinutes ?? 30} دقيقة وعند إغلاق الشيفت أو البرنامج، مع الاحتفاظ بآخر ${daily?.retentionDays ?? 30} يومًا والاستعادة بضغطة واحدة.</p></div><span class="status-pill status-complete">مفعّل ومشفر</span></div>
       ${backupsList.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>تاريخ النسخة اليومية</th><th>اسم الملف</th><th>الحجم</th><th>آخر تحديث</th><th>الإجراءات</th></tr></thead><tbody>${backupsList.map((item) => `<tr><td><strong>${escapeHtml(item.date)}</strong></td><td><span class="sku-code">${escapeHtml(item.filename)}</span></td><td>${formatBytes(item.sizeBytes)}</td><td>${new Date(item.updatedAt ?? item.createdAt).toLocaleString('ar-EG')}</td><td><div class="backup-row-actions"><a class="text-action" href="/api/backups/daily/${encodeURIComponent(item.filename)}" download>تنزيل ↓</a><button type="button" class="button button-secondary button-sm restore-daily-btn" data-restore-daily="${escapeHtml(item.filename)}">استعادة</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">جاري تجهيز سجل النسخ اليومية التلقائية...</div>'}
     </section>
 
     <div class="analytics-two-col">
-      <section class="panel compact-panel"><div class="panel-heading"><div><h3>تصدير نسخة احتياطية مشفرة (.rfbackup)</h3><p>نسخة خارجية مشفرة بكلمة مرور لحفظها على فلاشة أو سحابة خارجية.</p></div></div><div class="empty-row">احفظ كلمة المرور في مكان آمن؛ لا يمكن فك تشفير النسخة بدونها.</div><form id="backup-export-form" class="form-stack"><label>كلمة مرور للتشفير<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><label>أكد كلمة المرور<input name="confirmPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary" type="submit">تنزيل نسخة احتياطية</button></form></section>
-      <section class="panel compact-panel"><div class="panel-heading"><div><h3>استعادة نسخة مشفرة</h3><p>ستُستبدل قاعدة بيانات المتجر الحالية بالكامل ببيانات النسخة، بما فيها هوية الشركة والمستخدمون والحسابات والمخزون والإعدادات. لن يتم دمج البيانات. سيحتفظ هذا التثبيت بترخيصه المحلي. لاستعادة نسخة يومية من جهاز آخر، أدخل مفتاح النسخ اليومي المستخرج في خانة كلمة المرور.</p></div></div><form id="backup-restore-form" class="form-stack"><label>ملف النسخة<input name="archive" type="file" accept=".rfbackup,application/octet-stream" required></label><label>كلمة مرور النسخة أو مفتاح النسخ اليومي<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label><label><input name="confirmReplace" type="checkbox" required> أؤكد استبدال كل بيانات المتجر الحالية بالنسخة المحددة.</label><button class="button button-danger" type="submit">استعادة النسخة</button></form></section>
+      <section class="panel compact-panel"><div class="panel-heading"><div><h3>تصدير نسخة احتياطية مشفرة</h3><p>نسخة خارجية مشفرة بكلمة مرور لحفظها على فلاشة أو سحابة خارجية.</p></div></div><div class="empty-row">احفظ كلمة المرور في مكان آمن؛ لا يمكن فك تشفير النسخة بدونها.</div><form id="backup-export-form" class="form-stack"><label>كلمة مرور للتشفير<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><label>أكد كلمة المرور<input name="confirmPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary" type="submit">تنزيل نسخة احتياطية</button></form></section>
+      <section class="panel compact-panel"><div class="panel-heading"><div><h3>استعادة نسخة مشفرة</h3><p>تستبدل بيانات المتجر الحالية بالكامل ببيانات النسخة مع الاحتفاظ بترخيص الجهاز. لاستعادة نسخة يومية من جهاز آخر، أدخل مفتاح الاستعادة في خانة كلمة المرور.</p></div></div><form id="backup-restore-form" class="form-stack"><label>ملف النسخة<input name="archive" type="file" accept=".rfbackup,application/octet-stream" required></label><label>كلمة مرور النسخة أو مفتاح النسخ اليومي<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label><label><input name="confirmReplace" type="checkbox" required> أؤكد استبدال كل بيانات المتجر الحالية بالنسخة المحددة.</label><button class="button button-danger" type="submit">استعادة النسخة</button></form></section>
     </div>
 
     <section class="panel compact-panel">
@@ -9643,11 +9643,11 @@ function backupView() {
       <div class="safety-guide-grid">
         <div class="safety-guide-card">
           <strong>1. إذا انقطعت الكهرباء أو فصل الجهاز فجأة</strong>
-          <p>تعمل قاعدة البيانات بوضع WAL مع تثبيت فوري للكتابة (Synchronous FULL)، وعند إعادة التشغيل يتحقق النظام من سلامة الملف ويعزل أي تلف ويسترجع آخر نسخة سليمة تلقائيًا.</p>
+          <p>تُحفظ البيانات فورًا بعد كل عملية، وعند إعادة التشغيل يفحص البرنامج سلامة الملفات ويسترجع آخر نسخة سليمة تلقائيًا.</p>
         </div>
         <div class="safety-guide-card">
           <strong>2. إذا تعطل الكمبيوتر أو تلف القرص الصلب</strong>
-          <p>اربط المسار الخارجي أعلاه بفلاشة USB أو مجلد OneDrive / Google Drive لتصلك نسخة محدثة خارج الجهاز. كما يمكنك تنزيل نسخة مشفرة (.rfbackup) ونقلها لأي جهاز جديد.</p>
+          <p>اربط المسار الخارجي بفلاشة أو مجلد سحابي لتصلك نسخة محدثة تلقائيًا، أو نزّل نسخة مشفرة لنقلها لأي جهاز جديد.</p>
         </div>
         <div class="safety-guide-card">
           <strong>3. إذا حُذفت بيانات أو احتجت الرجوع ليوم سابق</strong>
@@ -9719,7 +9719,7 @@ function bindBackups() {
   document.querySelector('#export-daily-key-btn')?.addEventListener('click', () => {
     const root = getModalRoot();
     root.innerHTML = `<div class="modal-backdrop"><section class="panel modal-card">
-      <div class="modal-heading"><div><h3>مفتاح فك تشفير النسخ اليومية (.rfbackup)</h3><p>أدخل كلمة مرور المالك للتحقق ثم احفظ المفتاح في مكان آمن خارج الجهاز (ملاحظات ورقية أو مدير كلمات مرور) لاستعادة ملفات retailos-daily-*.rfbackup على أي جهاز جديد.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
+      <div class="modal-heading"><div><h3>مفتاح استعادة النسخ اليومية</h3><p>أدخل كلمة مرور المالك لعرض المفتاح واحفظه في مكان آمن خارج الجهاز لاستعادة نسخك اليومية على أي جهاز جديد.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
       <form id="export-daily-key-form" class="form-stack">
         <label>كلمة مرور المالك الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label>
         <button type="submit" class="button button-primary">عرض مفتاح الاستعادة</button>
@@ -9782,7 +9782,7 @@ function bindBackups() {
   document.querySelector('#set-daily-master-key-btn')?.addEventListener('click', () => {
     const root = getModalRoot();
     root.innerHTML = `<div class="modal-backdrop"><section class="panel modal-card">
-      <div class="modal-heading"><div><h3>تعيين / تحديث عبارة الاستعادة الرئيسية (.rfbackup)</h3><p>حدّد عبارة استعادة مخصصة (12 حرفًا فأكثر) وتأكد من حفظها خارج الجهاز. يتم حفظ أي مفاتيح سابقة تلقائيًا في محفظة DPAPI حتى تظل النسخ الأقدم قابلة للاستعادة، مع تحديث نسخة اليوم والنسخة الخارجية فورًا بالعبارة الجديدة.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
+      <div class="modal-heading"><div><h3>تعيين عبارة الاستعادة الرئيسية</h3><p>اكتب عبارة استعادة (12 حرفًا على الأقل) واحفظها خارج الجهاز. تبقى النسخ الأقدم قابلة للاستعادة وتُحدّث نسخة اليوم فورًا.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
       <form id="set-daily-master-key-form" class="form-stack">
         <label>كلمة مرور المالك الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label>
         <label>عبارة الاستعادة الرئيسية الجديدة (12 حرفًا على الأقل)<input name="masterPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label>
@@ -9885,7 +9885,7 @@ function bindBackups() {
     try {
       await requireMutationConfirmation('تنزيل النسخة الاحتياطية');
       const response = await fetch('/api/backups/export', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase: data.passphrase }) });
-      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Backup export failed'); }
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'تعذر تنزيل النسخة الاحتياطية. حاول مرة أخرى.'); }
       const blob = await response.blob(), url = URL.createObjectURL(blob), link = document.createElement('a');
       link.href = url; link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'retailos.rfbackup'; link.click(); URL.revokeObjectURL(url); form.reset(); toast('\u062a\u0645 \u062a\u0646\u0632\u064a\u0644 \u0627\u0644\u0646\u0633\u062e\u0629 \u0627\u0644\u0645\u0634\u0641\u0631\u0629');
     } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
@@ -9894,7 +9894,7 @@ function bindBackups() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
-    const accepted = await showConfirmModal({ title: 'استبدال كامل لبيانات المتجر', message: 'سيتم حذف بيانات المتجر الحالية من قاعدة التشغيل واستبدالها بالكامل بقاعدة النسخة الاحتياطية، بما في ذلك هوية الشركة والمستخدمون والمبيعات والمخزون والحسابات والإعدادات. لن يتم الدمج. ستُحفظ نقطة رجوع آمنة قبل الاستبدال. هل تؤكد المتابعة؟', confirmText: 'استبدال واستعادة', cancelText: 'إلغاء', danger: true });
+    const accepted = await showConfirmModal({ title: 'استبدال كامل لبيانات المتجر', message: 'سيتم استبدال جميع بيانات المتجر الحالية ببيانات النسخة المختارة، مع حفظ نسخة أمان تلقائية قبل الاستبدال. هل تريد المتابعة؟', confirmText: 'استبدال واستعادة', cancelText: 'إلغاء', danger: true });
     if (!accepted) return;
     const button = form.querySelector('[type=submit]'); button.disabled = true;
     try {
@@ -9902,7 +9902,7 @@ function bindBackups() {
       for (const byte of bytes) binary += String.fromCharCode(byte);
       const encodedPassphrase = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
       const response = await fetch('/api/backups/restore', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-Backup-Passphrase': encodedPassphrase, 'X-RetailOS-Restore-Confirm': 'replace' }, body: data.archive });
-      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Restore failed'); }
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'تعذر استعادة النسخة الاحتياطية. تأكد من الملف وكلمة المرور وحاول مرة أخرى.'); }
       toast('\u0628\u062f\u0623\u062a \u0627\u0633\u062a\u0639\u0627\u062f\u0629 \u0627\u0644\u0646\u0633\u062e\u0629. \u0627\u0646\u062a\u0638\u0631 \u0625\u0639\u0627\u062f\u0629 \u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u0646\u0638\u0627\u0645.'); form.reset();
       setTimeout(() => window.location.reload(), 2000);
     } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
@@ -10186,7 +10186,7 @@ async function showTrialBalanceModal() {
         <section class="panel modal-card modal-wide">
           <div class="panel-heading">
             <div>
-              <h3>ميزان المراجعة (Trial Balance)</h3>
+              <h3>ميزان المراجعة</h3>
               <p>${hasRange ? `الرصيد التراكمي حتى ${escapeHtml(payload.to)} (شاملًا أرصدة أول المدة قبل ${escapeHtml(payload.from)} + حركة الفترة المحددة).` : 'أرصدة جميع الحسابات المحاسبية ومجموع الأرصدة المدينة والدائنة للتحقق من توازن الدفاتر.'}</p>
             </div>
             <div class="table-actions-inline">
@@ -10796,7 +10796,7 @@ function showOpeningInventoryModal() {
     return btoa(binary);
   };
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-inv-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استيراد بضاعة أول المدة</span><h2 id="opening-inv-modal-title">إضافة المخزن الافتتاحي من شيت إكسيل</h2><p>ارفع ملف إكسيل (.xlsx) أو (.csv) يحتوي على الأصناف والفئات والأكواد والألوان والمقاسات والكميات والأسعار.</p></div><button type="button" class="modal-close" data-close-opening-inv aria-label="إغلاق">×</button></div><form id="opening-inv-form" class="form-stack modal-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft);"><div><strong>1. جهّز الشيت على القالب الرسمي</strong><div style="font-size:12.5px;color:var(--muted);">يحتوي القالب على الأعمدة المطلوبة وتعليمات التعبئة وأمثلة جاهزة.</div></div><a class="button button-secondary button-sm" href="/api/inventory/opening-template.xlsx" download="قالب-المخزن-الافتتاحي-رف.xlsx">${icon('download', 14)} تحميل قالب الإكسيل (.xlsx)</a></div><label>2. اختر ملف الإكسيل أو CSV بعد تعبئته<input type="file" name="sheetFile" accept=".xlsx,.csv" style="height:auto;padding:8px 10px;" required></label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;"><label>تاريخ المخزن الافتتاحي<input type="date" name="entryDate" value="${today}" required></label><label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: جرد البضاعة قبل بدء التشغيل"></label></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button type="button" class="button button-secondary" id="opening-inv-preview-btn">فحص ومعاينة الشيت</button><span id="opening-inv-file-hint" style="font-size:12.5px;color:var(--muted);"></span></div><div id="opening-inv-preview-area"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-inv>إلغاء</button><button type="submit" class="button button-primary" id="opening-inv-commit-btn" disabled>تأكيد وإضافة المخزن الافتتاحي</button></div></form></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-inv-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استيراد بضاعة أول المدة</span><h2 id="opening-inv-modal-title">إضافة المخزن الافتتاحي من شيت إكسيل</h2><p>ارفع ملف إكسيل يحتوي على الأصناف والكميات والأسعار.</p></div><button type="button" class="modal-close" data-close-opening-inv aria-label="إغلاق">×</button></div><form id="opening-inv-form" class="form-stack modal-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft);"><div><strong>1. جهّز الشيت على القالب الرسمي</strong><div style="font-size:12.5px;color:var(--muted);">يحتوي القالب على الأعمدة المطلوبة وتعليمات التعبئة وأمثلة جاهزة.</div></div><a class="button button-secondary button-sm" href="/api/inventory/opening-template.xlsx" download="قالب-المخزن-الافتتاحي-رف.xlsx">${icon('download', 14)} تحميل قالب الإكسيل</a></div><label>2. اختر ملف الإكسيل بعد تعبئته<input type="file" name="sheetFile" accept=".xlsx,.csv" style="height:auto;padding:8px 10px;" required></label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;"><label>تاريخ المخزن الافتتاحي<input type="date" name="entryDate" value="${today}" required></label><label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: جرد البضاعة قبل بدء التشغيل"></label></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button type="button" class="button button-secondary" id="opening-inv-preview-btn">فحص ومعاينة الشيت</button><span id="opening-inv-file-hint" style="font-size:12.5px;color:var(--muted);"></span></div><div id="opening-inv-preview-area"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-inv>إلغاء</button><button type="submit" class="button button-primary" id="opening-inv-commit-btn" disabled>تأكيد وإضافة المخزن الافتتاحي</button></div></form></section></div>`;
 
   const closeModal = () => {
     modal.innerHTML = '';
@@ -10837,7 +10837,7 @@ function showOpeningInventoryModal() {
           </ul>
           ${issues.length > 12 ? `<div style="margin-top:4px;font-size:12px;">+ ${issues.length - 12} ملاحظة إضافية</div>` : ''}
         </div>
-      ` : '<div style="padding:10px 14px;border-radius:10px;border:1px solid var(--green);background:var(--green-soft);color:var(--green);margin-bottom:10px;">✓ الشيت سليم وجاهز لإضافة المخزن الافتتاحي وقيد رأس المال (1300 / 3010).</div>'}
+      ` : '<div style="padding:10px 14px;border-radius:10px;border:1px solid var(--green);background:var(--green-soft);color:var(--green);margin-bottom:10px;">✓ الشيت سليم وجاهز لإضافة المخزن الافتتاحي.</div>'}
       <div class="table-scroll" style="max-height:260px;">
         <table>
           <thead>
@@ -10884,7 +10884,7 @@ function showOpeningInventoryModal() {
   previewBtn?.addEventListener('click', async () => {
     const file = fileInput?.files?.[0];
     if (!file) {
-      toast('اختر ملف إكسيل أو CSV أولًا', 'error');
+      toast('اختر ملف الإكسيل أولًا', 'error');
       return;
     }
     previewBtn.disabled = true;
@@ -11356,7 +11356,7 @@ function bindPos() {
     } catch (error) {
       state.isSaving = false;
       render();
-      toast(`تعذر التحقق من حالة الفاتورة على الخادم: ${error.message}`, 'error');
+      toast(`تعذر التحقق من حالة الفاتورة. ${error.message}`, 'error');
       return;
     }
     if (statusRes?.found && statusRes.sale) {
@@ -11367,14 +11367,14 @@ function bindPos() {
     render();
     const accepted = await showConfirmModal({
       title: 'تجاهل الفاتورة المعلّقة',
-      message: 'تم التحقق من الخادم ولم تُسجّل هذه الفاتورة بعد. هل تريد مسح العملية المعلقة وإفراغ السلة الآن؟',
+      message: 'هذه الفاتورة لم تُسجّل بعد. هل تريد إلغاءها وإفراغ السلة؟',
       confirmText: 'نعم، مسح السلة',
       cancelText: 'إلغاء',
       danger: true,
     });
     if (!accepted) return;
     if (!clearPendingCheckoutStorage()) {
-      toast('تعذر مسح الفاتورة المعلقة من ذاكرة المتصفح — أعد المحاولة', 'error');
+      toast('تعذر مسح الفاتورة المعلّقة. حاول مرة أخرى.', 'error');
       return;
     }
     state.cart = [];
@@ -11537,7 +11537,7 @@ async function doCheckout(isPendingRetry = false) {
   }
 
   if (!savePendingCheckoutToStorage(pendingRecord)) {
-    toast('تعذر حفظ حالة الفاتورة في المتصفح لحمايتها من التكرار — فعّل التخزين المحلي وحاول مرة أخرى', 'error');
+    toast('تعذر حفظ حالة الفاتورة مؤقتًا. أعد فتح الصفحة وحاول مرة أخرى.', 'error');
     return;
   }
   state.isSaving = true;
@@ -11570,7 +11570,7 @@ async function doCheckout(isPendingRetry = false) {
       if (!savePendingCheckoutToStorage(ambiguousRecord)) {
         state.pendingCheckout = ambiguousRecord;
       }
-      toast(`${error.message} — تم قفل السلة وحفظ المفتاح لإعادة المحاولة بأمان`, 'error');
+      toast(`${error.message} — اضغط «إعادة محاولة الحفظ» لتفادي تكرار الفاتورة.`, 'error');
     }
     render();
   }
@@ -11923,14 +11923,14 @@ function stocktakeView() {
         <td>
           <div class="stocktake-row-actions">
             <button type="button" class="button ${s.status === 'DRAFT' ? 'button-primary' : 'button-secondary'} button-sm stocktake-open-btn" data-session-id="${s.id}">${s.status === 'DRAFT' ? 'متابعة العدّ' : 'عرض التقرير'}</button>
-            <a class="button button-secondary button-sm" href="/api/stocktakes/${s.id}/export.csv" download>CSV</a>
+            <a class="button button-secondary button-sm" href="/api/stocktakes/${s.id}/export.csv" download>إكسيل</a>
           </div>
         </td>
       </tr>`;
     }).join('');
 
     return `<div class="page-heading-row">
-      <div><p class="page-lead">نظام الجرد الشامل الاحترافي للمتاجر: يعمل بالبحث والعدّ اليدوي بدون اسكانر أو بمسح الباركود المتواصل، مع حفظ تلقائي وجرد أعمى ومطابقة محاسبية آمنة.</p></div>
+      <div><p class="page-lead">جرد المخزون بالبحث اليدوي أو بالباركود، مع حفظ تلقائي ومطابقة فورية.</p></div>
     </div>
     ${openDrafts.length ? `<div class="stocktake-draft-banner">
       <div class="stocktake-draft-banner-copy">
@@ -11973,7 +11973,7 @@ function stocktakeView() {
         <div class="stocktake-toggles-row">
           <label class="stocktake-checkbox-pill">
             <input type="checkbox" name="blindMode">
-            <span><strong>وضع الجرد الأعمى (Blind Count)</strong><small>يُخفي رصيد النظام أثناء العدّ لمنع التخمين حتى لحظة المراجعة.</small></span>
+            <span><strong>وضع الجرد الأعمى</strong><small>يُخفي رصيد النظام أثناء العدّ لمنع التخمين حتى لحظة المراجعة.</small></span>
           </label>
           <label class="stocktake-checkbox-pill" id="stocktake-zero-wrap">
             <input type="checkbox" name="includeZeroStock">
@@ -12081,7 +12081,7 @@ function stocktakeView() {
           <button type="button" class="button button-secondary button-sm" id="stocktake-save-draft-btn">حفظ المسودة</button>
         ` : ''}
         <button type="button" class="button button-secondary button-sm" id="stocktake-print-btn">${isDraft ? 'طباعة كشف للعدّ' : 'طباعة التقرير'}</button>
-        <a class="button button-secondary button-sm" href="/api/stocktakes/${session.id}/export.csv" download>تصدير CSV</a>
+        <a class="button button-secondary button-sm" href="/api/stocktakes/${session.id}/export.csv" download>تصدير إكسيل</a>
         ${isDraft ? `
           <button type="button" class="button button-danger button-sm" id="stocktake-cancel-btn">إلغاء المسودة</button>
           <button type="button" class="button button-primary" id="stocktake-commit-btn">مراجعة واعتماد الجرد النهائي</button>
@@ -12130,7 +12130,7 @@ function stocktakeView() {
         <div class="stocktake-scan-wrap">
           <div class="stocktake-scan-field">
             ${icon(state.stocktakeNoScanner ? 'search' : 'scan', 19)}
-            <input id="stocktake-scan-input" autocomplete="off" value="${escapeHtml(state.stocktakeSmartQuery ?? '')}" placeholder="${state.stocktakeNoScanner ? 'ابحث باسم المنتج أو اللون أو المقاس أو الكود للعدّ السريع بدون اسكانر...' : 'ضع المؤشر هنا وامسح الباركود بالجهاز أو اكتب كود SKU ثم Enter...'}" />
+            <input id="stocktake-scan-input" autocomplete="off" value="${escapeHtml(state.stocktakeSmartQuery ?? '')}" placeholder="${state.stocktakeNoScanner ? 'ابحث باسم المنتج أو اللون أو المقاس أو الكود للعدّ السريع بدون اسكانر...' : 'ضع المؤشر هنا وامسح الباركود أو اكتب الكود ثم اضغط Enter...'}" />
           </div>
           <div id="stocktake-smart-results" class="stocktake-smart-results" ${(state.stocktakeSmartOpen && (state.stocktakeNoScanner || String(state.stocktakeSmartQuery ?? '').trim())) ? '' : 'hidden'}>${renderStocktakeSmartDropdownHtml(state.stocktakeSmartQuery, detail)}</div>
         </div>
@@ -12179,7 +12179,7 @@ function stocktakeView() {
             <option value="">كل التصنيفات</option>
             ${catFilterOptions}
           </select>
-          <label class="table-search">${icon('search', 17)}<input id="stocktake-line-search" placeholder="ابحث باسم الصنف أو SKU أو الباركود..." value="${escapeHtml(state.stocktakeQuery)}"></label>
+          <label class="table-search">${icon('search', 17)}<input id="stocktake-line-search" placeholder="ابحث باسم الصنف أو الكود أو الباركود..." value="${escapeHtml(state.stocktakeQuery)}"></label>
         </div>
       </div>
       ${filteredLines.length ? (state.stocktakeViewMode === 'cards'

@@ -362,8 +362,8 @@ function createMainWindow(origin: string, securityPolicy: DesktopWindowSecurityP
       return;
     }
     dialog.showErrorBox(
-      'رف — توقف واجهة العرض',
-      'تعذر استكمال تشغيل شاشة البرنامج بعد عدة محاولات لإعادة التحميل.\n\nيرجى إعادة فتح البرنامج، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
+      'رف — توقف الشاشة',
+      'توقفت شاشة البرنامج عن الاستجابة. أعد فتح البرنامج، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
     );
     quitHandled = true;
     void shutdownServerOnce().finally(() => app.exit(1));
@@ -548,7 +548,7 @@ async function bootDesktopApplication(): Promise<void> {
               const detail = err instanceof Error ? err.stack ?? err.message : String(err);
               writeDesktopLog(`post-restore server respawn failed: ${detail}`, true);
               dialog.showErrorBox(
-                'رف — تعذر إعادة تشغيل الخادم',
+                'رف — تعذر إعادة التشغيل',
                 formatArabicDesktopError(err, desktopLogPath()),
               );
               quitHandled = true;
@@ -586,7 +586,7 @@ async function bootDesktopApplication(): Promise<void> {
               const detail = err instanceof Error ? err.stack ?? err.message : String(err);
               writeDesktopLog(`auto-restart server failed: ${detail}`, true);
               dialog.showErrorBox(
-                'رف — توقف الخادم المحلي',
+                'رف — توقف البرنامج',
                 formatArabicDesktopError(err, desktopLogPath()),
               );
               quitHandled = true;
@@ -600,8 +600,8 @@ async function bootDesktopApplication(): Promise<void> {
       }
 
       dialog.showErrorBox(
-        'رف — توقف الخادم المحلي',
-        'توقف خادم رَفّ المحلي بشكل غير متوقع بعد محاولتي إعادة تشغيل تلقائي.\n\nيرجى إعادة تشغيل البرنامج، وإذا تكرر الخطأ تواصل مع الدعم الفني.',
+        'رف — توقف البرنامج',
+        'توقف البرنامج بشكل غير متوقع. أعد فتحه، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
       );
       quitHandled = true;
       void shutdownServerOnce().finally(() => app.exit(1));

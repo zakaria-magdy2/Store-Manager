@@ -406,7 +406,7 @@ test('resolveOrCreateDesktopWatermarkSecret persists DPAPI-sealed secret and bui
           userDataDir: tempUserData,
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
     await assert.rejects(
       () =>
@@ -414,7 +414,7 @@ test('resolveOrCreateDesktopWatermarkSecret persists DPAPI-sealed secret and bui
           userDataDir: tempUserData,
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
 
     // External DPAPI monotonic clock file: monotonic write, reject rewind, detect corruption
@@ -619,7 +619,7 @@ test('verifyStagedRuntimeIntegrity validates Ed25519 manifest including @retailo
     await rm(manifestPath, { force: true });
     await assert.rejects(
       () => verifyStagedRuntimeIntegrity({ webDir: tempWebDir, publicKeyPem, requireManifest: true }),
-      /integrity-manifest\.json/,
+      /ملف التحقق من سلامة البرنامج مفقود/,
     );
   } finally {
     await rm(tempWebDir, { recursive: true, force: true }).catch(() => undefined);
@@ -644,7 +644,7 @@ test('updateDesktopDailyBackupSecret preserves historical keys in DPAPI keyring 
           safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => '' },
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
 
     const initialSecret = await resolveOrCreateDesktopDailyBackupSecret({

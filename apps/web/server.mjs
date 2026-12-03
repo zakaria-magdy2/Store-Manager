@@ -225,7 +225,7 @@ async function resolveHostStartupSecrets(options = {}) {
                     } else {
                       pending.reject(
                         Object.assign(
-                          new Error(ack.error || 'فشل تأكيد حفظ مفتاح النسخ الاحتياطي داخل مخزن النظام الآمن (DPAPI)'),
+                          new Error(ack.error || 'تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.'),
                           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true },
                         ),
                       );
@@ -248,7 +248,7 @@ async function resolveHostStartupSecrets(options = {}) {
             if (channelClosed || !hostChannel.connected) {
               return Promise.reject(
                 Object.assign(
-                  new Error('انقطع اتصال حفظ مفتاح التشفير مع نافذة التطبيق الرئيسية — لم يتم تعديل المفتاح أو النسخة'),
+                  new Error('انقطع الاتصال أثناء حفظ المفتاح. أعد تشغيل البرنامج وحاول مرة أخرى.'),
                   { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
                 ),
               );
@@ -256,7 +256,7 @@ async function resolveHostStartupSecrets(options = {}) {
             if (!hostChannel.supportsKeyPersistAck) {
               return Promise.reject(
                 Object.assign(
-                  new Error('نافذة التطبيق الرئيسية لا تدعم بروتوكول تأكيد حفظ مفتاح التشفير'),
+                  new Error('تعذر حفظ مفتاح النسخ الاحتياطي. حدّث البرنامج وأعد المحاولة.'),
                   { status: 503, code: 'BACKUP_KEY_PERSIST_UNSUPPORTED', exposeMessage: true },
                 ),
               );
@@ -268,7 +268,7 @@ async function resolveHostStartupSecrets(options = {}) {
                 pendingDailyKeyAcks.delete(requestId);
                 rejectAck(
                   Object.assign(
-                    new Error('انتهت مهلة تأكيد حفظ مفتاح النسخ الاحتياطي داخل نظام الحماية (DPAPI) — لم يتم تعديل المفتاح أو النسخة'),
+                    new Error('استغرق حفظ المفتاح وقتًا طويلًا ولم يتغير شيء. حاول مرة أخرى.'),
                     { status: 504, code: 'BACKUP_KEY_PERSIST_TIMEOUT', exposeMessage: true },
                   ),
                 );
@@ -288,7 +288,7 @@ async function resolveHostStartupSecrets(options = {}) {
                 pendingDailyKeyAcks.delete(requestId);
                 rejectAck(
                   Object.assign(
-                    new Error('تعذر إرسال طلب حفظ مفتاح التشفير إلى التطبيق الرئيسي'),
+                    new Error('تعذر حفظ المفتاح. أعد تشغيل البرنامج وحاول مرة أخرى.'),
                     { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true, cause: writeErr },
                   ),
                 );
@@ -301,7 +301,7 @@ async function resolveHostStartupSecrets(options = {}) {
             hostChannel.connected = false;
             rejectAllPendingAcks(
               Object.assign(
-                new Error('أُغلق اتصال التطبيق الرئيسي قبل تأكيد حفظ مفتاح النسخ الاحتياطي'),
+                new Error('أُغلق البرنامج قبل اكتمال الحفظ. افتحه وحاول مرة أخرى.'),
                 { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
               ),
             );
@@ -553,7 +553,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
     if (process.argv.includes('--electron-stdio-secret')) {
       if (!hostSecrets.hostChannel?.connected || !hostSecrets.hostChannel?.supportsKeyPersistAck) {
         throw Object.assign(
-          new Error('تعذر تأكيد حفظ مفتاح النسخ الاحتياطي عبر التطبيق الرئيسي — أعد تشغيل البرنامج ثم حاول مجددًا'),
+          new Error('تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.'),
           { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
         );
       }
@@ -567,7 +567,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
             timeoutHandle = setTimeout(() => {
               rejectPromise(
                 Object.assign(
-                  new Error('انتهت مهلة تأكيد حفظ مفتاح النسخ الاحتياطي — لم يتم تعديل المفتاح أو النسخة'),
+                  new Error('استغرق حفظ المفتاح وقتًا طويلًا ولم يتغير شيء. حاول مرة أخرى.'),
                   { status: 504, code: 'BACKUP_KEY_PERSIST_TIMEOUT', exposeMessage: true },
                 ),
               );
@@ -584,7 +584,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
           new Error(
             persistErr instanceof Error && persistErr.message
               ? persistErr.message
-              : 'فشل تأكيد حفظ مفتاح النسخ الاحتياطي داخل مخزن النظام الآمن',
+              : 'تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.',
           ),
           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true, cause: persistErr },
         );
@@ -593,7 +593,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
       }
     } else if (process.env.NODE_ENV !== 'test') {
       throw Object.assign(
-        new Error('لا يمكن حفظ مفتاح النسخ الاحتياطي الرئيسي بدون قناة حفظ آمنة مع التطبيق الرئيسي'),
+        new Error('تعذر حفظ المفتاح بأمان. افتح البرنامج من تطبيق سطح المكتب وحاول مرة أخرى.'),
         { status: 503, code: 'BACKUP_KEY_PERSIST_UNAVAILABLE', exposeMessage: true },
       );
     }
@@ -2129,7 +2129,7 @@ async function readJson(req, maxBytes = MAX_JSON_BODY_BYTES) {
   }
   const rawContentType = String(req.headers['content-type'] ?? '').trim().toLowerCase();
   if (rawContentType && !rawContentType.startsWith('application/json')) {
-    throw Object.assign(new Error('نوع البيانات غير مدعوم، يجب إرسال application/json'), { status: 415 });
+    throw Object.assign(new Error('صيغة البيانات غير صالحة. أعد المحاولة من داخل البرنامج.'), { status: 415 });
   }
   const raw = chunks.length ? Buffer.concat(chunks).toString('utf8') : '';
   try {
@@ -5775,7 +5775,7 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && path === '/api/login') {
     const loginContentType = String(req.headers['content-type'] ?? '').trim().toLowerCase();
     if (!loginContentType.startsWith('application/json')) {
-      throw Object.assign(new Error('نوع البيانات غير مدعوم، يجب إرسال application/json'), { status: 415 });
+      throw Object.assign(new Error('صيغة البيانات غير صالحة. أعد المحاولة من داخل البرنامج.'), { status: 415 });
     }
     const body = await readJson(req);
     if (typeof body.username !== 'string' || typeof body.password !== 'string' || body.username.length > 30 || body.password.length > 128) {
@@ -6011,7 +6011,7 @@ async function handleApi(req, res, url) {
       const posByVar = new Map(positions.map((p) => [p.variantId, p]));
       const productById = new Map(products.map((p) => [p.id, p]));
       const canSeeWac = ctx.hasPermission(Permissions.REPORTS_COGS_VIEW);
-      headerRow = ['المنتج', 'كود النسخة (SKU)', 'الباركود', 'الكمية المتاحة', 'حد إعادة الطلب', 'سعر البيع', ...(canSeeWac ? ['متوسط التكلفة (WAC)'] : [])];
+      headerRow = ['المنتج', 'كود الصنف', 'الباركود', 'الكمية المتاحة', 'حد إعادة الطلب', 'سعر البيع', ...(canSeeWac ? ['متوسط التكلفة'] : [])];
       rawRows = variants.slice(0, MAX_CSV_EXPORT_ROWS + 1);
       formatRow = (v) => {
         const prod = productById.get(v.productId);
@@ -6041,7 +6041,7 @@ async function handleApi(req, res, url) {
       formatRow = (h) => [h.entry_number, h.entry_date, h.source_type, h.status];
     } else if (exportType === 'audit') {
       ctx.assertPermission(Permissions.AUDIT_LOG_VIEW);
-      headerRow = ['التسلسل', 'التاريخ', 'المستخدم', 'الدور', 'الإجراء', 'الملخص', 'البصمة (SHA-256)'];
+      headerRow = ['التسلسل', 'التاريخ', 'المستخدم', 'الدور', 'الإجراء', 'الملخص', 'رمز التحقق'];
       const sqlParams = [ctx.tenantId, storeId];
       let auditSql = 'SELECT sequence_no, created_at, actor_username, actor_role, action, summary, entry_hash FROM audit_logs WHERE tenant_id = ? AND (store_id = ? OR store_id IS NULL)';
       if (bounds) {
@@ -6257,7 +6257,7 @@ async function handleApi(req, res, url) {
         historicalKeysCount: historicalDailyBackupKeys.length,
         previousDailyBackupKeys: [...historicalDailyBackupKeys],
         keySource: (process.env.RETAILOS_DAILY_BACKUP_KEY ?? '').trim().length >= 12 ? 'ENV' : 'DESKTOP_DPAPI',
-        restoreInstructions: 'احتفظ بهذا المفتاح في مكان آمن خارج الجهاز (وكذلك أي مفاتيح سابقة إن وُجدت لملفات أقدم). عند استعادة ملف retailos-daily-*.rfbackup على جهاز جديد، ضعه في خانة «كلمة مرور النسخة» بنموذج الاستعادة.',
+        restoreInstructions: 'احتفظ بهذا المفتاح في مكان آمن خارج الجهاز. عند استعادة نسخة يومية على جهاز جديد، اكتبه في خانة «كلمة مرور النسخة».',
       },
       { 'Cache-Control': 'no-store' },
     );
@@ -9051,7 +9051,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
   const decodeSpreadsheetUpload = (rawBase64) => {
     const cleaned = String(rawBase64 ?? '').replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
     if (!cleaned || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
-      throw Object.assign(new Error('صيغة الملف المرفوع غير صالحة (Base64)'), { status: 400 });
+      throw Object.assign(new Error('ملف الإكسيل غير صالح. اختر الملف مرة أخرى وحاول مجددًا.'), { status: 400 });
     }
     const buffer = Buffer.from(cleaned, 'base64');
     if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
@@ -10287,7 +10287,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         if (idempotentExisting.id === sessionId && idempotentExisting.status === 'COMMITTED') {
           return;
         }
-        throw Object.assign(new Error('مفتاح التكرار مستخدم في عملية جرد أخرى'), { status: 409 });
+        throw Object.assign(new Error('تم إرسال هذا الجرد مسبقًا. حدّث الصفحة للتحقق من حالته.'), { status: 409 });
       }
 
       const session = await trx
@@ -10527,7 +10527,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         .executeTakeFirst();
 
       if (updateResult.numUpdatedRows !== 1n) {
-        throw Object.assign(new Error('تعذر اعتماد الجرد: تم تغييره في طلب متزامن آخر'), { status: 409 });
+        throw Object.assign(new Error('تم تعديل هذا الجرد من شاشة أخرى. حدّث الصفحة وحاول مرة أخرى.'), { status: 409 });
       }
 
       auditMeta = {
@@ -10595,7 +10595,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
     return json(res, 200, loadStocktakeSessionDetail(ctx, sessionId));
   }
 
-  throw Object.assign(new Error('المسار غير موجود'), { status: 404 });
+  throw Object.assign(new Error('العملية المطلوبة غير متاحة. حدّث الصفحة وحاول مرة أخرى.'), { status: 404 });
 }
 
 function mimeType(path) {
@@ -10610,7 +10610,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     return error.message;
   }
   if (status >= 500) {
-    return 'حصل خطأ داخلي. لم يتم تنفيذ العملية.';
+    return 'حصل خطأ غير متوقع ولم تُحفظ العملية. حاول مرة أخرى.';
   }
   const rawMessage = typeof error?.message === 'string' ? error.message : '';
   if (rawMessage.startsWith('UnauthorizedError')) {
@@ -10631,7 +10631,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
       return 'الباركود مستخدم بالفعل لمنتج آخر';
     }
     if (lowerRaw.includes('.sku')) {
-      return 'الكود (SKU) مستخدم بالفعل';
+      return 'كود الصنف مستخدم بالفعل. اختر كودًا آخر.';
     }
     if (lowerRaw.includes('users') && lowerRaw.includes('username')) {
       return 'اسم المستخدم مسجل بالفعل';
@@ -10639,7 +10639,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     if (lowerRaw.includes('unique constraint')) {
       return 'هذه البيانات مسجلة بالفعل ولا يمكن تكرارها';
     }
-    return 'تعذر إتمام العملية لتعارض البيانات في قاعدة البيانات';
+    return 'تعارضت البيانات مع عملية أخرى. حدّث الصفحة وحاول مرة أخرى.';
   }
   if (error instanceof DomainError) {
     if (error.code === 'INSUFFICIENT_STOCK') {
@@ -10662,7 +10662,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     }
     if (error.code === 'INVALID_SALE') {
       if (/Idempotency key/i.test(rawMessage)) {
-        return 'مفتاح العملية مستخدم لفاتورة بيع مختلفة';
+        return 'تم تسجيل هذه الفاتورة مسبقًا. راجع سجل المبيعات قبل المحاولة مجددًا.';
       }
       if (/at least one payment/i.test(rawMessage)) {
         return 'يجب تحديد وسيلة دفع واحدة على الأقل';
@@ -10681,13 +10681,13 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     if (/invalid|required|mismatch/i.test(rawMessage)) return 'البيانات المدخلة غير صالحة، يرجى المراجعة';
     return 'تعذر إتمام العملية، يرجى المحاولة مرة أخرى';
   }
-  return rawMessage || 'حدث خطأ غير متوقع';
+  return rawMessage || 'حصل خطأ غير متوقع. حاول مرة أخرى.';
 }
 
 const server = createServer(async (req, res) => {
   try {
     const host = req.headers.host;
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw Object.assign(new Error('استخدم عنوان التطبيق المحلي'), { status: 421 });
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw Object.assign(new Error('افتح البرنامج من أيقونته الرسمية وحاول مرة أخرى.'), { status: 421 });
     const url = new URL(req.url ?? '/', origin);
     if (url.pathname.startsWith('/api/')) {
       if (restoreMaintenanceMode) {
@@ -10703,12 +10703,12 @@ const server = createServer(async (req, res) => {
         activeApiRequestCount -= 1;
       }
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw Object.assign(new Error('الطريقة غير مسموحة'), { status: 405 });
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw Object.assign(new Error('هذا الإجراء غير متاح. حدّث الصفحة وحاول مرة أخرى.'), { status: 405 });
     let relativePath;
     try {
       relativePath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     } catch (uriError) {
-      if (uriError instanceof URIError) throw Object.assign(new Error('المسار غير صالح'), { status: 400 });
+      if (uriError instanceof URIError) throw Object.assign(new Error('العنوان غير صالح. ارجع للصفحة الرئيسية.'), { status: 400 });
       throw uriError;
     }
     let target = resolve(publicDir, `.${normalize(relativePath)}`);
@@ -10716,8 +10716,8 @@ const server = createServer(async (req, res) => {
     if (isCleanSpaRoute) {
       target = join(publicDir, 'index.html');
     } else {
-      if (!target.startsWith(`${publicDir}${sep}`) && target !== join(publicDir, 'index.html')) throw Object.assign(new Error('الملف غير موجود'), { status: 404 });
-      if (!existsSync(target)) throw Object.assign(new Error('الملف غير موجود'), { status: 404 });
+      if (!target.startsWith(`${publicDir}${sep}`) && target !== join(publicDir, 'index.html')) throw Object.assign(new Error('الصفحة أو الملف غير موجود.'), { status: 404 });
+      if (!existsSync(target)) throw Object.assign(new Error('الصفحة أو الملف غير موجود.'), { status: 404 });
     }
     const content = await readFile(target);
     res.writeHead(200, { 'Content-Type': mimeType(target), 'Cache-Control': 'no-store', ...securityHeaders() });
