@@ -28,6 +28,13 @@
       "filter": ["**/*"]
     }
   ],
+  "extraFiles": [
+    {
+      "from": "build/vcredist",
+      "to": ".",
+      "filter": ["vcruntime140.dll", "vcruntime140_1.dll"]
+    }
+  ],
   "win": {
     "icon": "build/icon.ico",
     "target": [

@@ -259,6 +259,13 @@ const requiredPaths = [
   join(stageWebDir, 'node_modules', '@retailos', 'shared', 'dist', 'index.js'),
   join(stageWebDir, 'node_modules', 'better-sqlite3', 'prebuilds', 'win32-x64.node'),
   join(stageWebDir, 'node_modules', '@node-rs', 'argon2', 'index.js'),
+  join(
+    stageWebDir,
+    'node_modules',
+    '@node-rs',
+    'argon2-win32-x64-msvc',
+    'argon2.win32-x64-msvc.node',
+  ),
   join(stageWebDir, 'node_modules', 'kysely', 'package.json'),
   join(stageWebDir, 'node_modules', 'zod', 'package.json'),
 ];
