@@ -149,7 +149,12 @@ async function startIsolatedApp(prefix = 'retailos-r2-') {
 
 test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
   const ctx = await startIsolatedApp('r2-suite-');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   try {
     await t.test('[P0-1] shift-close followed by shifts/end with different actualCash + transferToSafe must conflict/guard 1010 and return ledger actualCash', async () => {
@@ -650,7 +655,7 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       assert.equal(started.status, 201, JSON.stringify(started.body));
       const expense = await ctx.api('/api/expenses', {
         method: 'POST',
-        body: JSON.stringify({ idempotencyKey: randomUUID(), storeId, categoryCode: 'UTILITIES', amount: '200', paymentMethod: 'CASH_DRAWER', expenseDate: new Date().toISOString().slice(0, 10) }),
+        body: JSON.stringify({ idempotencyKey: randomUUID(), storeId, categoryCode: 'UTILITIES', amount: '200', paymentMethod: 'CASH_DRAWER', expenseDate: today }),
       });
       assert.equal(expense.status, 201, JSON.stringify(expense.body));
       const current = await ctx.api('/api/shifts/current');

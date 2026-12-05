@@ -207,6 +207,20 @@ if (isPreviewDataResetBuild) {
   );
 }
 
+const argon2NativeDir = join(
+  stageWebDir,
+  'node_modules',
+  '@node-rs',
+  'argon2-win32-x64-msvc',
+);
+await mkdir(argon2NativeDir, { recursive: true });
+for (const runtimeDll of ['vcruntime140.dll', 'vcruntime140_1.dll']) {
+  await cp(
+    join(desktopDir, 'build', 'vcredist', runtimeDll),
+    join(argon2NativeDir, runtimeDll),
+  );
+}
+
 const requiredPaths = [
   join(stageWebDir, 'server.mjs'),
   join(stageWebDir, 'excel-spreadsheet.mjs'),
@@ -266,6 +280,8 @@ const requiredPaths = [
     'argon2-win32-x64-msvc',
     'argon2.win32-x64-msvc.node',
   ),
+  join(argon2NativeDir, 'vcruntime140.dll'),
+  join(argon2NativeDir, 'vcruntime140_1.dll'),
   join(stageWebDir, 'node_modules', 'kysely', 'package.json'),
   join(stageWebDir, 'node_modules', 'zod', 'package.json'),
 ];

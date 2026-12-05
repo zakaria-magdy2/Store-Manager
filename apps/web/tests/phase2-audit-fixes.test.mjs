@@ -263,7 +263,12 @@ test('Phase 2 audit fixes (Items 1-7, 9-14): shift GL reconciliation, handover s
       body: JSON.stringify({ username: 'mgr_store2', password: 'Manager2Password2026!' }),
     })).cookie;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
     // Opening balance on Store 1: Drawer 1000 EGP (100000), Safe 500 EGP (50000), Bank 2000 EGP (200000)
     assert.equal((await api('/api/accounting/opening-balances', {
       method: 'POST',
