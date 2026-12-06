@@ -10623,7 +10623,15 @@ if (method === 'GET' && path === '/api/shifts/current') {
 }
 
 function mimeType(path) {
-  return ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' })[extname(path)] ?? 'application/octet-stream';
+  return ({
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.woff2': 'font/woff2',
+  })[extname(path)] ?? 'application/octet-stream';
 }
 
 function formatClientErrorMessage(error, status, databaseConflict) {
@@ -10744,7 +10752,8 @@ const server = createServer(async (req, res) => {
       if (!existsSync(target)) throw Object.assign(new Error('الصفحة أو الملف غير موجود.'), { status: 404 });
     }
     const content = await readFile(target);
-    res.writeHead(200, { 'Content-Type': mimeType(target), 'Cache-Control': 'no-store', ...securityHeaders() });
+    const cacheHeader = target.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-store';
+    res.writeHead(200, { 'Content-Type': mimeType(target), 'Cache-Control': cacheHeader, ...securityHeaders() });
     res.end(content);
   } catch (error) {
     if (res.headersSent) return res.destroy();
