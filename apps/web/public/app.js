@@ -2260,10 +2260,16 @@ function salesTable(sales) {
             const returnedQty = Number(sale.returnedQuantity ?? 0);
             const netQty = Number(sale.netQuantity ?? Math.max(0, totalItems - returnedQty));
             const returnStatus = sale.returnStatus ?? (returnedQty >= totalItems && totalItems > 0 ? 'FULL' : returnedQty > 0 ? 'PARTIAL' : 'NONE');
-            const displayTotal = sale.netTotal ?? sale.total;
-            const origTotal = sale.originalTotal ?? sale.total;
+            const preDiscountBase = sale.subtotal ?? sale.originalTotal ?? sale.total;
+            const origTotal = preDiscountBase;
             const returnedAmt = sale.returnedAmount;
             const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0') > 0n;
+            const preDiscountNetMinor = BigInt(preDiscountBase.amount || '0') - (hasReturn ? BigInt(returnedAmt.amount || '0') : 0n);
+            const displayTotal = {
+              amount: preDiscountNetMinor.toString(),
+              currency: preDiscountBase.currency ?? state.data.company.currency,
+              decimals: preDiscountBase.decimals ?? currencyDecimals(state.data.company.currency),
+            };
             const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
 
             const paymentPills = (sale.payments ?? []).map((payment) => {
@@ -2734,23 +2740,25 @@ function salesView() {
   const sum = state.salesSummary;
   const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount) >= 0n : true;
   const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0') > 0n;
+  const preDiscountGross = sum?.preDiscount ?? sum?.grossSales;
+  const preDiscountNet = sum?.preDiscountNetSales ?? sum?.netSales;
   const summaryHtml = sum ? (!isCashier && canViewCogs ? `
-    <section class="panel compact-panel" style="margin-bottom:14px;">
+    <section class="panel compact-panel u-mb-16">
       <div class="panel-heading">
         <div>
           <h3>ملخص المبيعات</h3>
-          <p>ملخص المبيعات بعد المرتجعات وتكلفة البضاعة الأصلية والمكسب وعدد الفواتير</p>
+          <p>المبيعات بسعر البيع قبل الخصم مخصومًا منها المرتجعات فقط</p>
         </div>
         <span class="status-pill status-complete">${sum.invoiceCount ?? totalCount} فاتورة${sum.returnsCount ? ` · ${sum.returnsCount} مرتجع` : ''}</span>
       </div>
       <div class="sales-pricing-summary-strip">
-        <div class="sales-pricing-item">
-          <small>إجمالي المبيعات (الصافي)</small>
-          <strong>${money(sum.netSales)}</strong>
-          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(sum.grossSales)}</bdi> · المرتجع: <bdi dir="ltr">-${money(sum.returnsTotal)}</bdi></small>` : ''}
+        <div class="sales-pricing-item is-key-figure">
+          <small>المبيعات بعد المرتجعات</small>
+          <strong>${money(preDiscountNet)}</strong>
+          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(preDiscountGross)}</bdi> · المرتجع: <bdi dir="ltr">-${money(sum.returnsTotal)}</bdi></small>` : ''}
         </div>
         <div class="sales-pricing-item">
-          <small>تكلفة البضاعة الأصلية</small>
+          <small>تكلفة البضاعة</small>
           <strong>${sum.cogs ? money(sum.cogs) : '—'}</strong>
         </div>
         <div class="sales-pricing-item ${isGrossProfit ? 'sales-pricing-profit' : 'sales-pricing-loss'}">
@@ -2765,7 +2773,7 @@ function salesView() {
       </div>
     </section>
   ` : `
-    <section class="panel compact-panel" style="margin-bottom:14px;">
+    <section class="panel compact-panel u-mb-16">
       <div class="panel-heading">
         <div>
           <h3>ملخص مبيعات الفترة</h3>
@@ -2773,14 +2781,14 @@ function salesView() {
         <span class="status-pill status-complete">${sum.invoiceCount ?? totalCount} فاتورة</span>
       </div>
       <div class="sales-pricing-summary-strip">
-        <div class="sales-pricing-item">
-          <small>صافي المبيعات</small>
-          <strong>${money(sum.netSales)}</strong>
-          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(sum.grossSales)}</bdi></small>` : ''}
+        <div class="sales-pricing-item is-key-figure">
+          <small>المبيعات بعد المرتجعات</small>
+          <strong>${money(preDiscountNet)}</strong>
+          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(preDiscountGross)}</bdi></small>` : ''}
         </div>
-        <div class="sales-pricing-item">
+        <div class="sales-pricing-item sales-pricing-loss">
           <small>إجمالي المرتجعات</small>
-          <strong style="color:var(--rose, #be123c);">- ${money(sum.returnsTotal)}</strong>
+          <strong>-${money(sum.returnsTotal)}</strong>
         </div>
         <div class="sales-pricing-item">
           <small>عدد الفواتير</small>
