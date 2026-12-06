@@ -1,10 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import {
+  CARTON_SIZES,
+  CARTON_TYPES,
+  QUICK_COLORS,
+  buildMultiCartonDistribution,
+  mergeDuplicateSkuNewProducts,
+} from '../public/carton-presets.mjs';
+import { resolveSupportWhatsappConfig } from '../public/support-config.mjs';
 import { createServerApp } from '../server.mjs';
 import { cleanupTempDir, createTestTempDir } from './e2e-server-harness.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 async function getFreePort() {
   return new Promise((resolvePort, rejectPort) => {
@@ -203,4 +216,201 @@ test('GET /api/sales returns preDiscount, discounts, and preDiscountNetSales and
     await app.shutdown();
     await cleanupTempDir(dataDir);
   }
+});
+
+test('UI Tasks 6 & 7: account codes removed, unified account names, and cash-drop button restricted to OWNER/STORE_MANAGER', async () => {
+  const rawAppSource = await readFile(join(here, '..', 'public', 'app.js'), 'utf8');
+  const appSource = rawAppSource
+    .replace(/^\s*import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/carton-presets\.mjs['"];?\s*/u, '')
+    .replace(/^\s*import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/support-config\.mjs['"];?\s*/u, '');
+
+  const modalRoot = {
+    innerHTML: '',
+    querySelector: () => ({ addEventListener() {} }),
+    querySelectorAll: () => [],
+  };
+  const stubEl = {
+    innerHTML: '',
+    value: '',
+    textContent: '',
+    style: {},
+    dataset: {},
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    setAttribute() {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+  };
+  const context = {
+    window: {
+      __RETAILOS_DISABLE_AUTOSTART__: true,
+      location: { href: 'http://127.0.0.1:4310/', reload() {} },
+      addEventListener() {},
+      removeEventListener() {},
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    },
+    document: {
+      querySelector: (sel) => (sel === '#modal-root' ? modalRoot : null),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      createElement: () => ({ ...stubEl }),
+      addEventListener() {},
+      removeEventListener() {},
+      body: { ...stubEl, append() {} },
+      documentElement: {
+        dataset: {},
+        setAttribute() {},
+        style: {},
+        classList: { add() {}, remove() {}, toggle() {} },
+      },
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '#FFFFFF' }),
+    CSS: { escape: (s) => String(s) },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    navigator: {},
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        accounts: [
+          {
+            accountCode: '1010',
+            accountName: 'درج النقدية',
+            debitTotal: { amount: '50000', currency: 'EGP', decimals: 2 },
+            creditTotal: { amount: '0', currency: 'EGP', decimals: 2 },
+            debitBalance: { amount: '50000', currency: 'EGP', decimals: 2 },
+            creditBalance: { amount: '0', currency: 'EGP', decimals: 2 },
+          },
+          {
+            accountCode: '1015',
+            accountName: 'الخزينة الرئيسية',
+            debitTotal: { amount: '20000', currency: 'EGP', decimals: 2 },
+            creditTotal: { amount: '0', currency: 'EGP', decimals: 2 },
+            debitBalance: { amount: '20000', currency: 'EGP', decimals: 2 },
+            creditBalance: { amount: '0', currency: 'EGP', decimals: 2 },
+          },
+          {
+            accountCode: '1020',
+            accountName: 'البنك والتحصيل الإلكتروني',
+            debitTotal: { amount: '10000', currency: 'EGP', decimals: 2 },
+            creditTotal: { amount: '0', currency: 'EGP', decimals: 2 },
+            debitBalance: { amount: '10000', currency: 'EGP', decimals: 2 },
+            creditBalance: { amount: '0', currency: 'EGP', decimals: 2 },
+          },
+        ],
+        totals: {
+          isBalanced: true,
+          debitTotal: { amount: '80000', currency: 'EGP', decimals: 2 },
+          creditTotal: { amount: '80000', currency: 'EGP', decimals: 2 },
+          debitBalanceTotal: { amount: '80000', currency: 'EGP', decimals: 2 },
+          creditBalanceTotal: { amount: '80000', currency: 'EGP', decimals: 2 },
+        },
+        payload: {
+          total: 1,
+          entries: [{
+            entryNumber: 'JE-0001',
+            date: '2026-12-06',
+            sourceType: 'SALE',
+            description: 'بيع نقدي',
+            debitTotal: '50000',
+            creditTotal: '50000',
+            balanced: true,
+          }],
+        },
+      }),
+    }),
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    crypto: { randomUUID: () => '00000000-0000-4000-8000-000000000000' },
+    console,
+    URL,
+    URLSearchParams,
+    Intl,
+    Date,
+    CARTON_SIZES,
+    CARTON_TYPES,
+    QUICK_COLORS,
+    buildMultiCartonDistribution,
+    mergeDuplicateSkuNewProducts,
+    resolveSupportWhatsappConfig,
+  };
+  vm.createContext(context);
+  vm.runInContext(appSource, context, { filename: 'app.js' });
+
+  const makeState = (role, cashierMode = false) => `
+    state.data = {
+      company: { name: 'رَفّ', currency: 'EGP' },
+      selectedStoreId: 'store-1',
+      stores: [{ id: 'store-1', name: 'الفرع الرئيسي' }],
+      user: { id: 'u-1', role: '${role}', fullName: 'مستخدم' },
+      capabilities: {
+        cashierMode: ${cashierMode},
+        canDiscount: true,
+        canViewAccounting: ${role !== 'CASHIER'},
+      },
+      activeShift: { id: 'sh-1', shiftNumber: 'SH-01', startedAt: '2026-12-06T08:00:00.000Z' },
+      products: [],
+      categories: [],
+      treasuryBalances: {
+        drawer: { amount: '50000', currency: 'EGP', decimals: 2 },
+        safe: { amount: '20000', currency: 'EGP', decimals: 2 },
+        bank: { amount: '10000', currency: 'EGP', decimals: 2 },
+      },
+      openingBalanceEntry: null,
+    };
+  `;
+
+  // 1. OWNER sees cash-drop in POS open-shift banner and unified treasury labels without 1010/1015/1020
+  const ownerPosHtml = vm.runInContext(`${makeState('OWNER', false)} posView();`, context);
+  assert.match(ownerPosHtml, /سحب للخزينة/);
+  assert.match(ownerPosHtml, /data-cash-drop/);
+
+  const treasuryHtml = vm.runInContext('renderTreasuryOverviewPanel()', context);
+  assert.match(treasuryHtml, /الدرج النقدي/);
+  assert.match(treasuryHtml, /الخزينة/);
+  assert.match(treasuryHtml, /المحفظة/);
+  assert.doesNotMatch(treasuryHtml, /1010|1015|1020/);
+
+  // 2. Opening Cash Modal keeps cashDrawer/cashSafe/bank field names and hides 1010/1015/1020/3010
+  vm.runInContext('showOpeningCashModal()', context);
+  assert.match(modalRoot.innerHTML, /name="cashDrawer"/);
+  assert.match(modalRoot.innerHTML, /name="cashSafe"/);
+  assert.match(modalRoot.innerHTML, /name="bank"/);
+  assert.doesNotMatch(modalRoot.innerHTML, /1010|1015|1020|3010/);
+
+  // 3. Cash Drop Modal pre-fills fromAccount=1010 to toAccount=1015 with server enum values preserved & codes hidden in visible text
+  vm.runInContext("showTreasuryTransferModal({ fromAccount: '1010', toAccount: '1015' })", context);
+  assert.match(modalRoot.innerHTML, /<option value="1010" selected>الدرج النقدي<\/option>/);
+  assert.match(modalRoot.innerHTML, /<option value="1015" selected>الخزينة<\/option>/);
+  assert.match(modalRoot.innerHTML, /<option value="1020"\s*>المحفظة<\/option>/);
+  assert.doesNotMatch(modalRoot.innerHTML, /\(1010\)|\(1015\)|\(1020\)/);
+
+  // 4. STORE_MANAGER also sees cash-drop
+  const mgrPosHtml = vm.runInContext(`${makeState('STORE_MANAGER', false)} posView();`, context);
+  assert.match(mgrPosHtml, /data-cash-drop/);
+
+  // 5. CASHIER and AUDITOR NEVER see cash-drop
+  const cashierPosHtml = vm.runInContext(`${makeState('CASHIER', true)} posView();`, context);
+  assert.doesNotMatch(cashierPosHtml, /data-cash-drop/);
+  assert.doesNotMatch(cashierPosHtml, /سحب للخزينة/);
+
+  const auditorPosHtml = vm.runInContext(`${makeState('AUDITOR', false)} posView();`, context);
+  assert.doesNotMatch(auditorPosHtml, /data-cash-drop/);
+  assert.doesNotMatch(auditorPosHtml, /سحب للخزينة/);
+
+  // 6. Trial Balance removes الكود column & maps unified account names; Journal Ledger removes رقم القيد
+  await vm.runInContext(`${makeState('OWNER', false)} showTrialBalanceModal()`, context);
+  assert.doesNotMatch(modalRoot.innerHTML, /<th>الكود<\/th>/);
+  assert.doesNotMatch(modalRoot.innerHTML, />1010<|>1015<|>1020</);
+  assert.match(modalRoot.innerHTML, /الدرج النقدي/);
+  assert.match(modalRoot.innerHTML, /الخزينة/);
+  assert.match(modalRoot.innerHTML, /المحفظة/);
+
+  await vm.runInContext('showJournalLedgerModal()', context);
+  assert.doesNotMatch(modalRoot.innerHTML, /رقم القيد/);
+  assert.doesNotMatch(modalRoot.innerHTML, /JE-0001/);
 });
