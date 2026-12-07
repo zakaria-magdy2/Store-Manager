@@ -5547,7 +5547,7 @@ async function handleApi(req, res, url) {
     let supplierRetVarianceMinor = 0n;
     let invAdjLossMinor = 0n;
     let shiftVarLossMinor = 0n;
-    if (canViewCogs || canViewAccounting) {
+    if ((!search || bounds) && (canViewCogs || canViewAccounting)) {
       const jeConds = ['je.tenant_id = ?', 'je.store_id = ?', "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')"];
       const jeArgs = [ctx.tenantId, storeId];
       if (bounds) {
