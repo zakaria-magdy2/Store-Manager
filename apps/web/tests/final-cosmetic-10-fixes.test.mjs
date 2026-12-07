@@ -455,3 +455,39 @@ test('Item 10: Later returns recorded after the queried period are flagged in GE
     await env.cleanup();
   }
 });
+
+test('Follow-up 4 items: obligation type label, zero device toLocale* calls, openingDebts in purchase report, and flow vs cumulative labels', async () => {
+  const appJs = await readFile(join(WEB_DIR, 'public', 'app.js'), 'utf8');
+
+  // 1) No hardcoded 'التزام شهري / إيجار' on monthly obligations
+  assert.ok(!appJs.includes('التزام شهري / إيجار'));
+  assert.ok(appJs.includes('item.obligationType'));
+
+  // 2) Zero remaining browser-local toLocaleDateString / toLocaleTimeString / toLocaleString calls
+  assert.equal(/\.toLocale(?:Date|Time)?String\(/u.test(appJs), false);
+
+  // 4) Explicit flow vs cumulative labels
+  assert.ok(appJs.includes('صافي المسار المالي (تدفق الفترة)'));
+  assert.ok(appJs.includes('الرصيد النقدي المتبقي (رصيد تراكمي)'));
+
+  // 3) Purchase suppliers report surfaces opening debt explicitly so it agrees with traders screen
+  const env = await startIsolatedApp('retailos-c10-fu-');
+  try {
+    const sup = await env.api('/api/suppliers', { method: 'POST', body: { name: 'تاجر مديونية' } });
+    const debt = await env.api('/api/suppliers/opening-debt', {
+      method: 'POST',
+      body: { supplierId: sup.json.id, storeId: env.storeId, amount: '20000', idempotencyKey: randomUUID(), notes: 'رصيد سابق' },
+    });
+    assert.equal(debt.status, 201);
+
+    const today = todayInCairo();
+    const report = (await env.api(`/api/reports/purchases?storeId=${env.storeId}&from=${today}&to=${today}`)).json;
+    assert.equal(report.suppliers.length, 0);
+    assert.equal(report.openingDebts.total.amount, '20000');
+    assert.equal(report.openingDebts.suppliers.length, 1);
+    assert.equal(report.openingDebts.suppliers[0].remainingAmount.amount, '20000');
+    assert.ok(appJs.includes('مديونية افتتاحية قائمة'));
+  } finally {
+    await env.cleanup();
+  }
+});

@@ -1294,10 +1294,10 @@ function licenseView() {
   const lic = state.license ?? { status: 'UNLICENSED', machineId: '' };
   const meta = licenseStatusMeta(lic);
   const expiresText = lic.expiresAt
-    ? new Date(lic.expiresAt).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'long' })
+    ? formatDateInTz(lic.expiresAt, { dateStyle: 'long' })
     : 'غير محدد';
   const issuedText = lic.issuedAt
-    ? new Date(lic.issuedAt).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'long' })
+    ? formatDateInTz(lic.issuedAt, { dateStyle: 'long' })
     : 'غير محدد';
   const remainingText = lic.status === 'ACTIVE' && lic.daysRemaining !== null
     ? `${lic.daysRemaining} يوم متبقي`
@@ -1774,10 +1774,9 @@ function currentLocalMonthStr() {
 function formatLocalDayDateAr(dateStr, createdAtIso) {
   if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     const [y, m, d] = dateStr.split('-').map(Number);
-    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(y, m - 1, d));
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)));
   }
-  const dt = new Date(createdAtIso);
-  return Number.isNaN(dt.valueOf()) ? '—' : dt.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDateInTz(createdAtIso, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function formatTodayAttendancePill(att, user) {
@@ -1789,7 +1788,7 @@ function formatTodayAttendancePill(att, user) {
   }
   const timeText = att.arrivalTime
     ? formatShiftTime12h(att.arrivalTime)
-    : new Date(att.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
+    : formatTimeInTz(att.createdAt);
   const multiBadge = att.checkInCount> 1 ? ` <small class="att-repeat-hint">(${att.checkInCount} دخول)</small>` : '';
   if (att.isLate) {
     return `<span class="status-pill status-danger" style="font-size:var(--fs-12);font-weight:var(--fw-semibold);">متأخر +${att.lateMinutes} د (${timeText})${multiBadge}</span>`;
@@ -1940,7 +1939,7 @@ function showEmployeeDetails(user) {
   const storeName = state.data.stores.find((store) => store.id === user.storeId)?.name ?? 'كل الفروع';
   const att = (state.data.todayAttendance ?? []).find((a) => a.userId === user.id);
   const isEmp = user.role !== 'OWNER';
-  const attTimeLabel = att ? (att.arrivalTime ? formatShiftTime12h(att.arrivalTime) : new Date(att.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })) : '';
+  const attTimeLabel = att ? (att.arrivalTime ? formatShiftTime12h(att.arrivalTime) : formatTimeInTz(att.createdAt)) : '';
   const attText = isEmp
     ? (att ? (att.isLate ? `متأخر +${att.lateMinutes} د (${attTimeLabel})` : `حاضر (${attTimeLabel})`) : 'لم يحضر اليوم بعد')
     : 'إدارة / مالك';
@@ -2057,7 +2056,7 @@ async function showAttendanceHistoryModal(userId, userName) {
               <tbody>
                 ${pageRows.map((item) => {
                   const scheduledCell = item.shiftStartTime ? formatShiftTime12h(item.shiftStartTime) : '<span class="muted-cell">غير محدد</span>';
-                  const arrivalCell = item.arrivalTime ? formatShiftTime12h(item.arrivalTime) : new Date(item.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
+                  const arrivalCell = item.arrivalTime ? formatShiftTime12h(item.arrivalTime) : formatTimeInTz(item.createdAt);
                   const repeatNote = item.checkInCount> 1 ? ` <small class="att-repeat-hint">(${item.checkInCount} تسجيل)</small>` : '';
                   const statusBadge = item.status === 'LATE'
                     ? `<span class="status-pill status-danger" style="font-weight:var(--fw-semibold);">متأخر +${item.lateMinutes} د</span>`
@@ -4042,7 +4041,7 @@ function suppliersView() {
               <div class="disclosure-content">
                 ${purchase.payments.map((p) => `
                   <div class="invoice-history-row">
-                    <span>سداد ${methodLabel(p.paymentMethod)} بواسطة <strong>${escapeHtml(p.createdByName || 'المسؤول')}</strong> · ${new Date(p.paidAt).toLocaleDateString('ar-EG-u-nu-latn')}${p.updatedAt ? ` <small style="color:var(--muted);">(عُدّلت في ${new Date(p.updatedAt).toLocaleDateString('ar-EG-u-nu-latn')})</small>` : ''}</span>
+                    <span>سداد ${methodLabel(p.paymentMethod)} بواسطة <strong>${escapeHtml(p.createdByName || 'المسؤول')}</strong> · ${formatDateInTz(p.paidAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}${p.updatedAt ? ` <small style="color:var(--muted);">(عُدّلت في ${formatDateInTz(p.updatedAt, { year: 'numeric', month: 'numeric', day: 'numeric' })})</small>` : ''}</span>
                     <div style="display:flex;align-items:center;gap:var(--sp-8);">
                       <strong class="table-total text-green">${money(p.amount)}</strong>
                       ${['OWNER', 'STORE_MANAGER'].includes(state.data.user?.role) ? `
@@ -4054,7 +4053,7 @@ function suppliersView() {
                 `).join('')}
                 ${purchase.returns.map((r) => `
                   <div class="invoice-history-row text-rose">
-                    <span>مرتجع ${escapeHtml(r.returnNumber)} · ${new Date(r.createdAt).toLocaleDateString('ar-EG-u-nu-latn')}</span>
+                    <span>مرتجع ${escapeHtml(r.returnNumber)} · ${formatDateInTz(r.createdAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}</span>
                     <strong class="table-total">${money(r.creditAmount)}</strong>
                   </div>
                 `).join('')}
@@ -4165,7 +4164,7 @@ function suppliersView() {
             <span class="disclosure-chevron" aria-hidden="true">${icon('chevron', 16)}</span>
           </div>
         </summary>
-        ${refundsList.length ? `<div class="disclosure-content" style="padding:var(--sp-8) var(--sp-16);border-bottom:1px solid var(--line);">${refundsList.map((rf) => `<div class="invoice-history-row"><span>استرداد نقدي من التاجر (${rf.paymentMethod === 'CASH' ? 'الدرج النقدي' : rf.paymentMethod === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}) بواسطة <strong>${escapeHtml(rf.createdByName || 'المسؤول')}</strong> · ${new Date(rf.refundedAt).toLocaleDateString('ar-EG-u-nu-latn')}</span><strong class="table-total text-green">+${money(rf.amount)}</strong></div>`).join('')}</div>` : ''}
+        ${refundsList.length ? `<div class="disclosure-content" style="padding:var(--sp-8) var(--sp-16);border-bottom:1px solid var(--line);">${refundsList.map((rf) => `<div class="invoice-history-row"><span>استرداد نقدي من التاجر (${rf.paymentMethod === 'CASH' ? 'الدرج النقدي' : rf.paymentMethod === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}) بواسطة <strong>${escapeHtml(rf.createdByName || 'المسؤول')}</strong> · ${formatDateInTz(rf.refundedAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}</span><strong class="table-total text-green">+${money(rf.amount)}</strong></div>`).join('')}</div>` : ''}
         ${supplier.purchases.length ? `<div class="purchase-list-scroll">${supplier.purchases.map((purchase) => purchaseDisclosure(supplier, purchase)).join('')}</div>` : '<div class="empty-row" style="padding:var(--sp-16);">لا توجد فواتير شراء في هذه الفترة المحددة لهذا التاجر.</div>'}
       </details>
     `; }).join('') : `
@@ -4227,7 +4226,7 @@ function profitLossView() {
         <article class="compact-kpi-card ${isProfit ? 'compact-kpi-positive' : 'compact-kpi-negative'}" style="border-width:2px;">
           <div class="compact-kpi-top"><span>${isProfit ? 'الأرباح الصافية' : 'صافي الخسائر'}</span><span class="kpi-tag ${isProfit ? 'kpi-tag-green' : 'kpi-tag-red'}">${isProfit ? 'مكسب صافي' : 'خسارة صافية (-)'}</span></div>
           <strong class="compact-kpi-value" style="font-size:var(--fs-20);color:${isProfit ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(report.profitLoss.operatingProfit)}</strong>
-          <small>${isProfit ? 'صافي المكسب بعد خصم التكلفة وكل المصروفات' : 'صافي الخسارة بعد خصم التكلفة وكل المصروفات'}</small>
+          <small>${isProfit ? 'صافي المكسب بعد خصم التكلفة وكل المصروفات' : 'صافي الخسارة بعد خصم التكلفة وكل المصروفات'}${report.cashPosition?.netCashRemaining ? ` · الرصيد النقدي المتبقي (رصيد تراكمي): <strong>${money(report.cashPosition.netCashRemaining)}</strong>` : ''}</small>
         </article>
       </div>
 
@@ -4322,7 +4321,7 @@ function profitLossView() {
                   <tr>
                     <td>${escapeHtml(item.expenseDate)}</td>
                     <td><strong>${escapeHtml(item.categoryName)}</strong></td>
-                    <td><span class="status-pill ${item.type === 'MONTHLY' ? 'status-partial' : 'status-low'}" style="font-size:var(--fs-12);">${item.type === 'MONTHLY' ? 'التزام شهري / إيجار' : 'مصروف يومي'}</span></td>
+                    <td><span class="status-pill ${item.type === 'MONTHLY' ? 'status-partial' : 'status-low'}" style="font-size:var(--fs-12);">${item.type === 'MONTHLY' ? escapeHtml(item.obligationType || 'التزام شهري') : 'مصروف يومي'}</span></td>
                     <td><span class="payment-badge">${methodLabel(item.paymentMethod)}</span></td>
                     <td>${item.notes ? escapeHtml(item.notes) : '—'}</td>
                     <td>${escapeHtml(item.actorName || 'المسؤول')}</td>
@@ -4493,7 +4492,8 @@ function topProductsView() {
   const suppliersBlock = state.data.capabilities.canViewAccounting ? `
     <section class="panel compact-panel">
       <div class="panel-heading"><div><h3>إحصائيات التجار والموردين والمسحوبات</h3><p>إجمالي الطلبات وعدد القطع والمسدد والمتبقي لكل تاجر في الفترة</p></div><span class="status-pill status-complete">${vendors?.suppliers?.length ?? 0} تاجر</span></div>
-      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${s.balanceDue && BigInt(s.balanceDue.amount)> 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(s.balanceDue)}</bdi></span>` : s.balanceDue && BigInt(s.balanceDue.amount) < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...s.balanceDue, amount: (-BigInt(s.balanceDue.amount)).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
+      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => { const openingDebtAmt = BigInt(s.openingDebt?.amount ?? '0'); const totalDueObj = s.totalBalanceDue ?? s.balanceDue; const totalDueAmt = BigInt(totalDueObj?.amount ?? '0'); return `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${totalDueAmt > 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(totalDueObj)}</bdi></span>` : totalDueAmt < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...totalDueObj, amount: (-totalDueAmt).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}${openingDebtAmt > 0n ? `<br><small class="u-text-muted">يشمل مديونية افتتاحية: <bdi dir="ltr">${money(s.openingDebt)}</bdi></small>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
+      ${(vendors?.openingDebts?.suppliers?.length ?? 0) > 0 ? `<div class="callout-warning" style="margin-top:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);font-size:var(--fs-13);"><strong>مديونية افتتاحية قائمة (${money(vendors.openingDebts.total)}):</strong> ${vendors.openingDebts.suppliers.map((od) => `${escapeHtml(od.name)} (<bdi dir="ltr">${money(od.remainingAmount)}</bdi>)`).join(' · ')}</div>` : ''}
     </section>` : '';
 
   const inventoryHealthBlock = `
@@ -5074,7 +5074,7 @@ function financialMapView() {
         const isCashPositive = cashMinor>= 0n;
         return `
           <div class="fm-kpi-card fm-kpi-profit">
-            <small>صافي المسار المالي</small>
+            <small>صافي المسار المالي (تدفق الفترة)</small>
             <strong class="${isCashPositive ? 'text-purple' : 'text-rose'}"><bdi>${format(summary.netCashFlow ?? summary.realizedCashProfit)}</bdi></strong>
             <small>${isCashPositive ? 'فائض حركة نقدية' : 'عجز نقدي'}${shiftVar !== 0n ? ' · يشمل تسوية الدرج' : ''}</small>
           </div>
@@ -9738,7 +9738,7 @@ function backupView() {
       <div class="safety-alert-banner safety-alert-recovered">
         <div class="safety-alert-copy">
           <strong>استرداد تلقائي ناجح بعد عطل مفاجئ</strong>
-          <span>قام النظام بعزل الملف التالف واستعادة أحدث نسخة سليمة (${escapeHtml(startupRecovery.startupRecoveryInfo.restoredFrom)}) بتاريخ ${new Date(startupRecovery.startupRecoveryInfo.at).toLocaleString('ar-EG-u-nu-latn')}.</span>
+          <span>قام النظام بعزل الملف التالف واستعادة أحدث نسخة سليمة (${escapeHtml(startupRecovery.startupRecoveryInfo.restoredFrom)}) بتاريخ ${formatDateTime(startupRecovery.startupRecoveryInfo.at)}.</span>
         </div>
       </div>
     ` : ''}
@@ -9795,7 +9795,7 @@ function backupView() {
           <span>الاشتراك والترخيص</span>
           <span class="kpi-tag ${state.license?.status === 'ACTIVE' ? 'kpi-tag-green' : 'kpi-tag-red'}">${licenseStatusMeta(state.license).pillText}</span>
         </div>
-        <strong class="compact-kpi-value" style="font-size:var(--fs-16);">${state.license?.expiresAt ? new Date(state.license.expiresAt).toLocaleDateString('ar-EG-u-nu-latn', { dateStyle: 'medium' }) : 'غير مفعّل'}</strong>
+        <strong class="compact-kpi-value" style="font-size:var(--fs-16);">${state.license?.expiresAt ? formatDateInTz(state.license.expiresAt, { dateStyle: 'medium' }) : 'غير مفعّل'}</strong>
         <small>${state.license?.status === 'ACTIVE' && state.license?.daysRemaining !== null ? `متبقي ${state.license.daysRemaining} يوم` : escapeHtml(licenseStatusMeta(state.license).reason)} <button type="button" class="text-action" data-page="license" style="margin-inline-start:var(--sp-4);">تفاصيل وتجديد الاشتراك</button></small>
       </article>
     </div>

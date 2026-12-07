@@ -3011,6 +3011,7 @@ async function profitLossReport(ctx, url) {
       expenseDate: row.expense_date,
       recordedAt: row.recorded_at,
       type: isMonthly ? 'MONTHLY' : 'DAILY',
+      obligationType: isMonthly ? (row.category_name || 'التزام شهري') : null,
       categoryName: isMonthly ? row.obligation_name : row.category_name,
       paymentMethod: row.payment_method,
       notes: row.notes || row.reference_number || '',
@@ -3846,12 +3847,42 @@ async function purchaseSupplierReport(ctx, url) {
     GROUP BY supplier_id
   `).all(ctx.tenantId, storeId, bounds.startIso, bounds.endExclusiveIso);
   const refundedMap = new Map(refundRows.map((r) => [r.supplierId, BigInt(r.refundedAmount ?? 0)]));
+  const openingDebtRows = database.getRawDatabase().prepare(`
+    SELECT s.id AS supplierId, s.name AS supplierName,
+      COALESCE(SUM(p.total_amount), 0) AS totalDebt,
+      COALESCE(SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((
+        SELECT SUM(pay.amount)
+        FROM supplier_payments pay
+        WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL
+      ), 0)), 0) AS paidDebt
+    FROM supplier_purchases p
+    INNER JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+    WHERE p.tenant_id = ? AND p.store_id = ?
+      AND COALESCE(p.entry_kind, 'PURCHASE') = 'OPENING_DEBT'
+    GROUP BY s.id, s.name
+  `).all(ctx.tenantId, storeId);
+  const openingDebtMap = new Map();
+  const openingDebtItems = [];
+  let totalOpeningDebtMinor = 0n;
+  for (const od of openingDebtRows) {
+    const remainingDebt = BigInt(od.totalDebt ?? 0) - BigInt(od.paidDebt ?? 0);
+    if (remainingDebt <= 0n) continue;
+    openingDebtMap.set(od.supplierId, remainingDebt);
+    totalOpeningDebtMinor += remainingDebt;
+    openingDebtItems.push({
+      id: od.supplierId,
+      name: od.supplierName,
+      remainingAmount: moneyJson(Money.fromMinor(remainingDebt, tenant.currency)),
+    });
+  }
   const suppliers = rows.map((row) => {
     const totalMinor = BigInt(row.totalAmount ?? 0);
     const paidMinor = BigInt(row.paidAmount ?? 0);
     const creditMinor = BigInt(row.returnedCredit ?? 0);
     const refundedMinor = refundedMap.get(row.supplierId) ?? 0n;
+    const openingDebtMinor = openingDebtMap.get(row.supplierId) ?? 0n;
     const remainingMinor = totalMinor - paidMinor - creditMinor + refundedMinor;
+    const totalBalanceWithOpeningDebtMinor = remainingMinor + openingDebtMinor;
     return {
       id: row.supplierId,
       name: row.supplierName,
@@ -3861,13 +3892,24 @@ async function purchaseSupplierReport(ctx, url) {
       paidAmount: moneyJson(Money.fromMinor(paidMinor, tenant.currency)),
       returnedCredit: moneyJson(Money.fromMinor(creditMinor, tenant.currency)),
       refundedToStore: moneyJson(Money.fromMinor(refundedMinor, tenant.currency)),
+      openingDebt: moneyJson(Money.fromMinor(openingDebtMinor, tenant.currency)),
       creditFromSupplier: moneyJson(Money.fromMinor(remainingMinor < 0n ? -remainingMinor : 0n, tenant.currency)),
       balanceDue: moneyJson(Money.fromMinor(remainingMinor, tenant.currency)),
+      totalBalanceDue: moneyJson(Money.fromMinor(totalBalanceWithOpeningDebtMinor, tenant.currency)),
     };
   });
   const bySpend = [...suppliers].sort((a, b) => BigInt(a.totalAmount.amount) === BigInt(b.totalAmount.amount) ? a.name.localeCompare(b.name) : BigInt(a.totalAmount.amount) > BigInt(b.totalAmount.amount) ? -1 : 1);
   const byInvoices = [...suppliers].sort((a, b) => Number(b.invoiceCount) - Number(a.invoiceCount) || a.name.localeCompare(b.name));
-  return { range: { from: fromValue, to: toValue }, topBySpend: bySpend[0] ?? null, topByInvoices: byInvoices[0] ?? null, suppliers: bySpend };
+  return {
+    range: { from: fromValue, to: toValue },
+    topBySpend: bySpend[0] ?? null,
+    topByInvoices: byInvoices[0] ?? null,
+    suppliers: bySpend,
+    openingDebts: {
+      total: moneyJson(Money.fromMinor(totalOpeningDebtMinor, tenant.currency)),
+      suppliers: openingDebtItems,
+    },
+  };
 }
 
 async function financialMapReport(ctx, url) {
