@@ -1779,7 +1779,9 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.ok(supPaymentEvent.title.includes('سددت') && supPaymentEvent.title.includes('5000.00'), supPaymentEvent.title);
     assert.ok(supPaymentEvent.details.includes('سددت') && supPaymentEvent.details.includes('شركة النور للتوريد'), supPaymentEvent.details);
 
-    // Close shift & return remaining 1 unit AFTER closing, confirming shift sales/profit become 0 & FULL return
+    // Close shift & return remaining 1 unit AFTER closing:
+    // closed shift history in GET /api/shifts remains immutable (no retroactive mutation or double count),
+    // while per-invoice breakdown (/api/shifts/:id/sales), financial-map, and dashboard reflect the FULL return.
     const shiftEnd = await finReq('/api/shifts/end', {
       method: 'POST',
       cookieStr: ownerCookie,
@@ -1800,9 +1802,9 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.equal(fullReturn.response.status, 201);
 
     const finalShifts = await finReq(`/api/shifts?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
-    assert.equal(finalShifts.payload.shifts[0].salesRevenue, '0');
-    assert.equal(finalShifts.payload.shifts[0].grossProfit, '0');
-    assert.equal(finalShifts.payload.shifts[0].returnedTotal, '100000');
+    assert.equal(finalShifts.payload.shifts[0].salesRevenue, '50000');
+    assert.equal(finalShifts.payload.shifts[0].grossProfit, '30000');
+    assert.equal(finalShifts.payload.shifts[0].returnedTotal, '50000');
 
     const finalShiftSales = await finReq(`/api/shifts/${shiftId}/sales`, { cookieStr: ownerCookie });
     assert.equal(finalShiftSales.payload.sales[0].total, '0');

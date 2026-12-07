@@ -7272,19 +7272,8 @@ if (method === 'GET' && path === '/api/shifts/current') {
           COALESCE(SUM((SELECT SUM(cri.cost_amount) FROM customer_return_items cri WHERE cri.tenant_id = cr.tenant_id AND cri.return_id = cr.id)), 0) AS returnedCost
         FROM customer_returns cr
         WHERE cr.tenant_id = ? AND cr.store_id = ?
-          AND (
-            (cr.created_at >= ? AND cr.created_at <= ?)
-            OR (COALESCE(cr.is_exchange, 0) = 0 AND cr.created_at > ? AND cr.original_sale_id IN (
-              SELECT s.id FROM sales s
-              WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
-                AND s.created_at >= ? AND s.created_at <= ?
-            ))
-          )
-      `).get(
-        ctx.tenantId, row.store_id,
-        row.started_at, endTime,
-        endTime, ctx.tenantId, row.store_id, row.started_at, endTime,
-      );
+          AND cr.created_at >= ? AND cr.created_at <= ?
+      `).get(ctx.tenantId, row.store_id, row.started_at, endTime);
 
       const grossRev = BigInt(salesQuery?.totalRevenue ?? 0);
       const grossProf = BigInt(salesQuery?.grossProfit ?? 0);
