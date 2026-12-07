@@ -2596,6 +2596,7 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
 
   const totalLines = lineRows.length;
   let countedLines = 0;
+  let skippedLines = 0;
   let matchedLines = 0;
   let discrepancyLines = 0;
   let surplusLines = 0;
@@ -2629,9 +2630,16 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
     let varianceRetailMinor = 0n;
 
     if (isCommitted) {
-      varianceQty = line.committed_variance_qty === null || line.committed_variance_qty === undefined ? 0 : Number(line.committed_variance_qty);
-      varianceCostMinor = BigInt(line.committed_variance_cost ?? 0);
-      varianceRetailMinor = BigInt(varianceQty) * BigInt(line.retail_price ?? 0);
+      if (countedQty === null) {
+        skippedLines += 1;
+        varianceQty = null;
+        varianceCostMinor = 0n;
+        varianceRetailMinor = 0n;
+      } else {
+        varianceQty = line.committed_variance_qty === null || line.committed_variance_qty === undefined ? 0 : Number(line.committed_variance_qty);
+        varianceCostMinor = BigInt(line.committed_variance_cost ?? 0);
+        varianceRetailMinor = BigInt(varianceQty) * BigInt(line.retail_price ?? 0);
+      }
     } else if (countedQty !== null) {
       varianceQty = countedQty - effectiveExpectedQty;
       const costUnit = varianceQty > 0 ? effectiveSurplusWacMinor : liveWacMinor;
@@ -2701,6 +2709,7 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
       totalLines,
       countedLines,
       uncountedLines: totalLines - countedLines,
+      skippedLines: hideBlind ? null : skippedLines,
       matchedLines: hideBlind ? null : matchedLines,
       discrepancyLines: hideBlind ? null : discrepancyLines,
       surplusLines: hideBlind ? null : surplusLines,
@@ -2863,6 +2872,7 @@ async function profitLossReport(ctx, url) {
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ? AND je.source_type = 'SESSION_CLOSING'
+      AND COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'
       AND je.created_at >= ? AND je.created_at < ? AND a.account_code IN ('6095', '6090', '4010')
   `).get(ctx.tenantId, storeId, start, endExclusive);
   const expAggRows = rawDb.prepare(`
@@ -3053,7 +3063,7 @@ async function profitLossReport(ctx, url) {
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ?
       AND (je.idempotency_key LIKE 'opening-balance:%'
-        OR (je.idempotency_key LIKE 'shift-open:%' AND je.source_type = 'OPENING_BALANCE'))
+        OR je.idempotency_key LIKE 'shift-open:%')
       AND a.account_code IN ('1010', '1015', '1020')
       AND je.entry_date >= ? AND je.entry_date <= ?
   `).get(ctx.tenantId, storeId, fromStr, toStr);
@@ -3588,20 +3598,23 @@ async function topProductsReport(ctx, url) {
     INNER JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id AND s.store_id = si.store_id
     INNER JOIN products p ON p.id = si.product_id AND p.tenant_id = si.tenant_id
     LEFT JOIN (
-      SELECT original_sale_item_id,
-        SUM(quantity) AS ret_qty,
-        SUM(refund_amount) AS ret_amt,
-        SUM(cost_amount) AS ret_cost
-      FROM customer_return_items
-      WHERE tenant_id = ?
-      GROUP BY original_sale_item_id
+      SELECT cri.original_sale_item_id,
+        SUM(cri.quantity) AS ret_qty,
+        SUM(cri.refund_amount) AS ret_amt,
+        SUM(cri.cost_amount) AS ret_cost
+      FROM customer_return_items cri
+      INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+      WHERE cri.tenant_id = ? AND cr.store_id = ?
+        AND (? IS NULL OR cr.created_at >= ?)
+        AND (? IS NULL OR cr.created_at < ?)
+      GROUP BY cri.original_sale_item_id
     ) ri ON ri.original_sale_item_id = si.id
     WHERE si.tenant_id = ? AND si.store_id = ? AND s.status = 'COMPLETED'
       AND (? IS NULL OR s.created_at >= ?)
       AND (? IS NULL OR s.created_at < ?)
     GROUP BY p.id, p.name, p.sku
     HAVING unitsSold > 0
-  `).all(ctx.tenantId, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const products = result.map((row) => {
     const revMinor = BigInt(row.netRevenue ?? 0);
     const cogsMinor = BigInt(row.netCogs ?? 0);
@@ -3643,7 +3656,14 @@ async function topProductsReport(ctx, url) {
            COALESCE(p.name, spi.product_name) AS productName,
            COALESCE(p.sku, spi.sku) AS productSku,
            SUM(spi.quantity) AS unitsOrdered,
-           SUM(COALESCE((SELECT SUM(sri.quantity) FROM supplier_return_items sri WHERE sri.tenant_id = spi.tenant_id AND sri.purchase_item_id = spi.id), 0)) AS returnedToSupplier,
+           SUM(COALESCE((
+             SELECT SUM(sri.quantity)
+             FROM supplier_return_items sri
+             INNER JOIN supplier_returns sr ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id
+             WHERE sri.tenant_id = spi.tenant_id AND sri.purchase_item_id = spi.id
+               AND (? IS NULL OR sr.created_at >= ?)
+               AND (? IS NULL OR sr.created_at < ?)
+           ), 0)) AS returnedToSupplier,
            SUM(spi.quantity * spi.unit_cost) AS totalPurchaseCost,
            COUNT(DISTINCT sp.id) AS purchaseInvoiceCount
     FROM supplier_purchase_items spi
@@ -3651,11 +3671,12 @@ async function topProductsReport(ctx, url) {
     LEFT JOIN product_variants pv ON pv.id = spi.variant_id AND pv.tenant_id = spi.tenant_id
     LEFT JOIN products p ON p.id = pv.product_id AND p.tenant_id = spi.tenant_id
     WHERE spi.tenant_id = ? AND spi.store_id = ?
+      AND COALESCE(sp.entry_kind, 'PURCHASE') != 'OPENING_DEBT'
       AND (? IS NULL OR replace(COALESCE(sp.purchased_at, sp.created_at), ' ', 'T') >= ?)
       AND (? IS NULL OR replace(COALESCE(sp.purchased_at, sp.created_at), ' ', 'T') < ?)
     GROUP BY COALESCE(p.id, spi.variant_id), COALESCE(p.name, spi.product_name), COALESCE(p.sku, spi.sku)
     HAVING unitsOrdered > 0
-  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const mostPurchasedProducts = purchasedRows.map((row) => {
     const ordered = BigInt(row.unitsOrdered ?? 0);
     const returned = BigInt(row.returnedToSupplier ?? 0);
@@ -3685,19 +3706,22 @@ async function topProductsReport(ctx, url) {
     INNER JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id AND s.store_id = si.store_id
     INNER JOIN products p ON p.id = si.product_id AND p.tenant_id = si.tenant_id
     LEFT JOIN (
-      SELECT original_sale_item_id,
-        SUM(quantity) AS ret_qty,
-        SUM(refund_amount) AS ret_amt
-      FROM customer_return_items
-      WHERE tenant_id = ?
-      GROUP BY original_sale_item_id
+      SELECT cri.original_sale_item_id,
+        SUM(cri.quantity) AS ret_qty,
+        SUM(cri.refund_amount) AS ret_amt
+      FROM customer_return_items cri
+      INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+      WHERE cri.tenant_id = ? AND cr.store_id = ?
+        AND (? IS NULL OR cr.created_at >= ?)
+        AND (? IS NULL OR cr.created_at < ?)
+      GROUP BY cri.original_sale_item_id
     ) ri ON ri.original_sale_item_id = si.id
     WHERE si.tenant_id = ? AND si.store_id = ? AND s.status = 'COMPLETED'
       AND (? IS NULL OR s.created_at >= ?)
       AND (? IS NULL OR s.created_at < ?)
     GROUP BY si.variant_id, si.product_name, si.sku, si.variant_attributes_json, p.name, p.options_json
     HAVING unitsSold > 0
-  `).all(ctx.tenantId, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const sizeCounter = new Map();
   const colorCounter = new Map();
   let totalVariantUnits = 0n;
@@ -3726,7 +3750,9 @@ async function topProductsReport(ctx, url) {
       unitsSold: qty.toString(),
       netRevenue: moneyJson(Money.fromMinor(BigInt(row.netRevenue ?? 0), tenant.currency)),
     };
-  }).sort((a, b) => BigInt(b.unitsSold) > BigInt(a.unitsSold) ? 1 : -1).slice(0, 15);
+  }).sort((a, b) => BigInt(b.unitsSold) > BigInt(a.unitsSold) ? 1 : -1);
+  const totalVariantsCount = topVariants.length;
+  const slicedTopVariants = topVariants.slice(0, 15);
 
   const topSizes = [...sizeCounter.entries()]
     .map(([size, count]) => ({ size, unitsSold: count.toString(), sharePercent: totalVariantUnits > 0n ? Number((count * 100n) / totalVariantUnits) : 0 }))
@@ -3744,8 +3770,10 @@ async function topProductsReport(ctx, url) {
     soldProductIds: byUnits.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id),
     totalSoldProductsCount: byUnits.length,
     mostPurchasedProducts: mostPurchasedProducts.slice(0, 20),
+    totalPurchasedProductsCount: mostPurchasedProducts.length,
     topPurchasedByUnits: mostPurchasedProducts[0] ?? null,
-    topVariants,
+    topVariants: slicedTopVariants,
+    totalVariantsCount,
     topSizes,
     topColors,
   };
@@ -3766,14 +3794,34 @@ async function purchaseSupplierReport(ctx, url) {
   if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 });
   const rows = database.getRawDatabase().prepare(`
     SELECT s.id AS supplierId, s.name AS supplierName, COUNT(p.id) AS invoiceCount, SUM(p.total_amount) AS totalAmount,
-      SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((SELECT SUM(pay.amount) FROM supplier_payments pay WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL), 0)) AS paidAmount,
-      SUM(COALESCE((SELECT SUM(sr.credit_amount) FROM supplier_returns sr WHERE sr.tenant_id = p.tenant_id AND sr.purchase_id = p.id), 0)) AS returnedCredit,
+      SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((
+        SELECT SUM(pay.amount)
+        FROM supplier_payments pay
+        WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL
+          AND replace(COALESCE(pay.paid_at, pay.created_at), ' ', 'T') >= ?
+          AND replace(COALESCE(pay.paid_at, pay.created_at), ' ', 'T') < ?
+      ), 0)) AS paidAmount,
+      SUM(COALESCE((
+        SELECT SUM(sr.credit_amount)
+        FROM supplier_returns sr
+        WHERE sr.tenant_id = p.tenant_id AND sr.purchase_id = p.id
+          AND replace(sr.created_at, ' ', 'T') >= ?
+          AND replace(sr.created_at, ' ', 'T') < ?
+      ), 0)) AS returnedCredit,
       SUM(COALESCE((SELECT SUM(spi.quantity) FROM supplier_purchase_items spi WHERE spi.tenant_id = p.tenant_id AND spi.purchase_id = p.id), 0)) AS unitsOrdered
     FROM supplier_purchases p
     INNER JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
-    WHERE p.tenant_id = ? AND p.store_id = ? AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') >= ? AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') < ?
+    WHERE p.tenant_id = ? AND p.store_id = ?
+      AND COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT'
+      AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') >= ?
+      AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') < ?
     GROUP BY s.id, s.name
-  `).all(ctx.tenantId, storeId, bounds.startIso, bounds.endExclusiveIso);
+  `).all(
+    bounds.startIso, bounds.endExclusiveIso,
+    bounds.startIso, bounds.endExclusiveIso,
+    ctx.tenantId, storeId,
+    bounds.startIso, bounds.endExclusiveIso,
+  );
   const refundRows = database.getRawDatabase().prepare(`
     SELECT supplier_id AS supplierId, COALESCE(SUM(amount), 0) AS refundedAmount
     FROM supplier_refunds
@@ -3997,9 +4045,9 @@ async function financialMapReport(ctx, url) {
   invAdjSql += ` GROUP BY je.id ORDER BY je.created_at ASC`;
   const invAdjRows = rawDb.prepare(invAdjSql).all(...invAdjParams);
 
-  // 8. Drawer Shift-Close Adjustments (Account 1010 / source_type='SESSION_CLOSING')
+  // 8. Drawer Shift-Close & Shift-Open Adjustments (Account 1010 / source_type='SESSION_CLOSING')
   let shiftCloseSql = `
-    SELECT je.id, je.entry_number, je.created_at, je.created_by_user_id, MAX(jl.memo) AS memo,
+    SELECT je.id, je.entry_number, je.idempotency_key, je.created_at, je.created_by_user_id, MAX(jl.memo) AS memo,
       SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END) AS cash_delta
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
@@ -4137,10 +4185,29 @@ async function financialMapReport(ctx, url) {
     });
   }
 
+  let supRetVarPerIdSql = `
+    SELECT je.source_id AS sourceId,
+      COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS netMinor
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.tenant_id = ? AND je.store_id = ? AND je.source_type = 'SUPPLIER_RETURN' AND a.account_code = '5090'
+  `;
+  const supRetVarPerIdParams = [ctx.tenantId, storeId];
+  if (bounds) { supRetVarPerIdSql += ` AND je.created_at >= ? AND je.created_at < ?`; supRetVarPerIdParams.push(bounds.startIso, bounds.endExclusiveIso); }
+  supRetVarPerIdSql += ` GROUP BY je.source_id`;
+  const supRetVarById = new Map(
+    rawDb.prepare(supRetVarPerIdSql).all(...supRetVarPerIdParams).map((r) => [r.sourceId, BigInt(r.netMinor ?? 0)]),
+  );
+  let attributedSupRetVarMinor = 0n;
+
   for (const sr of supRetRows) {
     const creditAmt = BigInt(sr.credit_amount ?? 0);
     const formattedCredit = `${Money.fromMinor(creditAmt, currency).toDecimalString()} ${currency}`;
     const invRef = sr.invoice_number || '';
+    const varLoss = supRetVarById.get(sr.id) ?? 0n;
+    attributedSupRetVarMinor += varLoss;
+    const profitImpactMinor = -varLoss;
     timeline.push({
       id: sr.id,
       timestamp: toIsoTimestamp(sr.created_at),
@@ -4153,8 +4220,26 @@ async function financialMapReport(ctx, url) {
       actor: userMap.get(sr.created_by_user_id) || 'المسؤول',
       amountIn: '0',
       amountOut: '0',
-      profitImpact: '0',
+      profitImpact: profitImpactMinor.toString(),
       details: `تخفيض حساب التاجر عن فاتورة #${invRef} بقيمة ${formattedCredit} (إشعار خصم حساب غير نقدي)`,
+    });
+  }
+  const unattributedSupRetVarMinor = supplierReturnVarianceMinor - attributedSupRetVarMinor;
+  if (unattributedSupRetVarMinor !== 0n) {
+    timeline.push({
+      id: `sup-ret-var-residual:${from || 'all'}:${to || 'all'}`,
+      timestamp: bounds ? bounds.startIso : new Date().toISOString(),
+      sortOrder: 4,
+      type: 'SUPPLIER_RETURN',
+      category: 'فروق تكلفة مرتجع مورد',
+      title: 'تسوية فرق تكلفة مرتجع مورد (5090)',
+      reference: '5090',
+      party: 'المخزون',
+      actor: 'النظام',
+      amountIn: '0',
+      amountOut: '0',
+      profitImpact: (-unattributedSupRetVarMinor).toString(),
+      details: 'فرق التقييم المحاسبي لمرتجعات الموردين خلال الفترة',
     });
   }
 
@@ -4236,22 +4321,26 @@ async function financialMapReport(ctx, url) {
     const delta = BigInt(sc.cash_delta ?? 0);
     if (delta === 0n) continue;
     const isSurplus = delta > 0n;
+    const isOpeningFloatAdjustment = String(sc.idempotency_key ?? '').startsWith('shift-open:');
     const absAmt = isSurplus ? delta : -delta;
-    const label = String(sc.memo ?? '').split(' — ')[0] || (isSurplus ? 'فائض درج النقدية' : 'عجز درج النقدية');
+    const label = String(sc.memo ?? '').split(' — ')[0] || (isOpeningFloatAdjustment ? 'تسوية عهدة فتح شيفت' : (isSurplus ? 'فائض درج النقدية' : 'عجز درج النقدية'));
     timeline.push({
       id: sc.id,
       timestamp: toIsoTimestamp(sc.created_at),
       sortOrder: 8,
       type: 'SHIFT_CASH_ADJUSTMENT',
-      category: isSurplus ? 'فائض درج' : 'عجز درج',
+      isOpeningFloatAdjustment,
+      category: isOpeningFloatAdjustment ? 'تعديل عهدة فتح شيفت' : (isSurplus ? 'فائض درج' : 'عجز درج'),
       title: label,
       reference: sc.entry_number,
-      party: 'درج النقدية',
+      party: isOpeningFloatAdjustment ? 'رأس المال / الدرج' : 'درج النقدية',
       actor: userMap.get(sc.created_by_user_id) || 'المسؤول',
       amountIn: isSurplus ? absAmt.toString() : '0',
       amountOut: isSurplus ? '0' : absAmt.toString(),
-      profitImpact: delta.toString(),
-      details: `تسوية درج النقدية عند التقفيل (${isSurplus ? 'فائض نقدي +' : 'عجز نقدي -'} ${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency})`,
+      profitImpact: isOpeningFloatAdjustment ? '0' : delta.toString(),
+      details: isOpeningFloatAdjustment
+        ? `تسوية رصيد افتتاحي للدرج مقابل رأس المال (${isSurplus ? '+' : '-'}${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency} — لا يؤثر على الأرباح)`
+        : `تسوية درج النقدية عند التقفيل (${isSurplus ? 'فائض نقدي +' : 'عجز نقدي -'} ${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency})`,
     });
   }
 
@@ -4280,7 +4369,9 @@ async function financialMapReport(ctx, url) {
     if (cashIn === 0n) continue;
     timeline.push({
       id: ob.id,
-      timestamp: `${ob.entry_date}T00:00:00.000Z`,
+      timestamp: /^\d{4}-\d{2}-\d{2}$/.test(String(ob.entry_date ?? ''))
+        ? new Date(timeZoneStartOfDayUtcMs(ob.entry_date, fmTz)).toISOString()
+        : toIsoTimestamp(ob.created_at),
       sortOrder: 0,
       type: 'OPENING_BALANCE',
       category: 'رصيد افتتاحي',
@@ -4362,7 +4453,11 @@ async function financialMapReport(ctx, url) {
     } else if (item.type === 'INVENTORY_EVENT') {
       totalInvAdjustmentLossMinor += BigInt(item.nonCashCostImpact ?? 0);
     } else if (item.type === 'SHIFT_CASH_ADJUSTMENT') {
-      totalShiftCashVarianceMinor += inAmt - outAmt;
+      if (item.isOpeningFloatAdjustment) {
+        totalOpeningCashMinor += inAmt - outAmt;
+      } else {
+        totalShiftCashVarianceMinor += inAmt - outAmt;
+      }
     }
 
     item.runningCash = runningCashMinor.toString();
@@ -5023,11 +5118,12 @@ async function currentData(ctx, url) {
     : 0;
   const accountingEntries = await serializeJournalEntries(journalHeaders);
   const monthlyNow = new Date();
+  const [monthlyTzYear, monthlyTzMonth] = businessDateInTimeZone(monthlyNow, resolveValidTimeZone(companyConfig.timezone)).split('-').map(Number);
   const reqYear = Number(url.searchParams.get('year'));
   const reqMonth = Number(url.searchParams.get('month'));
   const hasExplicitMonth = (reqYear >= 2020 && reqYear <= 2040) && (reqMonth >= 1 && reqMonth <= 12);
-  const monthlyYear = hasExplicitMonth ? reqYear : monthlyNow.getUTCFullYear();
-  const monthlyMonth = hasExplicitMonth ? reqMonth : (monthlyNow.getUTCMonth() + 1);
+  const monthlyYear = hasExplicitMonth ? reqYear : monthlyTzYear;
+  const monthlyMonth = hasExplicitMonth ? reqMonth : monthlyTzMonth;
   const monthPrefix = `${monthlyYear}-${String(monthlyMonth).padStart(2, '0')}`;
   const canViewExpenses = ctx.hasPermission(Permissions.EXPENSES_DIRECT_CREATE) || canViewAccounting;
   let expenseQuery = canViewExpenses ? db.selectFrom('operating_expense_records').innerJoin('expense_categories', 'expense_categories.id', 'operating_expense_records.category_id')
@@ -5547,8 +5643,13 @@ async function handleApi(req, res, url) {
     let supplierRetVarianceMinor = 0n;
     let invAdjLossMinor = 0n;
     let shiftVarLossMinor = 0n;
-    if ((!search || bounds) && (canViewCogs || canViewAccounting)) {
-      const jeConds = ['je.tenant_id = ?', 'je.store_id = ?', "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')"];
+    if (!search && (canViewCogs || canViewAccounting)) {
+      const jeConds = [
+        'je.tenant_id = ?',
+        'je.store_id = ?',
+        "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')",
+        "COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'",
+      ];
       const jeArgs = [ctx.tenantId, storeId];
       if (bounds) {
         jeConds.push('je.created_at >= ?', 'je.created_at < ?');
@@ -6120,25 +6221,40 @@ async function handleApi(req, res, url) {
 
     if (exportType === 'sales') {
       ctx.assertPermission(Permissions.REPORTS_DAILY_VIEW);
-      headerRow = ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي', 'المدفوع', 'الحالة'];
+      headerRow = ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي', 'المُسلّم', 'الباقي', 'المرتجع', 'صافي المحصل', 'الحالة'];
       const salesTimestampFormatter = getCachedDateTimeFormatter(exportTz);
-      const sqlParams = [ctx.tenantId, storeId];
-      let salesSql = 'SELECT sale_number, created_at, customer_name, currency, total, paid_total, status FROM sales WHERE tenant_id = ? AND store_id = ?';
+      const sqlParams = [];
+      let retSubSql = 'SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id';
       if (bounds) {
-        salesSql += ' AND created_at >= ? AND created_at < ?';
+        retSubSql += ' AND cr.created_at >= ? AND cr.created_at < ?';
         sqlParams.push(bounds.startIso, bounds.endExclusiveIso);
       }
-      salesSql += ' ORDER BY created_at DESC LIMIT ?';
+      sqlParams.push(ctx.tenantId, storeId);
+      let salesSql = `SELECT s.sale_number, s.created_at, s.customer_name, s.currency, s.total, s.paid_total, s.change_given, s.status, COALESCE((${retSubSql}), 0) AS returned_amount FROM sales s WHERE s.tenant_id = ? AND s.store_id = ?`;
+      if (bounds) {
+        salesSql += ' AND s.created_at >= ? AND s.created_at < ?';
+        sqlParams.push(bounds.startIso, bounds.endExclusiveIso);
+      }
+      salesSql += ' ORDER BY s.created_at DESC LIMIT ?';
       sqlParams.push(MAX_CSV_EXPORT_ROWS + 1);
       rawRows = rawDb.prepare(salesSql).all(...sqlParams);
-      formatRow = (s) => [
-        s.sale_number,
-        formatTimestampInTimeZoneWithFormatter(s.created_at, salesTimestampFormatter, exportTz),
-        s.customer_name ?? 'عميل نقدي',
-        Money.fromMinor(BigInt(s.total ?? 0), s.currency).toDecimalString(),
-        Money.fromMinor(BigInt(s.paid_total ?? 0), s.currency).toDecimalString(),
-        s.status,
-      ];
+      formatRow = (s) => {
+        const tendered = BigInt(s.paid_total ?? 0);
+        const change = BigInt(s.change_given ?? 0);
+        const refunded = BigInt(s.returned_amount ?? 0);
+        const netCollected = tendered - change - refunded;
+        return [
+          s.sale_number,
+          formatTimestampInTimeZoneWithFormatter(s.created_at, salesTimestampFormatter, exportTz),
+          s.customer_name ?? 'عميل نقدي',
+          Money.fromMinor(BigInt(s.total ?? 0), s.currency).toDecimalString(),
+          Money.fromMinor(tendered, s.currency).toDecimalString(),
+          Money.fromMinor(change, s.currency).toDecimalString(),
+          Money.fromMinor(refunded, s.currency).toDecimalString(),
+          Money.fromMinor(netCollected, s.currency).toDecimalString(),
+          s.status,
+        ];
+      };
     } else if (exportType === 'inventory') {
       ctx.assertPermission(Permissions.INVENTORY_VIEW);
       const products = await catalog.listProducts(ctx);
@@ -6275,22 +6391,25 @@ async function handleApi(req, res, url) {
     if (!targetUser || (ctx.storeId && targetUser.storeId !== ctx.storeId)) {
       throw Object.assign(new Error('الموظف غير موجود'), { status: 404 });
     }
-    const tzOffsetMinutes = normalizeTzOffsetMinutes(url.searchParams.get('tzOffset'));
     const requestedMonth = url.searchParams.get('month')?.trim() || '';
     const isMonthFilter = /^\d{4}-\d{2}$/.test(requestedMonth);
 
     const rawDatabase = database.getRawDatabase();
+    const totalRecords = Number(rawDatabase.prepare(
+      "SELECT COUNT(*) AS cnt FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN'"
+    ).get(ctx.tenantId, targetUserId)?.cnt ?? 0);
+    const attendanceLimit = 2000;
     const rows = rawDatabase.prepare(
-      "SELECT id, actor_user_id AS userId, actor_username AS username, created_at AS createdAt, summary FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN' ORDER BY sequence_no ASC LIMIT 2000"
-    ).all(ctx.tenantId, targetUserId);
+      "SELECT id, actor_user_id AS userId, actor_username AS username, created_at AS createdAt, summary FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN' ORDER BY sequence_no DESC LIMIT ?"
+    ).all(ctx.tenantId, targetUserId, attendanceLimit).reverse();
 
     const shiftStartTime = targetUser.shiftStartTime ?? null;
     const lateGraceMinutes = targetUser.lateGraceMinutes ?? 0;
 
-    // Deduplicate to 1 daily record (earliest check-in per local calendar day).
+    // Deduplicate to 1 daily record (earliest check-in per local calendar day in tenant timezone).
     const dailyMap = new Map();
     for (const r of rows) {
-      const evaluated = evaluateAttendanceTimestamp(r.createdAt, shiftStartTime, lateGraceMinutes, tzOffsetMinutes);
+      const evaluated = evaluateAttendanceTimestamp(r.createdAt, shiftStartTime, lateGraceMinutes, null, companyConfig.timezone);
       if (!evaluated) continue;
       const existing = dailyMap.get(evaluated.dateStr);
       if (existing) {
@@ -6340,6 +6459,9 @@ async function handleApi(req, res, url) {
       lateGraceMinutes,
       selectedMonth: isMonthFilter ? requestedMonth : 'all',
       availableMonths,
+      totalRecords,
+      loadedRecords: rows.length,
+      isTruncated: totalRecords > rows.length,
       summary: {
         totalDays: filteredDaily.length,
         onTimeDays,
@@ -6756,7 +6878,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
     let cashReturnsMinor = 0n;
     for (const r of returnsDuringShift) {
       if (r.payment_method === 'CASH') cashReturnsMinor += BigInt(r.refund_amount ?? 0);
-      else if (String(r.idempotency_key ?? '').startsWith('exchange-ret:')) electronicSalesMinor -= BigInt(r.refund_amount ?? 0);
+      else electronicSalesMinor -= BigInt(r.refund_amount ?? 0);
     }
 
     const openingCashMinor = BigInt(openShift.opening_cash ?? 0);
@@ -6940,7 +7062,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
               idempotencyKey: `shift-open:${shiftId}`,
               description: `تسوية عجز عدّ افتتاح الدرج للشيفت (${shiftNumber})`,
               lines: [
-                { accountCode: '6095', side: 'DEBIT', amount: shortageAmount, memo: 'عجز عدّ افتتاح درج النقدية' },
+                { accountCode: '3010', side: 'DEBIT', amount: shortageAmount, memo: 'تسوية عجز عدّ افتتاح درج النقدية' },
                 { accountCode: '1010', side: 'CREDIT', amount: shortageAmount, memo: 'تسوية رصيد درج النقدية عند افتتاح الشيفت' },
               ],
             });
@@ -6956,7 +7078,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
               description: `تسوية فائض عدّ افتتاح الدرج للشيفت (${shiftNumber})`,
               lines: [
                 { accountCode: '1010', side: 'DEBIT', amount: openingVarianceMinor, memo: 'زيادة رصيد درج النقدية عند افتتاح الشيفت' },
-                { accountCode: '6095', side: 'CREDIT', amount: openingVarianceMinor, memo: 'فائض عدّ افتتاح درج النقدية' },
+                { accountCode: '3010', side: 'CREDIT', amount: openingVarianceMinor, memo: 'تسوية فائض عدّ افتتاح درج النقدية' },
               ],
             });
           }
@@ -7503,14 +7625,15 @@ if (method === 'GET' && path === '/api/shifts/current') {
         COALESCE((SELECT SUM(si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS total_cogs,
         COALESCE((SELECT SUM(si.quantity) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS sold_qty,
         (SELECT COUNT(si.id) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id) as items_count,
-        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_amount,
-        COALESCE((SELECT SUM(cri.cost_amount) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_cost,
-        COALESCE((SELECT SUM(cri.quantity) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_qty
+        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_amount,
+        COALESCE((SELECT SUM(cri.cost_amount) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_cost,
+        COALESCE((SELECT SUM(cri.quantity) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_qty,
+        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at > ?), 0) AS later_returned_amount
       FROM sales s
       WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
         AND s.created_at >= ? AND s.created_at <= ?
       ORDER BY s.created_at DESC
-    `).all(shift.started_at, endTime, shift.started_at, endTime, shift.started_at, endTime, ctx.tenantId, shift.store_id, shift.started_at, endTime);
+    `).all(shift.started_at, endTime, shift.started_at, endTime, shift.started_at, endTime, endTime, ctx.tenantId, shift.store_id, shift.started_at, endTime);
 
     return json(res, 200, {
       currency,
@@ -7518,6 +7641,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       sales: salesRows.map((s) => {
         const origTotal = BigInt(s.total_amount ?? 0);
         const retAmt = BigInt(s.returned_amount ?? 0);
+        const laterRetAmt = BigInt(s.later_returned_amount ?? 0);
         const netTotal = origTotal > retAmt ? origTotal - retAmt : 0n;
         const origCogs = BigInt(s.total_cogs ?? 0);
         const retCost = BigInt(s.returned_cost ?? 0);
@@ -7538,6 +7662,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
           netQty: netQty.toString(),
           originalTotal: origTotal.toString(),
           returnedAmount: retAmt.toString(),
+          laterReturnedAmount: laterRetAmt.toString(),
           total: netTotal.toString(),
           returnStatus,
           grossProfit: isCashier ? null : netProfit.toString(),
@@ -7925,10 +8050,11 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const id = await recurringExpenses.create(ctx, { ...body, id: randomUUID(), currency: tenant.currency });
     if (body.initialAmount && BigInt(body.initialAmount) > 0n) {
       const now = new Date();
+      const [tzYear, tzMonth] = businessDateInTimeZone(now, resolveValidTimeZone(tenant.timezone ?? companyConfig.timezone)).split('-').map(Number);
       await recurringExpenses.confirmActual(ctx, {
         obligationId: id,
-        year: now.getUTCFullYear(),
-        month: now.getUTCMonth() + 1,
+        year: tzYear,
+        month: tzMonth,
         amount: BigInt(body.initialAmount),
         confirmedAt: now
       });

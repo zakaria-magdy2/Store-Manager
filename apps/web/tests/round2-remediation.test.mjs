@@ -357,7 +357,7 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       assert.equal(endC3.body.shift.expectedCash, curC3.body.currentShift.expectedCash);
       assert.equal(endC3.body.shift.variance, '10000');
 
-      // Subcase (d): Explicit openingCash differing from GL 1010 must post variance to 6095 and reconcile GL 1010
+      // Subcase (d): Explicit openingCash differing from GL 1010 must post equity adjustment to 3010 (not 6095) and reconcile GL 1010
       const sD = (await ctx.api('/api/stores', { method: 'POST', body: JSON.stringify({ name: 'فرع د2', code: 'P02D' }) })).body.id;
       assert.equal((await ctx.api('/api/accounting/opening-balances', {
         method: 'POST',
@@ -372,7 +372,8 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       const tbD1 = await ctx.api(`/api/reports/trial-balance?storeId=${sD}`);
       assert.equal(tbD1.body.totals.isBalanced, true);
       assert.equal(ctx.accNet(tbD1.body, '1010'), 68500n);
-      assert.equal(ctx.accNet(tbD1.body, '6095'), 1500n);
+      assert.equal(ctx.accNet(tbD1.body, '6095'), 0n);
+      assert.equal(ctx.accNet(tbD1.body, '3010'), -68500n);
 
       assert.equal((await ctx.api('/api/shifts/end', {
         method: 'POST',
@@ -387,7 +388,8 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       const tbD2 = await ctx.api(`/api/reports/trial-balance?storeId=${sD}`);
       assert.equal(tbD2.body.totals.isBalanced, true);
       assert.equal(ctx.accNet(tbD2.body, '1010'), 71000n);
-      assert.equal(ctx.accNet(tbD2.body, '6095'), -1000n);
+      assert.equal(ctx.accNet(tbD2.body, '6095'), 0n);
+      assert.equal(ctx.accNet(tbD2.body, '3010'), -71000n);
       assert.equal((await ctx.api('/api/shifts/end', {
         method: 'POST',
         body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: openOverShift.body.shift.id, actualCash: '71000', transferToSafe: '0' }),

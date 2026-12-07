@@ -687,16 +687,16 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
     const searchedWithRange = (await env.api(`/api/sales?storeId=${env.storeId}&from=${todayCairo}&to=${todayCairo}&search=${encodeURIComponent(sale.json.saleNumber)}`)).json.payload;
     const searchedNoRange = (await env.api(`/api/sales?storeId=${env.storeId}&search=${encodeURIComponent(sale.json.saleNumber)}`)).json.payload;
 
-    // With a date range: 5090 supplier return variance (-10000) is included in cogs (50000 - 10000 = 40000) => grossProfit = 50000 on both P&L and sales page (with or without search)
+    // Without search: 5090 supplier return variance (-10000) is included in cogs (50000 - 10000 = 40000) => grossProfit = 50000 on both P&L and sales page
     assert.equal(pl.profitLoss.cogs.amount, '40000');
     assert.equal(pl.profitLoss.grossProfit.amount, '50000');
     assert.equal(allSales.summary.cogs.amount, pl.profitLoss.cogs.amount);
     assert.equal(allSales.summary.grossProfit.amount, pl.profitLoss.grossProfit.amount);
     assert.equal(allSales.summary.operatingProfit.amount, pl.profitLoss.operatingProfit.amount);
-    assert.equal(searchedWithRange.summary.cogs.amount, allSales.summary.cogs.amount);
-    assert.equal(searchedWithRange.summary.grossProfit.amount, allSales.summary.grossProfit.amount);
 
-    // With a search term and NO date range: historical 5090 variance is excluded (invoice cost 50000, profit 40000)
+    // With a search term (with OR without date range): store-wide 5090 variance is excluded (invoice cost 50000, profit 40000)
+    assert.equal(searchedWithRange.summary.cogs.amount, '50000');
+    assert.equal(searchedWithRange.summary.grossProfit.amount, '40000');
     assert.equal(searchedNoRange.summary.cogs.amount, '50000');
     assert.equal(searchedNoRange.summary.grossProfit.amount, '40000');
   } finally {

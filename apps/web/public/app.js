@@ -878,6 +878,9 @@ async function loadData(storeId, year = state.selectedExpenseYear, month = state
   state.purchasesSummary = null;
   state.returnsKey = null;
   state.returnsHistory = null;
+  state.monthlyDirectExpensesKey = null;
+  state.monthlyDirectExpenses = null;
+  state.monthlyDirectExpensesError = null;
 }
 
 function applyRequestedRoute(fallbackDefault = 'dashboard') {
@@ -1703,6 +1706,14 @@ function invalidateFinancialCaches() {
   state.financialMapKey = null;
   state.growthForecast = null;
   state.growthForecastKey = null;
+  state.growthForecastError = null;
+  state.reportError = null;
+  state.financialMapError = null;
+  state.salesHistoryError = null;
+  state.returnsHistoryError = null;
+  state.monthlyDirectExpensesKey = null;
+  state.monthlyDirectExpenses = null;
+  state.monthlyDirectExpensesError = null;
 }
 
 function accountingView() {
@@ -1960,13 +1971,12 @@ async function showAttendanceHistoryModal(userId, userName) {
     const content = root.querySelector('#attendance-history-content');
     if (!content) return;
     try {
-      const tzOffset = new Date().getTimezoneOffset();
-      let data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
+      let data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}`);
       // If current month has no entries yet on initial open, switch cleanly to latest available month.
       if (!didInitialMonthFallback && (data.history ?? []).length === 0 && (data.availableMonths ?? []).length> 0) {
         didInitialMonthFallback = true;
         activeMonth = data.availableMonths[0];
-        data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
+        data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}`);
       } else {
         didInitialMonthFallback = true;
       }
@@ -1998,6 +2008,8 @@ async function showAttendanceHistoryModal(userId, userName) {
             <button type="submit" class="button button-secondary button-sm">تحديث الموعد</button>
           </form>
         </div>
+
+        ${data.isTruncated ? `<div class="callout-warning" style="margin-bottom:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--warning-ink);font-size:var(--fs-13);">عرض آخر ${Number(data.loadedRecords ?? 2000)} سجل حضور من أصل ${Number(data.totalRecords ?? 0)} سجل.</div>` : ''}
 
         <div class="att-kpi-grid">
           <div class="att-kpi-box"><small>أيام الحضور</small><strong>${summary.totalDays} يوم</strong></div>
@@ -2774,7 +2786,7 @@ function salesView() {
         <strong><bdi>${sum.cogs ? money(sum.cogs) : '—'}</bdi></strong>
       </div>
       <div class="sales-pricing-item ${isGrossProfit ? 'sales-pricing-profit' : 'sales-pricing-loss'}">
-        <small>مكسب المبيعات</small>
+        <small>${sum.hasSearch ? 'مكسب الفواتير المطابقة' : 'مكسب المبيعات'}</small>
         <strong><bdi>${sum.grossProfit ? money(sum.grossProfit) : '—'}</bdi></strong>
       </div>
       <div class="sales-pricing-item">
@@ -2836,6 +2848,7 @@ function salesView() {
       </form>
     </section>
 
+    ${state.salesHistoryError ? renderInlineErrorState(state.salesHistoryError, 'data-retry-sales') : `
     ${summaryHtml}
 
     <section class="panel recent-panel">
@@ -2847,6 +2860,7 @@ function salesView() {
       </div>
       ${sales.length ? `${salesTable(sales)}${sales.length < totalCount ? '<div class="sales-history-more"><button class="button button-secondary" id="sales-history-more">عرض فواتير أقدم</button></div>' : ''}` : `<div class="empty-chart"><div class="empty-illustration">${icon('chart', 28)}</div><strong>${state.salesHistorySearch ? 'لا توجد فواتير مطابقة للبحث' : 'لا توجد مبيعات مسجلة في هذه الفترة'}</strong><button class="button button-primary" data-page="pos">ابدأ البيع</button></div>`}
     </section>
+    `}
 
     <div class="returns-section-divider">
       <div class="panel-heading">
@@ -2854,10 +2868,11 @@ function salesView() {
           <h3 style="font-size:var(--fs-14); font-weight:var(--fw-semibold); color: var(--ink);">سجل فواتير المرتجعات السابقة</h3>
           <p style="font-size:var(--fs-12); color: var(--muted);">كل عمليات الاسترجاع المسجلة على فواتير المبيعات مع المبالغ المستردة والمخزون المرتجع</p>
         </div>
-        <span class="status-pill status-complete">${returns.length < returnsTotalCount ? `${returns.length} من ${returnsTotalCount} مرتجع` : `${returnsTotalCount} حركة مرتجع`}</span>
+        <span class="status-pill status-complete">${state.returnsHistoryError ? 'تعذر التحميل' : (returns.length < returnsTotalCount ? `${returns.length} من ${returnsTotalCount} مرتجع` : `${returnsTotalCount} حركة مرتجع`)}</span>
       </div>
     </div>
 
+    ${state.returnsHistoryError ? renderInlineErrorState(state.returnsHistoryError, 'data-retry-returns') : `
     <details class="panel compact-disclosure" ${returns.length ? 'open' : ''}>
       <summary style="padding:var(--sp-12) var(--sp-16);">
         <span style="font-size:var(--fs-13);font-weight:var(--fw-semibold);color:var(--ink);">عرض جدول المرتجعات التفصيلي</span>
@@ -2896,6 +2911,7 @@ function salesView() {
         ` : `<div class="empty-row">${hasReturnFilter ? 'لا توجد مرتجعات مطابقة للفلتر في هذه الفترة.' : 'لا توجد مرتجعات مسجلة في هذا المتجر حتى الآن.'}</div>`}
       </div>
     </details>
+    `}
   `;
 }
 
@@ -3187,6 +3203,7 @@ async function showShiftSalesModal(shiftId, shiftNumber) {
                   <td>
                     <strong style="color:var(--success-ink);">${format(s.total)}</strong>
                     ${hasRet ? `<br><small class="sale-return-sub"><span class="line-through-muted">${format(s.originalTotal)}</span> · -${format(s.returnedAmount)}</small>` : ''}
+                    ${BigInt(s.laterReturnedAmount || '0') > 0n ? `<br><small class="sale-return-sub" style="color:var(--warning-ink);">مرتجع لاحق: -${format(s.laterReturnedAmount)}</small>` : ''}
                   </td>
                   ${s.grossProfit !== null && s.grossProfit !== undefined ? `<td><strong style="color:var(--purple);">${format(s.grossProfit)}</strong></td>` : ''}
                   <td>${retBadge}</td>
@@ -3350,6 +3367,37 @@ async function showEndShiftModal() {
             <span style="color:var(--muted);">مرتجعات كاش مسددة:</span>
             <strong style="color:var(--danger-ink);">-${format(currentShift.cashReturns)}</strong>
           </div>
+          ${BigInt(currentShift.cashExpenses || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">مصروفات نقدية من الدرج:</span>
+            <strong style="color:var(--danger-ink);">-${format(currentShift.cashExpenses)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashSupplierPayments || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">مدفوعات موردين من الدرج:</span>
+            <strong style="color:var(--danger-ink);">-${format(currentShift.cashSupplierPayments)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashSupplierRefunds || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">استرداد نقدي من موردين:</span>
+            <strong style="color:var(--success-ink);">+${format(currentShift.cashSupplierRefunds)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashTransfersNet || '0') !== 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">تحويلات وسحب للخزينة:</span>
+            <strong style="color:${BigInt(currentShift.cashTransfersNet) > 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${BigInt(currentShift.cashTransfersNet) > 0n ? '+' : '-'}${format((BigInt(currentShift.cashTransfersNet) >= 0n ? BigInt(currentShift.cashTransfersNet) : -BigInt(currentShift.cashTransfersNet)).toString())}</strong>
+          </div>` : ''}
+          ${(() => {
+            const totalOther = BigInt(currentShift.otherDrawerDelta || '0');
+            const explained = -BigInt(currentShift.cashExpenses || '0') - BigInt(currentShift.cashSupplierPayments || '0') + BigInt(currentShift.cashSupplierRefunds || '0') + BigInt(currentShift.cashTransfersNet || '0');
+            const residual = totalOther - explained;
+            if (residual === 0n) return '';
+            const absRes = residual >= 0n ? residual : -residual;
+            return `<div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+              <span style="color:var(--muted);">حركات درج أخرى:</span>
+              <strong style="color:${residual > 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${residual > 0n ? '+' : '-'}${format(absRes.toString())}</strong>
+            </div>`;
+          })()}
         </div>
         <div style="margin-top:var(--sp-12);padding-top:var(--sp-12);border-top:1px solid var(--line-strong, var(--line));display:flex;justify-content:space-between;align-items:center;gap:var(--sp-12);">
           <strong style="font-size:var(--fs-13);color:${expectedCashIsShortage ? 'var(--danger-ink)' : 'var(--ink)'};">${expectedCashIsShortage ? 'العجز النقدي المتوقع:' : 'النقدية المتوقع وجودها بالدرج:'}</strong>
@@ -4123,7 +4171,9 @@ function profitLossView() {
   const decimals = currencyDecimals(currency);
 
   let contentHtml = '';
-  if (report) {
+  if (state.reportError) {
+    contentHtml = renderInlineErrorState(state.reportError, 'data-retry-pl');
+  } else if (report) {
     const directExpAmt = BigInt(report.profitLoss.directExpenses.amount);
     const monthlyExpAmt = BigInt(report.profitLoss.monthlyExpenses.amount);
     const totalExpAmt = directExpAmt + monthlyExpAmt;
@@ -4282,7 +4332,7 @@ function profitLossView() {
 
       <section class="panel compact-panel" style="margin-top:var(--sp-12);">
         <div class="panel-heading"><div><h3>مدفوعات التجار خلال الفترة</h3><p>الدفعات الابتدائية والأقساط والتعديلات المسجلة في الدفاتر</p></div><span class="status-pill">إجمالي الفترة: ${money(report.supplierPayments?.totalPaid)}</span></div>
-        ${(report.supplierPayments?.items ?? []).length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>التاريخ</th><th>التاجر</th><th>رقم الفاتورة</th><th>نوع الدفعة</th><th>طريقة الدفع</th><th>المسؤول</th><th>المبلغ</th></tr></thead><tbody>${report.supplierPayments.items.map((item) => `<tr><td>${escapeHtml(String(item.paidAt ?? '').slice(0, 10))}</td><td>${escapeHtml(item.supplierName ?? 'تاجر')}</td><td><span class="invoice-number-chip"><bdi dir="ltr">#${escapeHtml(item.invoiceNumber ?? '')}</bdi></span></td><td>${item.type === 'INITIAL' ? 'دفعة أولى' : item.type === 'REVERSAL' ? 'عكس دفعة' : 'قسط'}</td><td>${methodLabel(item.paymentMethod === 'BANK_TRANSFER' ? 'OTHER' : item.paymentMethod)}</td><td>${escapeHtml(item.actorName ?? 'المسؤول')}</td><td class="table-total">${money(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مدفوعات للتجار خلال هذه الفترة.</div>'}
+        ${(report.supplierPayments?.items ?? []).length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>التاريخ</th><th>التاجر</th><th>رقم الفاتورة</th><th>نوع الدفعة</th><th>طريقة الدفع</th><th>المسؤول</th><th>المبلغ</th></tr></thead><tbody>${report.supplierPayments.items.map((item) => `<tr><td>${escapeHtml(item.paidAt ? localDateIso(new Date(item.paidAt)) : '')}</td><td>${escapeHtml(item.supplierName ?? 'تاجر')}</td><td><span class="invoice-number-chip"><bdi dir="ltr">#${escapeHtml(item.invoiceNumber ?? '')}</bdi></span></td><td>${item.type === 'INITIAL' ? 'دفعة أولى' : item.type === 'REVERSAL' ? 'عكس دفعة' : 'قسط'}</td><td>${methodLabel(item.paymentMethod === 'BANK_TRANSFER' ? 'OTHER' : item.paymentMethod)}</td><td>${escapeHtml(item.actorName ?? 'المسؤول')}</td><td class="table-total">${money(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مدفوعات للتجار خلال هذه الفترة.</div>'}
         ${(() => {
           const supLimit = report.pagination?.supplierLimit ?? report.pagination?.limit ?? 100;
           const supOffset = report.pagination?.supplierOffset ?? 0;
@@ -4389,16 +4439,21 @@ function topProductsView() {
   }
   const expectedStockProfitMinor = totalStockRetailMinor> totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
 
+  const canViewCogs = Boolean(state.data.capabilities.canViewCogs);
+  const totalSoldCount = Number(stats?.totalSoldProductsCount ?? products.length);
+  const totalPurchasedCount = Number(stats?.totalPurchasedProductsCount ?? mostPurchased.length);
+  const totalVariantsCount = Number(stats?.totalVariantsCount ?? topVariants.length);
+
   const mostPurchasedBlock = `
     <section class="panel panel-flat-table">
-      <div class="panel-heading"><div><h3>أكثر الموديلات والمنتجات التي طلبناها من التجار وجاءت</h3></div><span class="status-pill status-complete"><bdi>${mostPurchased.length}</bdi> موديل وارد</span></div>
-      ${mostPurchased.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل / المنتج</th><th class="col-secondary">الكود</th><th class="num">المطلوب</th><th class="num col-secondary">مرتجع</th><th class="num">المستلم</th><th class="num col-secondary">الفواتير</th><th class="table-total">متوسط التكلفة</th><th class="table-total">إجمالي الشراء</th></tr></thead><tbody>${mostPurchased.map((item, idx) => `<tr><td class="num"><bdi>${idx + 1}</bdi></td><td><strong>${escapeHtml(item.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(item.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${item.unitsOrdered}</bdi></strong></td><td class="num col-secondary"><bdi>${item.returnedUnits}</bdi></td><td class="num"><strong><bdi>${item.netUnitsReceived}</bdi></strong></td><td class="num col-secondary"><bdi>${item.invoiceCount}</bdi></td><td class="table-total"><bdi>${money(item.avgUnitCost)}</bdi></td><td class="table-total"><bdi>${money(item.totalCost)}</bdi></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد فواتير مشتريات مسجلة في هذه الفترة.</div>'}
+      <div class="panel-heading"><div><h3>أكثر الموديلات والمنتجات التي طلبناها من التجار وجاءت</h3></div><span class="status-pill status-complete"><bdi>${mostPurchased.length < totalPurchasedCount ? `${mostPurchased.length} من أصل ${totalPurchasedCount}` : totalPurchasedCount}</bdi> موديل وارد</span></div>
+      ${mostPurchased.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل / المنتج</th><th class="col-secondary">الكود</th><th class="num">المطلوب</th><th class="num col-secondary">مرتجع</th><th class="num">المستلم</th><th class="num col-secondary">الفواتير</th>${canViewCogs ? '<th class="table-total">متوسط التكلفة</th><th class="table-total">إجمالي الشراء</th>' : ''}</tr></thead><tbody>${mostPurchased.map((item, idx) => `<tr><td class="num"><bdi>${idx + 1}</bdi></td><td><strong>${escapeHtml(item.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(item.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${item.unitsOrdered}</bdi></strong></td><td class="num col-secondary"><bdi>${item.returnedUnits}</bdi></td><td class="num"><strong><bdi>${item.netUnitsReceived}</bdi></strong></td><td class="num col-secondary"><bdi>${item.invoiceCount}</bdi></td>${canViewCogs ? `<td class="table-total"><bdi>${money(item.avgUnitCost)}</bdi></td><td class="table-total"><bdi>${money(item.totalCost)}</bdi></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد فواتير مشتريات مسجلة في هذه الفترة.</div>'}
     </section>`;
 
   const topSellingBlock = `
     <section class="panel panel-flat-table">
-      <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3></div><span class="status-pill status-complete"><bdi>${products.length}</bdi> موديل مباع</span></div>
-      ${products.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل</th><th class="col-secondary">الكود</th><th class="num">المباع</th><th class="num col-secondary">الفواتير</th><th class="table-total">المبيعات</th><th class="table-total col-secondary">التكلفة</th><th class="table-total">الربح</th><th class="num">الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td class="num"><bdi>${index + 1}</bdi></td><td><strong>${escapeHtml(product.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${product.unitsSold}</bdi></strong></td><td class="num col-secondary"><bdi>${product.orderCount}</bdi></td><td class="table-total"><bdi>${money(product.netRevenue)}</bdi></td><td class="table-total col-secondary"><bdi>${product.cogs && BigInt(product.cogs.amount)> 0n ? money(product.cogs) : '—'}</bdi></td><td class="table-total"><bdi>${product.grossProfit ? money(product.grossProfit) : '—'}</bdi></td><td class="num"><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent)>= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}"><bdi>${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</bdi></span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
+      <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3></div><span class="status-pill status-complete"><bdi>${products.length < totalSoldCount ? `${products.length} من أصل ${totalSoldCount}` : totalSoldCount}</bdi> موديل مباع</span></div>
+      ${products.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل</th><th class="col-secondary">الكود</th><th class="num">المباع</th><th class="num col-secondary">الفواتير</th><th class="table-total">المبيعات</th>${canViewCogs ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">الربح</th><th class="num">الهامش</th>' : ''}</tr></thead><tbody>${products.map((product, index) => `<tr><td class="num"><bdi>${index + 1}</bdi></td><td><strong>${escapeHtml(product.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${product.unitsSold}</bdi></strong></td><td class="num col-secondary"><bdi>${product.orderCount}</bdi></td><td class="table-total"><bdi>${money(product.netRevenue)}</bdi></td>${canViewCogs ? `<td class="table-total col-secondary"><bdi>${product.cogs && BigInt(product.cogs.amount)> 0n ? money(product.cogs) : '—'}</bdi></td><td class="table-total"><bdi>${product.grossProfit ? money(product.grossProfit) : '—'}</bdi></td><td class="num"><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent)>= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}"><bdi>${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</bdi></span></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
     </section>`;
 
   const sizesColorsBlock = `
@@ -4412,7 +4467,7 @@ function topProductsView() {
         ${topColors.length ? `<div class="stat-bars-stack analytics-scroll-box">${topColors.map((item) => `<div class="stat-bar-row"><div class="stat-bar-label"><span>لون <strong>${escapeHtml(item.color)}</strong></span><strong>${item.unitsSold} قطعة</strong></div><div class="stat-bar-track"><i class="bar-fill-teal" style="width:${Math.max(6, Number((BigInt(item.unitsSold) * 100n) / maxColorUnits))}%"></i></div></div>`).join('')}</div>` : '<div class="empty-row">تظهر إحصائيات الألوان فور بيع موديلات بألوان.</div>'}
       </section>
     </div>
-    ${topVariants.length ? `<section class="panel compact-panel"><div class="panel-heading"><div><h3>أعلى التركيبات (لون × مقاس) مبيعًا</h3><p>أكثر الألوان والمقاسات حركة بالقطعة وإجمالي المبيعات</p></div></div><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th></tr></thead><tbody>${topVariants.slice(0, 12).map((v, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(v.productName)}</strong></td><td><span class="model-chip model-chip-size">${escapeHtml(v.label)}</span></td><td><span class="sku-code">${escapeHtml(v.sku)}</span></td><td><strong>${v.unitsSold}</strong> قطعة</td><td class="table-total">${money(v.netRevenue)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+    ${topVariants.length ? `<section class="panel compact-panel"><div class="panel-heading"><div><h3>أعلى التركيبات (لون × مقاس) مبيعًا</h3><p>أكثر الألوان والمقاسات حركة بالقطعة وإجمالي المبيعات</p></div><span class="status-pill status-complete"><bdi>${Math.min(12, topVariants.length) < totalVariantsCount ? `${Math.min(12, topVariants.length)} من أصل ${totalVariantsCount}` : totalVariantsCount}</bdi> تركيبة</span></div><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th></tr></thead><tbody>${topVariants.slice(0, 12).map((v, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(v.productName)}</strong></td><td><span class="model-chip model-chip-size">${escapeHtml(v.label)}</span></td><td><span class="sku-code">${escapeHtml(v.sku)}</span></td><td><strong>${v.unitsSold}</strong> قطعة</td><td class="table-total">${money(v.netRevenue)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
 
   const suppliersBlock = state.data.capabilities.canViewAccounting ? `
     <section class="panel compact-panel">
@@ -4422,11 +4477,11 @@ function topProductsView() {
 
   const inventoryHealthBlock = `
     <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>تقييم المخزون الحالي والأصناف الراكدة</h3><p>القيمة المالية للبضاعة الموجودة على الرف والربح المتوقع منها + الموديلات التي لم تتحرك</p></div></div>
+      <div class="panel-heading"><div><h3>تقييم المخزون الحالي والأصناف الراكدة</h3><p>${canViewCogs ? 'القيمة المالية للبضاعة الموجودة على الرف والربح المتوقع منها + الموديلات التي لم تتحرك' : 'الكميات والقيمة البيعية للبضاعة الموجودة على الرف + الموديلات التي لم تتحرك'}</p></div></div>
       <div class="compact-kpi-grid">
         <article class="compact-kpi-card"><small>إجمالي القطع بالمخزن الآن</small><strong class="compact-kpi-value">${totalStockUnits} قطعة</strong><small>موزعة على ${catalogProducts.length} موديل أساسي</small></article>
-        <article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بمتوسط سعر الشراء</small></article>
-        <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong><small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small></article>
+        ${canViewCogs ? `<article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بمتوسط سعر الشراء</small></article>` : ''}
+        <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong>${canViewCogs ? `<small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small>` : '<small>حسب أسعار البيع الحالية</small>'}</article>
         <article class="compact-kpi-card"><small>موديلات راكدة (لم تُبع في الفترة)</small><strong class="compact-kpi-value">${dormantProducts.length} موديل</strong><small>موديلات بها نواقص: ${state.data.lowStock.length}</small></article>
       </div>
       ${dormantProducts.length ? `<p style="margin:var(--sp-12) 0 var(--sp-8);font-size:var(--fs-13);color:var(--muted);">عرض ${Math.min(10, dormantProducts.length)} من أصل ${dormantProducts.length} موديل راكد</p><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>الموديل الراكد في الفترة</th><th>كود الموديل</th><th>الرصيد الحالي بالمخزن</th><th>عدد المقاسات/الألوان</th></tr></thead><tbody>${dormantProducts.slice(0, 10).map((p) => { const activeVars = p.variants.filter((v) => v.isActive); const stock = activeVars.reduce((s, v) => s + BigInt(v.quantity), 0n); return `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td><span class="sku-code">${escapeHtml(p.sku)}</span></td><td><strong>${stock}</strong> قطعة</td><td>${activeVars.length} تركيبة</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">كل الموديلات المسجلة تحركت وحققت مبيعات في هذه الفترة!</div>'}
@@ -4516,6 +4571,7 @@ function buildSmoothAreaPaths(points, baseY) {
 }
 
 function growthForecastWidget(forecast, currency) {
+  if (state.growthForecastError) return renderInlineErrorState(state.growthForecastError, 'data-retry-growth');
   if (!forecast) return '';
   const decimals = currencyDecimals(currency);
   const format = (v) => money({ amount: v, currency, decimals });
@@ -4856,12 +4912,17 @@ async function loadGrowthForecast(year = null, month = null) {
   if (state.growthForecastKey === key && state.growthForecast) return state.growthForecast;
   try {
     state.growthForecastKey = key;
+    state.growthForecastError = null;
     const result = await api(`/api/reports/growth-forecast?${query.toString()}`);
     state.growthForecast = result;
     render();
     return result;
-  } catch {
+  } catch (error) {
     state.growthForecastKey = null;
+    state.growthForecast = null;
+    state.growthForecastError = error?.message || 'تعذر تحميل تحليل النمو الشهري';
+    toast(state.growthForecastError, 'error');
+    render();
     return null;
   }
 }
@@ -4883,12 +4944,13 @@ async function loadFinancialMap(preset = state.financialMapRange || 'today', opt
   if (to) query.set('to', to);
 
   const key = `${storeId}:${from}:${to}`;
-  if (!append && offset === 0 && state.financialMapKey === key && state.financialMap) return state.financialMap;
+  if (!append && offset === 0 && state.financialMapKey === key && state.financialMap && !state.financialMapError) return state.financialMap;
 
   try {
     state.financialMapKey = key;
-    if (!(customFrom && customTo)) state.financialMapRange = preset;
+    state.financialMapError = null;
     const result = await api(`/api/reports/financial-map?${query.toString()}`);
+    if (!(customFrom && customTo)) state.financialMapRange = preset;
     if (append && state.financialMap) {
       state.financialMap = {
         ...result,
@@ -4900,8 +4962,13 @@ async function loadFinancialMap(preset = state.financialMapRange || 'today', opt
     render();
     return state.financialMap;
   } catch (e) {
-    if (!append) state.financialMapKey = null;
+    if (!append) {
+      state.financialMapKey = null;
+      state.financialMap = null;
+      state.financialMapError = e?.message || 'تعذر تحميل المسار المالي';
+    }
     toast(e.message, 'error');
+    render();
     return null;
   }
 }
@@ -4912,6 +4979,9 @@ function financialMapView() {
   const decimals = currencyDecimals(currency);
   const format = (value) => money({ amount: value, currency, decimals });
 
+  if (state.financialMapError) {
+    return renderInlineErrorState(state.financialMapError, 'data-retry-finmap');
+  }
   if (!mapData) {
     void loadFinancialMap();
     return `<section class="panel products-panel">${renderTableSkeleton(6)}</section>`;
@@ -5034,10 +5104,11 @@ function financialMapView() {
                   flowColor = 'var(--accent)';
                   flowHtml = `فاتورة <bdi dir="ltr" style="display:inline-block;">${format(item.billAmount ?? '0')}</bdi>`;
                 } else if (item.type === 'SUPPLIER_PAYMENT') {
-                  badgeClass = 'fm-supplier';
-                  badgeIcon = '-';
-                  flowColor = 'var(--danger-ink)';
-                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
+                  const isReversalIn = BigInt(item.amountIn || '0') > 0n;
+                  badgeClass = isReversalIn ? 'fm-sale' : 'fm-supplier';
+                  badgeIcon = isReversalIn ? '+' : '-';
+                  flowColor = isReversalIn ? 'var(--success-ink)' : 'var(--danger-ink)';
+                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">${isReversalIn ? '+' : '-'}${format(isReversalIn ? item.amountIn : item.amountOut)}</bdi>`;
                 } else if (item.type === 'SUPPLIER_RETURN') {
                   badgeClass = 'fm-purchase';
                   badgeIcon = '↺';
@@ -5049,10 +5120,11 @@ function financialMapView() {
                   flowColor = 'var(--success-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
                 } else if (item.type === 'OPENING_BALANCE') {
-                  badgeClass = 'fm-sale';
-                  badgeIcon = '+';
-                  flowColor = 'var(--success-ink)';
-                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
+                  const isNegativeOut = BigInt(item.amountOut || '0') > 0n;
+                  badgeClass = isNegativeOut ? 'fm-expense' : 'fm-sale';
+                  badgeIcon = isNegativeOut ? '-' : '+';
+                  flowColor = isNegativeOut ? 'var(--danger-ink)' : 'var(--success-ink)';
+                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">${isNegativeOut ? '-' : '+'}${format(isNegativeOut ? item.amountOut : item.amountIn)}</bdi>`;
                 } else if (item.type === 'EXPENSE') {
                   badgeClass = 'fm-expense';
                   badgeIcon = '-';
@@ -5144,10 +5216,35 @@ function financialMapView() {
   `;
 }
 
+async function loadMonthlyDirectExpenses(storeId, year, month) {
+  const days = new Date(year, month, 0).getDate();
+  const ym = `${year}-${String(month).padStart(2, '0')}`;
+  const from = `${ym}-01`;
+  const to = `${ym}-${String(days).padStart(2, '0')}`;
+  const key = `${storeId}:${ym}`;
+  if (state.monthlyDirectExpensesKey === key && !state.monthlyDirectExpensesError) return;
+  state.monthlyDirectExpensesKey = key;
+  state.monthlyDirectExpensesError = null;
+  try {
+    const res = await api(`/api/expenses?storeId=${encodeURIComponent(storeId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=200&offset=0`);
+    state.monthlyDirectExpenses = res.payload.expenses ?? [];
+    state.monthlyDirectExpensesTotal = Number(res.payload.total ?? state.monthlyDirectExpenses.length);
+    state.monthlyDirectExpensesTotalAmount = res.payload.totalAmount?.amount ?? '0';
+    render();
+  } catch (error) {
+    state.monthlyDirectExpensesKey = null;
+    state.monthlyDirectExpenses = null;
+    state.monthlyDirectExpensesTotal = 0;
+    state.monthlyDirectExpensesTotalAmount = null;
+    state.monthlyDirectExpensesError = error?.message || 'تعذر تحميل المصروفات المباشرة';
+    toast(state.monthlyDirectExpensesError, 'error');
+    render();
+  }
+}
+
 function expensesView() {
   const items = state.data.monthlyExpenses ?? [];
   const period = state.data.monthlyPeriod || { year: new Date().getFullYear(), month: new Date().getMonth() + 1 };
-  const allExpenses = state.data.expenses ?? [];
   const currency = state.data.company.currency;
   const decimals = currencyDecimals(currency);
   const format = (value) => money({ amount: value, currency, decimals });
@@ -5155,6 +5252,13 @@ function expensesView() {
   const currentYear = Number(period.year);
   const currentMonth = Number(period.month);
   const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
+  const expectedExpensesKey = `${state.data.selectedStoreId}:${currentYear}-${String(currentMonth).padStart(2, '0')}`;
+  if (state.monthlyDirectExpensesKey !== expectedExpensesKey && !state.monthlyDirectExpensesError) {
+    void loadMonthlyDirectExpenses(state.data.selectedStoreId, currentYear, currentMonth);
+  }
+  const hasServerDirectExpenses = state.monthlyDirectExpensesKey === expectedExpensesKey && Array.isArray(state.monthlyDirectExpenses);
+  const currentMonthExpenses = hasServerDirectExpenses ? state.monthlyDirectExpenses : [];
+  const directExpensesTotalCount = hasServerDirectExpenses ? Number(state.monthlyDirectExpensesTotal ?? currentMonthExpenses.length) : 0;
 
   const arabicMonths = [
     'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -5183,15 +5287,11 @@ function expensesView() {
   }
   const sortedMonths = Array.from(allMonthsMap.values()).sort((a, b) => (b.year - a.year) || (b.month - a.month));
 
-  // Filter direct expenses by current selected month
-  const monthPrefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}`;
-  const currentMonthExpenses = allExpenses.filter((e) => (e.date || '').startsWith(monthPrefix));
-
   const confirmed = items.filter((item) => item.actual);
   const due = confirmed.reduce((sum, item) => sum + BigInt(item.actual.remainingAmount.amount), 0n).toString();
   const accrued = confirmed.reduce((sum, item) => sum + BigInt(item.actual.amount.amount), 0n).toString();
   const totalPaid = confirmed.reduce((sum, item) => sum + BigInt(item.actual.paidAmount.amount), 0n).toString();
-  const totalDirectExpenses = currentMonthExpenses.reduce((sum, item) => sum + BigInt(item.amount.amount), 0n).toString();
+  const totalDirectExpenses = hasServerDirectExpenses ? String(state.monthlyDirectExpensesTotalAmount ?? '0') : null;
 
   return `
     <div class="page-heading-row">
@@ -5253,7 +5353,7 @@ function expensesView() {
         <div><small>الباقي غير المسدد</small><strong class="${BigInt(due)> 0n ? 'expense-val-rose' : 'expense-val-green'}"><bdi>${format(due)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
-        <div><small>المصروفات المباشرة المسجلة</small><strong class="key-figure"><bdi>${format(totalDirectExpenses)}</bdi></strong></div>
+        <div><small>المصروفات المباشرة المسجلة</small><strong class="key-figure"><bdi>${state.monthlyDirectExpensesError ? 'تعذر التحميل' : (totalDirectExpenses !== null ? format(totalDirectExpenses) : '…')}</bdi></strong></div>
       </div>
     </div>
 
@@ -5367,11 +5467,11 @@ function expensesView() {
     <section class="panel compact-panel expense-direct-panel">
       <div class="panel-heading">
         <div>
-          <h3>سجل المصروفات المباشرة لشهر ${monthName} (<bdi>${currentMonthExpenses.length}</bdi> مصروف)</h3>
+          <h3>سجل المصروفات المباشرة لشهر ${monthName} (<bdi>${currentMonthExpenses.length < directExpensesTotalCount ? `عرض ${currentMonthExpenses.length} من أصل ${directExpensesTotalCount}` : directExpensesTotalCount}</bdi> مصروف)</h3>
         </div>
       </div>
 
-      ${currentMonthExpenses.length ? `
+      ${state.monthlyDirectExpensesError ? renderInlineErrorState(state.monthlyDirectExpensesError, 'data-retry-expenses') : (currentMonthExpenses.length ? `
         <div class="table-scroll">
           <table class="compact-table">
             <thead>
@@ -5403,7 +5503,7 @@ function expensesView() {
           <strong>لا توجد مصروفات مباشرة مسجلة في شهر ${monthName}</strong>
           <p>اضغط على «+ إضافة مصروف» لتسجيل فاتورة كهرباء أو صيانة.</p>
         </div>
-      `}
+      `)}
     </section>
   `;
 }
@@ -8034,23 +8134,38 @@ async function fetchReturnsHistory(offset, append, button = null) {
     state.returnsHistory = append ? [...(state.returnsHistory ?? []), ...result.payload.returns] : result.payload.returns;
     state.returnsHistoryTotal = result.payload.total;
     state.returnsTotalAmount = result.payload.totalRefunds;
+    state.returnsHistoryError = null;
     state.returnsKey = requestKey;
     render();
   } catch (error) {
     state.returnsKey = null;
+    state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = error?.message || 'تعذر تحميل سجل المرتجعات';
     if (button) button.disabled = false;
     toast(error.message, 'error');
+    render();
   }
 }
 
 async function bindSalesHistory() {
   ensureSalesDefaultFilter();
+  document.querySelector('[data-retry-sales]')?.addEventListener('click', () => {
+    state.salesHistoryError = null;
+    state.salesSummaryKey = null;
+    void fetchSalesHistory(0, false);
+  });
+  document.querySelector('[data-retry-returns]')?.addEventListener('click', () => {
+    state.returnsHistoryError = null;
+    state.returnsKey = null;
+    void fetchReturnsHistory(0, false);
+  });
   const expectedKey = currentSalesFilterKey();
-  if (state.salesSummaryKey !== expectedKey || !state.salesSummary) {
+  if ((state.salesSummaryKey !== expectedKey || !state.salesSummary) && !state.salesHistoryError) {
     state.salesSummaryKey = expectedKey;
     void fetchSalesHistory(0, false);
   }
-  if (state.returnsKey !== expectedKey) {
+  if (state.returnsKey !== expectedKey && !state.returnsHistoryError) {
     state.returnsKey = expectedKey;
     void fetchReturnsHistory(0, false);
   }
@@ -8064,9 +8179,12 @@ async function bindSalesHistory() {
       state.salesTo = range.to;
       state.salesHistory = [];
       state.salesHistoryTotal = 0;
+      state.salesHistoryError = null;
       state.salesSummary = null;
       state.salesSummaryKey = currentSalesFilterKey();
       state.returnsHistory = [];
+      state.returnsHistoryTotal = 0;
+      state.returnsHistoryError = null;
       state.returnsKey = currentSalesFilterKey();
       await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
     });
@@ -8093,9 +8211,12 @@ async function bindSalesHistory() {
     state.salesTo = to;
     state.salesHistory = [];
     state.salesHistoryTotal = 0;
+    state.salesHistoryError = null;
     state.salesSummary = null;
     state.salesSummaryKey = currentSalesFilterKey();
     state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = null;
     state.returnsKey = currentSalesFilterKey();
     await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
   });
@@ -8107,9 +8228,12 @@ async function bindSalesHistory() {
     state.salesTo = '';
     state.salesHistory = [];
     state.salesHistoryTotal = 0;
+    state.salesHistoryError = null;
     state.salesSummary = null;
     state.salesSummaryKey = currentSalesFilterKey();
     state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = null;
     state.returnsKey = currentSalesFilterKey();
     await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
   });
@@ -8148,6 +8272,7 @@ async function fetchSalesHistory(offset, append, button = null) {
     const result = await api(`/api/sales?${params.toString()}`);
     state.salesHistory = append ? [...(state.salesHistory ?? []), ...result.payload.sales] : result.payload.sales;
     state.salesHistoryTotal = result.payload.total;
+    state.salesHistoryError = null;
     if (result.payload.summary) {
       state.salesSummary = result.payload.summary;
       state.salesSummaryKey = requestKey;
@@ -8155,8 +8280,15 @@ async function fetchSalesHistory(offset, append, button = null) {
     render();
   } catch (error) {
     state.salesSummaryKey = null;
+    if (!append) {
+      state.salesSummary = null;
+      state.salesHistory = [];
+      state.salesHistoryTotal = 0;
+      state.salesHistoryError = error?.message || 'تعذر تحميل سجل المبيعات';
+    }
     toast(error.message, 'error');
     if (button) button.disabled = false;
+    render();
   }
 }
 
@@ -8872,10 +9004,17 @@ function bindMonthlyExpenses() {
     'تم إضافة الالتزام وتثبيت مبلغه بنجاح');
   });
 
+  document.querySelector('[data-retry-expenses]')?.addEventListener('click', () => {
+    state.monthlyDirectExpensesError = null;
+    state.monthlyDirectExpensesKey = null;
+    render();
+  });
+
   document.querySelectorAll('.edit-obligation-btn').forEach((button) => button.addEventListener('click', (event) => {
     event.stopPropagation();
     const obligationId = button.dataset.obligation;
-    const item = (state.data.monthlyExpenses?.items ?? []).find((entry) => entry.id === obligationId);
+    const obligationsList = Array.isArray(state.data.monthlyExpenses) ? state.data.monthlyExpenses : (state.data.monthlyExpenses?.items ?? []);
+    const item = obligationsList.find((entry) => entry.id === obligationId);
     if (!item) return;
     const categoryCodeByName = {
       'إيجار المحل': 'RENT',
@@ -9197,14 +9336,23 @@ function bindShell() {
     render();
   }));
   document.querySelector('#store-select')?.addEventListener('change', async (event) => {
+    const selectEl = event.currentTarget;
+    const previousStoreId = state.data?.selectedStoreId ?? '';
     try {
       invalidateFinancialCaches();
       state.salesHistoryTotal = 0;
+      state.monthlyDirectExpensesKey = null;
+      state.monthlyDirectExpenses = null;
+      state.monthlyDirectExpensesError = null;
       resetStocktakeUiState();
-      await loadData(event.target.value);
+      await loadData(selectEl.value);
       restorePendingCheckoutForStore();
       render();
-    } catch (error) { toast(error.message, 'error'); }
+    } catch (error) {
+      selectEl.value = previousStoreId;
+      toast(error.message, 'error');
+      render();
+    }
   });
   document.querySelector('#change-password')?.addEventListener('click', () => { closeAccountMenu(); showChangePasswordModal(); });
   const accountMenu = document.querySelector('#account-menu');
@@ -10364,12 +10512,31 @@ function bindProfitLoss() {
         supplierLimit: '50',
       });
       state.report = await api(`/api/reports/profit-loss?${query}`);
+      state.reportError = null;
       render();
     } catch (error) {
       state.reportKey = null;
+      state.report = null;
+      state.reportError = error?.message || 'تعذر تحميل تقرير الأرباح والخسائر';
       toast(error.message, 'error');
+      render();
     }
   };
+  document.querySelector('[data-retry-pl]')?.addEventListener('click', () => {
+    state.reportError = null;
+    state.reportKey = null;
+    void load(state.reportFrom ?? today, state.reportTo ?? today, state.reportExpenseOffset ?? 0, state.reportSupplierOffset ?? 0);
+  });
+  document.querySelector('[data-retry-finmap]')?.addEventListener('click', () => {
+    state.financialMapError = null;
+    state.financialMapKey = null;
+    void loadFinancialMap();
+  });
+  document.querySelector('[data-retry-growth]')?.addEventListener('click', () => {
+    state.growthForecastError = null;
+    state.growthForecastKey = null;
+    void loadGrowthForecast();
+  });
   document.querySelectorAll('[data-pl-range]').forEach((btn) => btn.addEventListener('click', () => {
     state.plRange = btn.dataset.plRange;
     const range = computePresetRange(btn.dataset.plRange);
@@ -12172,7 +12339,7 @@ function stocktakeView() {
       <article class="kpi-card">
         <div class="kpi-head"><span>أصناف متطابقة تمامًا</span></div>
         <div class="kpi-value" id="stk-kpi-matched">${session.blindHidden ? 'مخفي' : session.matchedLines}</div>
-        <small class="kpi-note">${session.blindHidden ? 'مخفي أثناء وضع الجرد الأعمى' : 'الفعلي مطابق للرصيد الدفتري 100%'}</small>
+        <small class="kpi-note">${session.blindHidden ? 'مخفي أثناء وضع الجرد الأعمى' : (Number(session.skippedLines ?? 0) > 0 ? `الفعلي مطابق للرصيد الدفتري · تم تخطيها بدون عدّ: ${session.skippedLines}` : 'الفعلي مطابق للرصيد الدفتري 100%')}</small>
       </article>
       <article class="kpi-card">
         <div class="kpi-head"><span>أصناف بها فروقات</span></div>
