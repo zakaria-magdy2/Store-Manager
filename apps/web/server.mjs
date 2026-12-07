@@ -1477,15 +1477,41 @@ function parseShiftStartMinutes(shiftStartTime) {
   return hh * 60 + mm;
 }
 
-function evaluateAttendanceTimestamp(createdAtIso, shiftStartTime, lateGraceMinutes, tzOffsetMinutes) {
+function evaluateAttendanceTimestamp(createdAtIso, shiftStartTime, lateGraceMinutes, tzOffsetMinutes = null, timeZone = companyConfig.timezone) {
   const utcMs = Date.parse(createdAtIso);
   if (Number.isNaN(utcMs)) return null;
-  const shifted = new Date(utcMs - tzOffsetMinutes * 60000);
-  const year = shifted.getUTCFullYear();
-  const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(shifted.getUTCDate()).padStart(2, '0');
-  const hour = shifted.getUTCHours();
-  const minute = shifted.getUTCMinutes();
+  let year;
+  let month;
+  let day;
+  let hour;
+  let minute;
+  const explicitOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  if (explicitOffset !== null) {
+    const shifted = new Date(utcMs - explicitOffset * 60000);
+    year = shifted.getUTCFullYear();
+    month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    day = String(shifted.getUTCDate()).padStart(2, '0');
+    hour = shifted.getUTCHours();
+    minute = shifted.getUTCMinutes();
+  } else {
+    const safeTz = resolveValidTimeZone(timeZone);
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: safeTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(utcMs)).map((part) => [part.type, part.value]),
+    );
+    year = Number.parseInt(parts.year, 10);
+    month = parts.month;
+    day = parts.day;
+    hour = Number.parseInt(parts.hour, 10);
+    minute = Number.parseInt(parts.minute, 10);
+  }
   const dateStr = `${year}-${month}-${day}`;
   const arrivalMinutes = hour * 60 + minute;
   const arrivalTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -4590,21 +4616,62 @@ async function growthForecastReport(ctx, url) {
     WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED' AND s.created_at >= ? AND s.created_at < ?
   `).get(ctx.tenantId, storeId, prevMonthBounds.startIso, prevMonthBounds.endExclusiveIso);
 
-  const allReturnsRows = rawDb.prepare(`
-    SELECT cr.created_at AS createdAt,
-      COALESCE(cr.refund_amount, 0) AS refunds,
-      COALESCE((SELECT SUM(cri.cost_amount) FROM customer_return_items cri WHERE cri.tenant_id = cr.tenant_id AND cri.return_id = cr.id), 0) AS returnedCost
-    FROM customer_returns cr
-    WHERE cr.tenant_id = ? AND cr.store_id = ?
-  `).all(ctx.tenantId, storeId);
+  // Build tenant-timezone month buckets covering all recorded sales/returns + recent 6 months + selected/previous months
+  const salesRangeRow = rawDb.prepare(`
+    SELECT MIN(created_at) AS minAt, MAX(created_at) AS maxAt
+    FROM sales
+    WHERE tenant_id = ? AND store_id = ? AND status = 'COMPLETED'
+  `).get(ctx.tenantId, storeId);
+  const returnsRangeRow = rawDb.prepare(`
+    SELECT MIN(created_at) AS minAt, MAX(created_at) AS maxAt
+    FROM customer_returns
+    WHERE tenant_id = ? AND store_id = ?
+  `).get(ctx.tenantId, storeId);
+
+  const monthKeysSet = new Set([curPrefix, prevPrefix]);
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(realCurrentYear, realCurrentMonth - 1 - i, 1));
+    monthKeysSet.add(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  const rangeTimestamps = [salesRangeRow?.minAt, salesRangeRow?.maxAt, returnsRangeRow?.minAt, returnsRangeRow?.maxAt].filter(Boolean);
+  if (rangeTimestamps.length > 0) {
+    const yms = rangeTimestamps.map((ts) => businessDateInTimeZone(new Date(ts), safeTz).slice(0, 7)).sort();
+    const [minY, minM] = yms[0].split('-').map(Number);
+    const [maxY, maxM] = yms[yms.length - 1].split('-').map(Number);
+    let y = minY;
+    let m = minM;
+    while (y < maxY || (y === maxY && m <= maxM)) {
+      monthKeysSet.add(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+  }
+  const monthBoundsList = Array.from(monthKeysSet).sort().map((ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const b = monthIsoBounds(y, m);
+    return { ym, startIso: b.startIso, endExclusiveIso: b.endExclusiveIso };
+  });
+  const ctePlaceholders = monthBoundsList.map(() => '(?, ?, ?)').join(', ');
+  const cteArgs = monthBoundsList.flatMap((b) => [b.ym, b.startIso, b.endExclusiveIso]);
+
+  const returnsMonthsRows = rawDb.prepare(`
+    WITH months(ym, start_iso, end_iso) AS (VALUES ${ctePlaceholders})
+    SELECT m.ym AS yearMonth,
+      COALESCE(SUM(cr.refund_amount), 0) AS refunds,
+      COALESCE(SUM((SELECT SUM(cri.cost_amount) FROM customer_return_items cri WHERE cri.tenant_id = cr.tenant_id AND cri.return_id = cr.id)), 0) AS returnedCost
+    FROM months m
+    INNER JOIN customer_returns cr
+      ON cr.tenant_id = ? AND cr.store_id = ?
+      AND cr.created_at >= m.start_iso AND cr.created_at < m.end_iso
+    GROUP BY m.ym
+  `).all(...cteArgs, ctx.tenantId, storeId);
   const returnsByYm = new Map();
-  for (const r of allReturnsRows) {
-    if (!r.createdAt) continue;
-    const ym = businessDateInTimeZone(new Date(r.createdAt), safeTz).slice(0, 7);
-    const existing = returnsByYm.get(ym) ?? { refunds: 0n, returnedCost: 0n };
-    existing.refunds += BigInt(r.refunds ?? 0);
-    existing.returnedCost += BigInt(r.returnedCost ?? 0);
-    returnsByYm.set(ym, existing);
+  for (const r of returnsMonthsRows) {
+    if (!r.yearMonth) continue;
+    returnsByYm.set(r.yearMonth, {
+      refunds: BigInt(r.refunds ?? 0),
+      returnedCost: BigInt(r.returnedCost ?? 0),
+    });
   }
   const curRet = returnsByYm.get(curPrefix) ?? { refunds: 0n, returnedCost: 0n };
   const prevRet = returnsByYm.get(prevPrefix) ?? { refunds: 0n, returnedCost: 0n };
@@ -4649,25 +4716,21 @@ async function growthForecastReport(ctx, url) {
   const nextMonthYear = currentMonth === 12 ? currentYear + 1 : currentYear;
   const nextMonthName = `${arMonths[nextMonthIdx]} ${nextMonthYear}`;
 
-  // Monthly archive query: all completed sales bucketed in tenant timezone
-  const allSalesRows = rawDb.prepare(`
-    SELECT s.created_at AS createdAt,
-      COALESCE((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS revenue,
-      COALESCE((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS profit
-    FROM sales s
-    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
-  `).all(ctx.tenantId, storeId);
-  const salesByYm = new Map();
-  for (const sRow of allSalesRows) {
-    if (!sRow.createdAt) continue;
-    const ym = businessDateInTimeZone(new Date(sRow.createdAt), safeTz).slice(0, 7);
-    const agg = salesByYm.get(ym) ?? { yearMonth: ym, salesCount: 0, revenue: 0n, profit: 0n };
-    agg.salesCount += 1;
-    agg.revenue += BigInt(sRow.revenue ?? 0);
-    agg.profit += BigInt(sRow.profit ?? 0);
-    salesByYm.set(ym, agg);
-  }
-  const salesMonthsRows = Array.from(salesByYm.values());
+  // Monthly archive query: SQL GROUP BY on tenant-timezone month bounds
+  const salesMonthsRows = rawDb.prepare(`
+    WITH months(ym, start_iso, end_iso) AS (VALUES ${ctePlaceholders})
+    SELECT m.ym AS yearMonth,
+      COUNT(s.id) AS salesCount,
+      COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) AS revenue,
+      COALESCE(SUM((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) AS profit
+    FROM months m
+    INNER JOIN sales s
+      ON s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
+      AND s.created_at >= m.start_iso AND s.created_at < m.end_iso
+    GROUP BY m.ym
+    ORDER BY m.ym DESC
+  `).all(...cteArgs, ctx.tenantId, storeId);
+  const salesByYm = new Set(salesMonthsRows.map((r) => r.yearMonth));
 
   const monthMap = new Map();
   // Ensure recent 6 months are always represented
@@ -4688,8 +4751,8 @@ async function growthForecastReport(ctx, url) {
     if (!row.yearMonth) continue;
     const [yStr, mStr] = row.yearMonth.split('-');
     const ret = returnsByYm.get(row.yearMonth) ?? { refunds: 0n, returnedCost: 0n };
-    const netRev = row.revenue - ret.refunds;
-    const netProf = row.profit - ret.refunds + ret.returnedCost;
+    const netRev = BigInt(row.revenue || 0) - ret.refunds;
+    const netProf = BigInt(row.profit || 0) - ret.refunds + ret.returnedCost;
     monthMap.set(row.yearMonth, {
       yearMonth: row.yearMonth,
       year: Number(yStr),
@@ -5039,7 +5102,6 @@ async function currentData(ctx, url) {
         remainingAmount: moneyJson(Money.fromMinor(amount - paid, actual.currency)), status: actual.status,
         payments: payments.map((item) => ({ id: item.id, amount: moneyJson(Money.fromMinor(BigInt(item.amount), item.currency)), method: item.payment_method, referenceNumber: item.reference_number, paidAt: item.expense_date })) } : null };
   });
-  const tzOffsetMinutes = normalizeTzOffsetMinutes(url.searchParams.get('tzOffset'));
   const todayBounds = localDayUtcBounds(Date.now(), null, companyConfig.timezone);
   const todaySalesRow = canViewSales ? rawDbData.prepare(`
     SELECT COUNT(id) AS cnt,
@@ -5103,7 +5165,8 @@ async function currentData(ctx, url) {
       r.createdAt,
       targetUser?.shiftStartTime ?? null,
       targetUser?.lateGraceMinutes ?? 0,
-      tzOffsetMinutes,
+      null,
+      companyConfig.timezone,
     );
     todayAttendanceMap.set(r.userId, {
       userId: r.userId,
@@ -5484,7 +5547,7 @@ async function handleApi(req, res, url) {
     let supplierRetVarianceMinor = 0n;
     let invAdjLossMinor = 0n;
     let shiftVarLossMinor = 0n;
-    if (!search && (canViewCogs || canViewAccounting)) {
+    if (canViewCogs || canViewAccounting) {
       const jeConds = ['je.tenant_id = ?', 'je.store_id = ?', "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')"];
       const jeArgs = [ctx.tenantId, storeId];
       if (bounds) {
@@ -5504,14 +5567,14 @@ async function handleApi(req, res, url) {
       for (const jr of jeAggRows) {
         const net = BigInt(jr.netMinor ?? 0);
         if (jr.sourceType === 'SUPPLIER_RETURN' && jr.code === '5090') supplierRetVarianceMinor += net;
-        else if (jr.sourceType === 'ADJUSTMENT' && jr.code === '5090') invAdjLossMinor += net;
-        else if (jr.sourceType === 'SESSION_CLOSING') {
+        else if (!search && jr.sourceType === 'ADJUSTMENT' && jr.code === '5090') invAdjLossMinor += net;
+        else if (!search && jr.sourceType === 'SESSION_CLOSING') {
           if (jr.code === '6095' || jr.code === '6090') shiftVarLossMinor += net;
           else if (jr.code === '4010') shiftVarLossMinor += net;
         }
       }
     }
-    const cogsMinor = BigInt(aggSales?.gross_cogs ?? 0) - summaryReturnedCost;
+    const cogsMinor = BigInt(aggSales?.gross_cogs ?? 0) - summaryReturnedCost + supplierRetVarianceMinor;
     const grossProfitMinor = netSalesMinor - cogsMinor;
 
     let directExpMinor = 0n;
@@ -5535,7 +5598,7 @@ async function handleApi(req, res, url) {
       }
     }
     const totalExpensesMinor = directExpMinor + monthlyExpMinor;
-    const operatingProfitMinor = grossProfitMinor - supplierRetVarianceMinor - totalExpensesMinor - invAdjLossMinor - shiftVarLossMinor;
+    const operatingProfitMinor = grossProfitMinor - totalExpensesMinor - invAdjLossMinor - shiftVarLossMinor;
     const toMoneySummary = (minor) => moneyJson(Money.fromMinor(minor, currency));
 
     return json(res, 200, {

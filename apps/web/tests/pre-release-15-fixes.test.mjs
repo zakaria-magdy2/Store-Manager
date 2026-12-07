@@ -625,8 +625,8 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
         storeId: env.storeId,
         idempotencyKey: randomUUID(),
         invoiceNumber: 'P-SEARCH',
-        totalAmount: '50000',
-        paidAmount: '50000',
+        totalAmount: '100000',
+        paidAmount: '100000',
         paymentMethod: 'CASH',
         items: [],
         newProducts: [{
@@ -634,7 +634,7 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
           sku: 'BAG-14',
           categoryId: cat.json.id,
           options: [{ key: 'option_1', name: 'المقاس', values: ['L'] }],
-          variants: [{ sku: 'BAG-14-L', attributes: { option_1: 'L' }, quantity: '1', unitCost: '50000', retailPrice: '90000', reorderPoint: '1' }],
+          variants: [{ sku: 'BAG-14-L', attributes: { option_1: 'L' }, quantity: '2', unitCost: '50000', retailPrice: '90000', reorderPoint: '1' }],
         }],
       },
     });
@@ -653,7 +653,7 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
     });
     assert.equal(sale.status, 201);
 
-    // Record a second purchase at a different cost and return 1 unit to create a real SUPPLIER_RETURN 5090 variance entry
+    // Buy 1 more unit @ 300.00 (WAC becomes 400.00), then return 1 unit from Purchase 1 (credit 500.00 vs WAC 400.00 => -100.00 variance in 5090)
     const pur2 = await env.api('/api/purchases', {
       method: 'POST',
       body: {
@@ -661,30 +661,37 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
         storeId: env.storeId,
         idempotencyKey: randomUUID(),
         invoiceNumber: 'P-SEARCH-2',
-        totalAmount: '60000',
+        totalAmount: '30000',
         paidAmount: '0',
         paymentMethod: 'CASH',
-        items: [{ variantId: data.products[0].variants[0].id, quantity: '2', unitCost: '30000' }],
+        items: [{ variantId: data.products[0].variants[0].id, quantity: '1', unitCost: '30000' }],
         newProducts: [],
       },
     });
     assert.equal(pur2.status, 201);
-    const pur2List = (await env.api(`/api/purchases?storeId=${env.storeId}`)).json.payload.purchases;
-    const pur2Row = pur2List.find((p) => p.id === pur2.json.id);
-    const supRet = await env.api(`/api/purchases/${pur2.json.id}/returns`, {
+    const purList = (await env.api(`/api/purchases?storeId=${env.storeId}`)).json.payload.purchases;
+    const pur1Row = purList.find((p) => p.id === pur.json.id);
+    const supRet = await env.api(`/api/purchases/${pur.json.id}/returns`, {
       method: 'POST',
       body: {
         idempotencyKey: randomUUID(),
         storeId: env.storeId,
-        items: [{ purchaseItemId: pur2Row.items[0].id, quantity: '1' }],
+        items: [{ purchaseItemId: pur1Row.items[0].id, quantity: '1' }],
       },
     });
     assert.equal(supRet.status, 201);
 
-    const allSales = (await env.api(`/api/sales?storeId=${env.storeId}`)).json.payload;
-    const searchedSales = (await env.api(`/api/sales?storeId=${env.storeId}&search=${encodeURIComponent(sale.json.saleNumber)}`)).json.payload;
-    assert.equal(allSales.summary.cogs.amount, '50000');
-    assert.equal(allSales.summary.grossProfit.amount, '40000');
+    const todayCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const pl = (await env.api(`/api/reports/profit-loss?storeId=${env.storeId}&from=${todayCairo}&to=${todayCairo}`)).json;
+    const allSales = (await env.api(`/api/sales?storeId=${env.storeId}&from=${todayCairo}&to=${todayCairo}`)).json.payload;
+    const searchedSales = (await env.api(`/api/sales?storeId=${env.storeId}&from=${todayCairo}&to=${todayCairo}&search=${encodeURIComponent(sale.json.saleNumber)}`)).json.payload;
+
+    // 5090 supplier return variance (-10000) is included in cogs (50000 - 10000 = 40000) => grossProfit = 50000 on both P&L and sales page (with or without search)
+    assert.equal(pl.profitLoss.cogs.amount, '40000');
+    assert.equal(pl.profitLoss.grossProfit.amount, '50000');
+    assert.equal(allSales.summary.cogs.amount, pl.profitLoss.cogs.amount);
+    assert.equal(allSales.summary.grossProfit.amount, pl.profitLoss.grossProfit.amount);
+    assert.equal(allSales.summary.operatingProfit.amount, pl.profitLoss.operatingProfit.amount);
     assert.equal(searchedSales.summary.cogs.amount, allSales.summary.cogs.amount);
     assert.equal(searchedSales.summary.grossProfit.amount, allSales.summary.grossProfit.amount);
   } finally {
@@ -703,8 +710,15 @@ test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-re
   assert.ok(appJs.includes('Array.isArray(stats?.soldProductIds)'));
   assert.ok(appJs.includes('عرض ${Math.min(10, dormantProducts.length)} من أصل ${dormantProducts.length} موديل راكد'));
 
-  // Item 5: Shifts cap banner and scoped summary note
+  // Item 5 & Follow-up 4: Shifts cap banner, scoped count note, and receipt column header
   assert.ok(appJs.includes('عرض آخر ${shifts.length} شيفت من أصل ${totalShiftsCount} شيفت'));
+  assert.ok(appJs.includes('المعروض والمحتسب في المبالغ: آخر ${shifts.length} شيفت من أصل ${totalShiftsCount}'));
+  assert.ok(appJs.includes('<th style="text-align:end;">إجمالي السطر</th>'));
+
+  // Follow-up 3: growthForecastReport aggregates in SQL via GROUP BY m.ym, not JS row scans
+  const serverMjs = await readFile(join(process.cwd(), 'server.mjs'), 'utf8');
+  assert.ok(serverMjs.includes('WITH months(ym, start_iso, end_iso) AS (VALUES'));
+  assert.ok(serverMjs.includes('GROUP BY m.ym'));
 
   // Item 6: Backup integrity card has distinct neutral, error, warning, and true-only green states
   assert.ok(appJs.includes("integrity?.quickCheckOk === true"));
@@ -726,4 +740,54 @@ test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-re
   // Item 15: Dashboard never shows '—' for zero todayRevenue and removes 'مقارنة بصفر بداية اليوم'
   assert.ok(!appJs.includes('مقارنة بصفر بداية اليوم'));
   assert.ok(!appJs.includes("data.summary.todayRevenue ? money(data.summary.todayRevenue) : '—'"));
+});
+
+test('Follow-up 1: Attendance arrivalTime and lateness use tenant timezone (09:05 Cairo vs 09:00 shift => 09:05 and 5 min late)', async () => {
+  const env = await startIsolatedApp('retailos-followup1-');
+  try {
+    const emp = await env.api('/api/users', {
+      method: 'POST',
+      body: {
+        username: 'cashier_tz',
+        fullName: 'كاشير التوقيت',
+        password: 'StrongPassword123!',
+        role: 'CASHIER',
+        storeId: env.storeId,
+        shiftStartTime: '09:00',
+        lateGraceMinutes: 0,
+      },
+    });
+    assert.equal(emp.status, 201);
+
+    // Compute today's 09:05 in Africa/Cairo in UTC (works in both winter UTC+2 and summer UTC+3)
+    const todayCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const [y, m, d] = todayCairo.split('-').map(Number);
+    let utcMs = Date.UTC(y, m - 1, d, 9, 5, 0);
+    for (let i = 0; i < 4; i++) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(utcMs)).map((x) => [x.type, x.value]));
+      const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+      const delta = wall - Date.UTC(y, m - 1, d, 9, 5, 0);
+      if (delta === 0) break;
+      utcMs -= delta;
+    }
+    const clockInIso = new Date(utcMs).toISOString();
+
+    await withRawDb(env.dbPath, (db) => {
+      db.prepare(`
+        INSERT INTO audit_logs (id, tenant_id, store_id, actor_user_id, actor_username, actor_role, action, entity_type, entity_id, summary, metadata_json, previous_hash, entry_hash, created_at)
+        VALUES (?, ?, ?, ?, 'cashier_tz', 'CASHIER', 'ATTENDANCE_CHECK_IN', 'ATTENDANCE', ?, 'حضور', '{}', 'GENESIS', ?, ?)
+      `).run(randomUUID(), env.tenantId, env.storeId, emp.json.id, emp.json.id, randomUUID(), clockInIso);
+    });
+
+    // Call /api/data with NO tzOffset (just like app.js now does)
+    const dataRes = (await env.api('/api/data')).json;
+    const att = (dataRes.todayAttendance ?? []).find((a) => a.userId === emp.json.id);
+    assert.ok(att, 'Expected attendance entry for cashier_tz');
+    assert.equal(att.arrivalTime, '09:05');
+    assert.equal(att.isLate, true);
+    assert.equal(att.lateMinutes, 5);
+    assert.equal(att.status, 'LATE');
+  } finally {
+    await env.cleanup();
+  }
 });

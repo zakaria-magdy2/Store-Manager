@@ -3001,7 +3001,7 @@ function shiftsView() {
       <div class="fm-kpi-card">
         <small>إجمالي عدد الشيفتات</small>
         <strong>${totalShiftsCount} شيفت</strong>
-        <small>${hasMore ? `المعروض حاليًا: آخر ${shifts.length} شيفت` : (shiftPeriodLabels[activePreset] ?? 'جميع الشيفتات المسجلة')}</small>
+        <small>${hasMore ? `المعروض والمحتسب في المبالغ: آخر ${shifts.length} شيفت من أصل ${totalShiftsCount}` : (shiftPeriodLabels[activePreset] ?? 'جميع الشيفتات المسجلة')}</small>
       </div>
       <div class="fm-kpi-card">
         <small>صافي مبيعات الشيفتات</small>
@@ -9379,7 +9379,7 @@ async function showThermalReceiptModal(saleId) {
                     <th style="text-align:start;">الصنف</th>
                     <th style="text-align:center;">الكمية</th>
                     <th style="text-align:center;">السعر</th>
-                    <th style="text-align:end;">الإجمالي</th>
+                    <th style="text-align:end;">إجمالي السطر</th>
                   </tr>
                 </thead>
                 <tbody>
