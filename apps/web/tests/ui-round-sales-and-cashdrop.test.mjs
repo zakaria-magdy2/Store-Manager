@@ -278,7 +278,7 @@ test('GET /api/sales filters status = COMPLETED so voided/non-completed sales ca
     assert.equal(payload.summary.invoiceCount, 1);
     assert.equal(payload.summary.netSales.amount, '50000');
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
     const plRes = await fetch(`${baseUrl}/api/reports/profit-loss?storeId=${encodeURIComponent(storeId)}&from=2020-01-01&to=${today}`);
     assert.equal(plRes.status, 200);
     const { profitLoss } = await plRes.json();

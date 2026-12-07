@@ -230,7 +230,7 @@ test('Item 2 & Item 10: P&L reports true 250 expense count / 12,000 total with 1
       assert.equal(pay.status, 201);
     }
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
     // Item 2: 250 rows totalling 12,000.00 (1200000 minor) with 100 per page
     const plPage1 = (await env.api(`/api/reports/profit-loss?storeId=${env.storeId}&from=2026-03-01&to=${todayIso}&expenseOffset=0&expenseLimit=100&supplierOffset=0&supplierLimit=2`)).json;
     assert.equal(plPage1.expenseItems.length, 100);
@@ -734,9 +734,9 @@ test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-re
   // Item 9: Sales table explicitly labels row net as after all returns
   assert.ok(appJs.includes('صافي الفاتورة (بعد كل المرتجعات)'));
 
-  // Item 12: Returns log renders exchanges as 'استبدال' with '—' refund
+  // Item 12 / Cosmetic Item 3: Returns log renders exchanges as 'استبدال' with labeled exchange value
   assert.ok(appJs.includes("item.isExchange ? '<span class=\"status-pill status-partial\">استبدال</span>'"));
-  assert.ok(appJs.includes("item.isExchange ? '—' : money("));
+  assert.ok(appJs.includes('(قيمة الاستبدال)'));
 
   // Item 13: Shift sales modal uses consistent pieces unit ('القطع' + soldQty)
   assert.ok(appJs.includes('<th style="text-align:center;">القطع</th>'));

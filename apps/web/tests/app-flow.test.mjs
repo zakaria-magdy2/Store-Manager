@@ -4947,7 +4947,7 @@ test('pre-migration snapshot before 034 upgrade, paginated financial-map, and >5
     const csvText = Buffer.from(await csvExportRes.arrayBuffer()).toString('utf8').replace(/^\uFEFF/, '');
     const csvLines = csvText.split('\r\n');
     assert.equal(csvLines.length, 523);
-    assert.ok(csvText.includes(`BULK-CSV-0000,${expectedCairoTimestamp},'=SUM(A1),-5.00,-5.00,0.00,0.00,-5.00,COMPLETED`));
+    assert.ok(csvText.includes(`BULK-CSV-0000,${expectedCairoTimestamp},'=SUM(A1),-5.00,-5.00,0.00,0.00,-5.00,0.00,COMPLETED`));
   } finally {
     await stopHarnessD(procD);
     await cleanupTempDir(dirD);
