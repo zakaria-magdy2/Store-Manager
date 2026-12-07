@@ -1779,15 +1779,35 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.ok(supPaymentEvent.title.includes('سددت') && supPaymentEvent.title.includes('5000.00'), supPaymentEvent.title);
     assert.ok(supPaymentEvent.details.includes('سددت') && supPaymentEvent.details.includes('شركة النور للتوريد'), supPaymentEvent.details);
 
-    // Close shift & return remaining 1 unit AFTER closing:
-    // closed shift history in GET /api/shifts remains immutable (no retroactive mutation or double count),
-    // while per-invoice breakdown (/api/shifts/:id/sales), financial-map, and dashboard reflect the FULL return.
+    // Close shift: returns without an open shift must be rejected with 409.
     const shiftEnd = await finReq('/api/shifts/end', {
       method: 'POST',
       cookieStr: ownerCookie,
       body: { shiftId, actualCash: '60000', handoverCash: '0' },
     });
     assert.equal(shiftEnd.response.status, 200);
+
+    const blockedReturn = await finReq(`/api/sales/${saleId}/returns`, {
+      method: 'POST',
+      cookieStr: ownerCookie,
+      body: {
+        idempotencyKey: crypto.randomUUID(),
+        storeId,
+        paymentMethod: 'CASH',
+        items: [{ originalSaleItemId: saleItemId, quantity: '1' }],
+      },
+    });
+    assert.equal(blockedReturn.response.status, 409);
+
+    // Open a second shift and return remaining 1 unit:
+    // closed shift history in GET /api/shifts remains immutable (no retroactive mutation or double count),
+    // while per-invoice breakdown (/api/shifts/:id/sales), financial-map, and dashboard reflect the FULL return.
+    const shift2Start = await finReq('/api/shifts/start', {
+      method: 'POST',
+      cookieStr: ownerCookie,
+      body: { storeId, openingCash: '60000' },
+    });
+    assert.equal(shift2Start.response.status, 201);
 
     const fullReturn = await finReq(`/api/sales/${saleId}/returns`, {
       method: 'POST',
@@ -1802,9 +1822,11 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.equal(fullReturn.response.status, 201);
 
     const finalShifts = await finReq(`/api/shifts?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
-    assert.equal(finalShifts.payload.shifts[0].salesRevenue, '50000');
-    assert.equal(finalShifts.payload.shifts[0].grossProfit, '30000');
-    assert.equal(finalShifts.payload.shifts[0].returnedTotal, '50000');
+    const closedShiftSummary = finalShifts.payload.shifts.find((s) => s.id === shiftId);
+    assert.ok(closedShiftSummary);
+    assert.equal(closedShiftSummary.salesRevenue, '50000');
+    assert.equal(closedShiftSummary.grossProfit, '30000');
+    assert.equal(closedShiftSummary.returnedTotal, '50000');
 
     const finalShiftSales = await finReq(`/api/shifts/${shiftId}/sales`, { cookieStr: ownerCookie });
     assert.equal(finalShiftSales.payload.sales[0].total, '0');

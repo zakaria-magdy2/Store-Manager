@@ -38,10 +38,15 @@ export class EscPosReceiptPrinter {
     for (const item of sale.items) {
       chunks.push(this.line(item.productName));
       const qty = `${item.quantity} x ${item.unitPrice.toDecimalString()}`;
-      chunks.push(this.line(`${qty}  ${item.netRevenue.toDecimalString()}`));
+      const lineGross = item.unitPrice.multiply(item.quantity);
+      chunks.push(this.line(`${qty}  ${lineGross.toDecimalString()}`));
     }
 
     chunks.push(this.line('-'.repeat(this.columns)));
+    if (!sale.discountTotal.isZero()) {
+      chunks.push(this.line(`Subtotal: ${sale.subtotal.toDecimalString()} ${sale.currency}`));
+      chunks.push(this.line(`Discount: -${sale.discountTotal.toDecimalString()} ${sale.currency}`));
+    }
     chunks.push(this.line(`Total: ${sale.total.toDecimalString()} ${sale.currency}`));
     chunks.push(this.line(`Paid:  ${sale.paidTotal.toDecimalString()}`));
     if (!sale.changeGiven.isZero()) {

@@ -263,6 +263,32 @@ describe('POS checkout and peripherals', () => {
     expect(writes[0]).toEqual(bytes);
     expect(writes[1]).toEqual(printer.cashDrawerPulse());
 
+    // Discounted sale must show gross item total, Subtotal, Discount, and Total so receipt math adds up.
+    const discountedCart = Cart.empty('USD')
+      .addItem({
+        lineId: 'receipt-line-disc',
+        variantId: VARIANT_ID,
+        productId: 'pos-product',
+        productName: 'Coffee',
+        sku: 'COF-1',
+        unitPrice: usd('12.50'),
+        quantity: 2n,
+      })
+      .setCartDiscount(usd('2.00'));
+    const discountedSale = await checkoutService.checkout(ctx, {
+      saleId: 'pos-sale-receipt-disc',
+      saleNumber: 'POS-RECEIPT-DISC',
+      storeId: STORE_ID,
+      cart: discountedCart,
+      payments: [{ method: 'CASH', amount: usd('23.00') }],
+      idempotencyKey: 'pos-key-receipt-disc',
+    });
+    const discountedReceiptText = new TextDecoder().decode(printer.format(discountedSale));
+    expect(discountedReceiptText).toContain('2 x 12.50  25.00');
+    expect(discountedReceiptText).toContain('Subtotal: 25.00 USD');
+    expect(discountedReceiptText).toContain('Discount: -2.00 USD');
+    expect(discountedReceiptText).toContain('Total: 23.00 USD');
+
     const openedStores: string[] = [];
     const drawerService = new CashDrawerService(
       {
