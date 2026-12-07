@@ -336,7 +336,7 @@ async function compressProductImageFile(file) {
   if (!file || (!mime.startsWith('image/') && !hasImageExt)) {
     throw new Error('صيغة الصورة غير مدعومة. اختر صورة بصيغة JPG أو PNG.');
   }
-  if (file.size > 10 * 1024 * 1024) {
+  if (file.size> 10 * 1024 * 1024) {
     throw new Error('حجم الصورة كبير جدًا. اختر صورة أصغر من 10 ميجابايت.');
   }
   const sourceUrl = await readFileAsDataUrl(file);
@@ -369,7 +369,7 @@ async function compressProductImageFile(file) {
       if (candidate.length <= maxLimit) return candidate;
     }
   }
-  if (!dataUrl || dataUrl.length > 240_000) {
+  if (!dataUrl || dataUrl.length> 240_000) {
     throw new Error('حجم الصورة بعد الضغط لا يزال كبيرًا، جرب صورة أصغر');
   }
   return dataUrl;
@@ -391,7 +391,7 @@ function renderProductImagePicker(imagePath = '') {
       <div class="product-image-title">صورة المنتج (اختياري)</div>
       <small class="product-image-hint">تظهر في نقطة البيع لمساعدة الكاشير في التعرف على المنتج بسرعة.</small>
       <div class="product-image-actions">
-        <input type="file" accept="image/*" class="product-image-file-input" data-image-file hidden>
+        <input type="file" accept="image/*"  data-image-file hidden>
         <button type="button" class="button button-secondary button-sm" data-pick-image-btn>${safePath ? 'تغيير الصورة' : 'رفع صورة للمنتج'}</button>
         <button type="button" class="button button-secondary button-sm" data-camera-image-btn>تصوير بالكاميرا</button>
         <button type="button" class="button button-secondary button-sm product-image-remove-btn" data-remove-image-btn ${safePath ? '' : 'hidden'}>حذف الصورة</button>
@@ -827,7 +827,7 @@ function toMinor(decimal, decimals) {
   const value = normalizeLocalizedNumberInput(decimal);
   if (!/^\d+(\.\d+)?$/.test(value)) throw new Error('اكتب السعر كرقم صحيح');
   const [whole = '0', fraction = ''] = value.split('.');
-  if (fraction.length > decimals) throw new Error(`العملة تسمح بحد أقصى ${decimals} خانات عشرية`);
+  if (fraction.length> decimals) throw new Error(`العملة تسمح بحد أقصى ${decimals} خانات عشرية`);
   return `${BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(fraction.padEnd(decimals, '0') || '0')}`;
 }
 
@@ -1608,10 +1608,10 @@ function shellView() {
     : '';
   const searchShortcutLabel = 'Ctrl+K';
   const selectedStore = state.data.stores.find((store) => store.id === state.data.selectedStoreId) ?? state.data.stores[0];
-  const storeControlMarkup = state.data.stores.length > 1
+  const storeControlMarkup = state.data.stores.length> 1
       ? `<label class="store-select-wrap">${icon('store', 16)}<select id="store-select" ${state.data.user.storeId ? 'disabled' : ''}>${state.data.stores.map((store) => `<option value="${escapeHtml(store.id)}" ${store.id === state.data.selectedStoreId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('')}</select><span class="select-arrow" aria-hidden="true">${icon('chevron', 14)}</span></label>`
     : `<div class="store-select-wrap store-badge-static" title="${escapeHtml(selectedStore?.name ?? '')}">${icon('store', 16)}<span class="store-badge-name">${escapeHtml(selectedStore?.name ?? '')}</span></div>`;
-  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${escapeHtml(roleLabel(state.data.user.role))}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${escapeHtml(pageTitle)}</div><h1>${escapeHtml(pageTitle)}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="بحث" value="${escapeHtml(state.query)}"><kbd><bdi>${searchShortcutLabel}</bdi></kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount > 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount > 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount > 0 ? `<span class="notif-count-badge">${totalAlertsCount > 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main><nav class="mobile-bottom-nav" aria-label="التنقل الرئيسي">${mobileNavItems.map((item) => `<button type="button" class="mobile-nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-current="${state.page === item.id ? 'page' : 'false'}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span></button>`).join('')}</nav>`;
+  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${escapeHtml(roleLabel(state.data.user.role))}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${escapeHtml(pageTitle)}</div><h1>${escapeHtml(pageTitle)}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="بحث" value="${escapeHtml(state.query)}"><kbd><bdi>${searchShortcutLabel}</bdi></kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount> 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount> 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount> 0 ? `<span class="notif-count-badge">${totalAlertsCount> 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main><nav class="mobile-bottom-nav" aria-label="التنقل الرئيسي">${mobileNavItems.map((item) => `<button type="button" class="mobile-nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-current="${state.page === item.id ? 'page' : 'false'}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span></button>`).join('')}</nav>`;
 }
 
 function roleLabel(role) {
@@ -1717,7 +1717,7 @@ function invalidateUsersDerivedCache() {
 function formatShiftTime12h(hhmm) {
   if (!hhmm || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) return 'غير محدد';
   const [hh, mm] = hhmm.split(':').map(Number);
-  const suffix = hh >= 12 ? 'م' : 'ص';
+  const suffix = hh>= 12 ? 'م' : 'ص';
   const h12 = hh % 12 || 12;
   return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${suffix}`;
 }
@@ -1760,7 +1760,7 @@ function formatTodayAttendancePill(att, user) {
   const timeText = att.arrivalTime
     ? formatShiftTime12h(att.arrivalTime)
     : new Date(att.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
-  const multiBadge = att.checkInCount > 1 ? ` <small class="att-repeat-hint">(${att.checkInCount} دخول)</small>` : '';
+  const multiBadge = att.checkInCount> 1 ? ` <small class="att-repeat-hint">(${att.checkInCount} دخول)</small>` : '';
   if (att.isLate) {
     return `<span class="status-pill status-danger" style="font-size:var(--fs-12);font-weight:var(--fw-semibold);">متأخر +${att.lateMinutes} د (${timeText})${multiBadge}</span>`;
   }
@@ -1826,7 +1826,7 @@ function usersView() {
         <div><small>الحضور الفعلي اليوم</small><strong>${presentCount} موظف حاضر</strong></div>
       </div>
       <div class="inventory-summary-card">
-        <span class="summary-badge ${lateTodayCount > 0 ? 'summary-amber' : 'summary-teal'}">${icon('clock', 18)}</span>
+        <span class="summary-badge ${lateTodayCount> 0 ? 'summary-amber' : 'summary-teal'}">${icon('clock', 18)}</span>
         <div><small>المتأخرون اليوم</small><strong>${lateTodayCount} موظف</strong></div>
       </div>
       <div class="inventory-summary-card">
@@ -1964,7 +1964,7 @@ async function showAttendanceHistoryModal(userId, userName) {
       const tzOffset = new Date().getTimezoneOffset();
       let data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
       // If current month has no entries yet on initial open, switch cleanly to latest available month.
-      if (!didInitialMonthFallback && (data.history ?? []).length === 0 && (data.availableMonths ?? []).length > 0) {
+      if (!didInitialMonthFallback && (data.history ?? []).length === 0 && (data.availableMonths ?? []).length> 0) {
         didInitialMonthFallback = true;
         activeMonth = data.availableMonths[0];
         data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
@@ -1979,7 +1979,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         : (statusFilter === 'ON_TIME' ? allRows.filter((r) => r.status === 'ON_TIME') : allRows);
 
       const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-      if (currentPage > totalPages) currentPage = totalPages;
+      if (currentPage> totalPages) currentPage = totalPages;
       const pageRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
       const monthChoices = [...new Set([currentLocalMonthStr(), ...(data.availableMonths ?? [])])].sort((a, b) => b.localeCompare(a));
@@ -1990,7 +1990,7 @@ async function showAttendanceHistoryModal(userId, userName) {
 
       content.innerHTML = `
         <div class="att-schedule-bar ${data.shiftStartTime ? '' : 'att-schedule-bar-warn'}">
-          <div class="att-schedule-info">
+          <div>
             <span class="status-pill ${data.shiftStartTime ? 'status-complete' : 'status-low'}">${escapeHtml(scheduleText)}</span>
           </div>
           <form id="att-inline-schedule-form" class="att-inline-schedule-form">
@@ -2003,7 +2003,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         <div class="att-kpi-grid">
           <div class="att-kpi-box"><small>أيام الحضور</small><strong>${summary.totalDays} يوم</strong></div>
           <div class="att-kpi-box att-kpi-ok"><small>حضر في الموعد</small><strong>${summary.onTimeDays} يوم</strong></div>
-          <div class="att-kpi-box ${summary.lateDays > 0 ? 'att-kpi-late' : ''}"><small>أيام التأخير</small><strong>${summary.lateDays} يوم</strong></div>
+          <div class="att-kpi-box ${summary.lateDays> 0 ? 'att-kpi-late' : ''}"><small>أيام التأخير</small><strong>${summary.lateDays} يوم</strong></div>
           <div class="att-kpi-box"><small>إجمالي التأخير</small><strong>${formatAttendanceMinutesAr(summary.totalLateMinutes)}</strong></div>
         </div>
 
@@ -2027,7 +2027,7 @@ async function showAttendanceHistoryModal(userId, userName) {
                 ${pageRows.map((item) => {
                   const scheduledCell = item.shiftStartTime ? formatShiftTime12h(item.shiftStartTime) : '<span class="muted-cell">غير محدد</span>';
                   const arrivalCell = item.arrivalTime ? formatShiftTime12h(item.arrivalTime) : new Date(item.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
-                  const repeatNote = item.checkInCount > 1 ? ` <small class="att-repeat-hint">(${item.checkInCount} تسجيل)</small>` : '';
+                  const repeatNote = item.checkInCount> 1 ? ` <small class="att-repeat-hint">(${item.checkInCount} تسجيل)</small>` : '';
                   const statusBadge = item.status === 'LATE'
                     ? `<span class="status-pill status-danger" style="font-weight:var(--fw-semibold);">متأخر +${item.lateMinutes} د</span>`
                     : (item.status === 'ON_TIME'
@@ -2038,11 +2038,11 @@ async function showAttendanceHistoryModal(userId, userName) {
               </tbody>
             </table>
           </div>
-          ${totalPages > 1 ? `
+          ${totalPages> 1 ? `
             <div class="att-pagination-bar">
               <button type="button" class="button button-secondary button-sm" id="att-prev-page" ${currentPage <= 1 ? 'disabled' : ''}>السابق</button>
               <span>صفحة ${currentPage} من ${totalPages} (${filteredRows.length} يوم)</span>
-              <button type="button" class="button button-secondary button-sm" id="att-next-page" ${currentPage >= totalPages ? 'disabled' : ''}>التالي</button>
+              <button type="button" class="button button-secondary button-sm" id="att-next-page" ${currentPage>= totalPages ? 'disabled' : ''}>التالي</button>
             </div>
           ` : ''}
         ` : `<div class="empty-row" style="text-align:center;padding:var(--sp-24);">لا توجد أيام حضور مطابقة لهذا الفلتر.</div>`}
@@ -2059,7 +2059,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         loadAndRender();
       }));
       content.querySelector('#att-prev-page')?.addEventListener('click', () => {
-        if (currentPage > 1) { currentPage -= 1; loadAndRender(); }
+        if (currentPage> 1) { currentPage -= 1; loadAndRender(); }
       });
       content.querySelector('#att-next-page')?.addEventListener('click', () => {
         if (currentPage < totalPages) { currentPage += 1; loadAndRender(); }
@@ -2242,7 +2242,7 @@ function dashboardView() {
   const sales = data.sales.slice(0, 8);
   const maxRevenue = data.sales.slice(0, 7).reduce((max, sale) => {
     const val = BigInt((sale.netTotal ?? sale.total).amount);
-    return val > max ? val : max;
+    return val> max ? val : max;
   }, 1n);
   const safety = data.capabilities?.canManageBackups ? data.backupSafety : null;
   const safetyBanner = safety?.startupRecoveryInfo?.recovered
@@ -2262,7 +2262,7 @@ function dashboardView() {
           <button type="button" class="button button-primary button-sm" data-page="backups">إعداد النسخ الخارجي</button>
         </div>`
       : '');
-  return `<div class="welcome-row"><div><div class="welcome-date">${new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</div><p class="page-lead">متابعة مبيعات اليوم والمخزون والفواتير الأخيرة.</p></div><button class="button button-primary" data-page="pos">${icon('plus', 18)} بيع جديد</button></div>${safetyBanner}<div class="metric-grid"><article class="metric-card"><div class="metric-head"><span>مبيعات اليوم</span></div><strong><bdi>${data.summary.todayRevenue ? money(data.summary.todayRevenue) : '—'}</bdi></strong><div class="metric-foot"><span class="metric-muted">${data.summary.todaySalesCount ?? 0} فاتورة</span><span class="metric-period">مقارنة بصفر بداية اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>عدد الفواتير</span></div><strong><bdi>${data.summary.todaySalesCount ?? 0}</bdi></strong><div class="metric-foot"><span class="metric-muted">الفواتير المكتملة</span><span class="metric-positive">اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>أصناف الكتالوج</span></div><strong><bdi>${data.summary.productCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">موديل مسجل</span><span class="metric-period">الفرع الحالي</span></div></article><article class="metric-card"><div class="metric-head"><span>نواقص المخزون</span></div><strong><bdi>${data.summary.lowStockCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">عند حد الطلب</span><button class="text-action" data-page="inventory">فتح المخزون</button></div></article></div><div class="dashboard-grid"><section class="panel sales-panel"><div class="panel-heading"><div><h3>حركة المبيعات</h3><p>آخر 7 فواتير مسجلة</p></div><button class="text-action" data-page="sales">عرض المبيعات</button></div>${data.sales.length ? `<div class="sales-chart">${data.sales.slice(0, 7).reverse().map((sale, index) => { const displayTotal = sale.netTotal ?? sale.total; const pct = maxRevenue > 0n ? Number((BigInt(displayTotal.amount) * 100n) / maxRevenue) : 0; return `<div class="chart-column"><span class="bar-tooltip"><bdi>${money(displayTotal)}</bdi></span><div class="chart-bar ${index === 6 ? 'bar-highlight' : ''}" style="height:${Math.max(12, pct)}%"></div><span class="chart-label">${new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(new Date(sale.createdAt))}</span></div>`; }).join('')}</div>` : `<div class="state-block"><strong>لا توجد مبيعات اليوم بعد</strong><p>تظهر حركة الفواتير فور تسجيل أول عملية بيع.</p><button class="button button-primary button-sm" data-page="pos">بدء البيع</button></div>`}</section><section class="panel stock-panel"><div class="panel-heading"><div><h3>نواقص تحتاج طلب</h3><p>الأصناف الواصلة لحد إعادة الطلب</p></div><button class="text-action" data-page="inventory">عرض المخزون</button></div>${data.lowStock.length ? `<div class="stock-list">${data.lowStock.slice(0, 5).map((item) => `<div class="stock-row"><div class="stock-copy"><strong>${escapeHtml(item.productName)}</strong><small>${item.lowVariantCount} مقاس عند حد الطلب</small></div><span class="stock-count"><bdi>${item.quantity}</bdi> قطعة</span></div>`).join('')}</div>` : `<div class="state-block"><strong>لا توجد نواقص حالية</strong><p>كل الأصناف المتاحة فوق حد إعادة الطلب.</p><button class="text-action" data-page="inventory">مراجعة المخزون</button></div>`}</section></div><section class="panel recent-panel"><div class="panel-heading"><div><h3>آخر الفواتير</h3></div><button class="text-action" data-page="sales">عرض السجل الكامل</button></div>${sales.length ? salesTable(sales) : `<div class="state-block"><strong>لا توجد فواتير مسجلة</strong><p>سجّل أول فاتورة من نقطة البيع لمتابعة المبيعات والمرتجعات.</p><button class="button button-primary button-sm" data-page="pos">بيع جديد</button></div>`}</section>`;
+  return `<div class="welcome-row"><div><div class="welcome-date">${new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</div><p class="page-lead">متابعة مبيعات اليوم والمخزون والفواتير الأخيرة.</p></div><button class="button button-primary" data-page="pos">${icon('plus', 18)} بيع جديد</button></div>${safetyBanner}<div class="metric-grid"><article class="metric-card"><div class="metric-head"><span>مبيعات اليوم</span></div><strong><bdi>${data.summary.todayRevenue ? money(data.summary.todayRevenue) : '—'}</bdi></strong><div class="metric-foot"><span class="metric-muted">${data.summary.todaySalesCount ?? 0} فاتورة</span><span class="metric-period">مقارنة بصفر بداية اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>عدد الفواتير</span></div><strong><bdi>${data.summary.todaySalesCount ?? 0}</bdi></strong><div class="metric-foot"><span class="metric-muted">الفواتير المكتملة</span><span class="metric-positive">اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>أصناف الكتالوج</span></div><strong><bdi>${data.summary.productCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">موديل مسجل</span><span class="metric-period">الفرع الحالي</span></div></article><article class="metric-card"><div class="metric-head"><span>نواقص المخزون</span></div><strong><bdi>${data.summary.lowStockCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">عند حد الطلب</span><button class="text-action" data-page="inventory">فتح المخزون</button></div></article></div><div class="dashboard-grid"><section class="panel sales-panel"><div class="panel-heading"><div><h3>حركة المبيعات</h3><p>آخر 7 فواتير مسجلة</p></div><button class="text-action" data-page="sales">عرض المبيعات</button></div>${data.sales.length ? `<div class="sales-chart">${data.sales.slice(0, 7).reverse().map((sale, index) => { const displayTotal = sale.netTotal ?? sale.total; const pct = maxRevenue> 0n ? Number((BigInt(displayTotal.amount) * 100n) / maxRevenue) : 0; return `<div class="chart-column"><span class="bar-tooltip"><bdi>${money(displayTotal)}</bdi></span><div class="chart-bar ${index === 6 ? 'bar-highlight' : ''}" style="height:${Math.max(12, pct)}%"></div><span class="chart-label">${new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(new Date(sale.createdAt))}</span></div>`; }).join('')}</div>` : `<div class="state-block"><strong>لا توجد مبيعات اليوم بعد</strong><p>تظهر حركة الفواتير فور تسجيل أول عملية بيع.</p><button class="button button-primary button-sm" data-page="pos">بدء البيع</button></div>`}</section><section class="panel stock-panel"><div class="panel-heading"><div><h3>نواقص تحتاج طلب</h3><p>الأصناف الواصلة لحد إعادة الطلب</p></div><button class="text-action" data-page="inventory">عرض المخزون</button></div>${data.lowStock.length ? `<div class="stock-list">${data.lowStock.slice(0, 5).map((item) => `<div class="stock-row"><div class="stock-copy"><strong>${escapeHtml(item.productName)}</strong><small>${item.lowVariantCount} مقاس عند حد الطلب</small></div><span class="stock-count"><bdi>${item.quantity}</bdi> قطعة</span></div>`).join('')}</div>` : `<div class="state-block"><strong>لا توجد نواقص حالية</strong><p>كل الأصناف المتاحة فوق حد إعادة الطلب.</p><button class="text-action" data-page="inventory">مراجعة المخزون</button></div>`}</section></div><section class="panel recent-panel"><div class="panel-heading"><div><h3>آخر الفواتير</h3></div><button class="text-action" data-page="sales">عرض السجل الكامل</button></div>${sales.length ? salesTable(sales) : `<div class="state-block"><strong>لا توجد فواتير مسجلة</strong><p>سجّل أول فاتورة من نقطة البيع لمتابعة المبيعات والمرتجعات.</p><button class="button button-primary button-sm" data-page="pos">بيع جديد</button></div>`}</section>`;
 }
 
 function salesTable(sales) {
@@ -2291,12 +2291,12 @@ function salesTable(sales) {
             const totalItems = (sale.items ?? []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
             const returnedQty = Number(sale.returnedQuantity ?? 0);
             const netQty = Number(sale.netQuantity ?? Math.max(0, totalItems - returnedQty));
-            const returnStatus = sale.returnStatus ?? (returnedQty >= totalItems && totalItems > 0 ? 'FULL' : returnedQty > 0 ? 'PARTIAL' : 'NONE');
+            const returnStatus = sale.returnStatus ?? (returnedQty>= totalItems && totalItems> 0 ? 'FULL' : returnedQty> 0 ? 'PARTIAL' : 'NONE');
             const displayTotal = sale.netTotal ?? sale.total;
             const origTotal = sale.originalTotal ?? sale.total;
             const returnedAmt = sale.returnedAmount;
-            const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0') > 0n;
-            const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+            const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0')> 0n;
+            const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
 
             const paymentPills = (sale.payments ?? []).map((payment) => {
               const method = payment.method;
@@ -2343,7 +2343,7 @@ function salesTable(sales) {
                 </td>
                 ${canViewCogs ? `
                   <td class="table-total col-secondary"><bdi>${sale.cogs ? money(sale.cogs) : '—'}</bdi></td>
-                  <td class="table-total">${sale.grossProfit ? `<strong class="${BigInt(sale.grossProfit.amount) >= 0n ? 'text-green' : 'text-rose'}"><bdi>${money(sale.grossProfit)}</bdi></strong>` : '—'}</td>
+                  <td class="table-total">${sale.grossProfit ? `<strong class="${BigInt(sale.grossProfit.amount)>= 0n ? 'text-green' : 'text-rose'}"><bdi>${money(sale.grossProfit)}</bdi></strong>` : '—'}</td>
                 ` : ''}
                 <td>${statusBadge}</td>
                 <td class="u-end">
@@ -2405,7 +2405,7 @@ function attributeValueToSkuCode(val, fallbackIdx = 1) {
   const lower = raw.toLowerCase();
   if (COLOR_CODE_MAP.has(lower)) return COLOR_CODE_MAP.get(lower);
   const ascii = raw.replace(/[^A-Za-z0-9.]/g, '').toUpperCase();
-  if (ascii.length >= 1) return ascii.slice(0, 6);
+  if (ascii.length>= 1) return ascii.slice(0, 6);
   let hash = 0;
   for (let i = 0; i < raw.length; i += 1) hash = ((hash * 31) + raw.charCodeAt(i)) % 900;
   return `C${String(100 + hash)}`;
@@ -2476,7 +2476,7 @@ function computeSerieWeight(sizes, sizeValue, mode = 'standard') {
   if (idx < 0) return 1;
   const midStart = Math.floor((sizes.length - 1) / 3);
   const midEnd = Math.ceil(((sizes.length - 1) * 2) / 3);
-  return idx >= midStart && idx <= midEnd ? 2 : 1;
+  return idx>= midStart && idx <= midEnd ? 2 : 1;
 }
 
 function extractProductMatrix(product) {
@@ -2484,7 +2484,7 @@ function extractProductMatrix(product) {
   const options = product.options ?? [];
   let colorOption = options.find((opt) => COLOR_OPTION_NAMES.has(String(opt.name ?? '').trim().toLowerCase()) || COLOR_OPTION_NAMES.has(String(opt.key ?? '').trim().toLowerCase()));
   let sizeOption = options.find((opt) => SIZE_OPTION_NAMES.has(String(opt.name ?? '').trim().toLowerCase()) || SIZE_OPTION_NAMES.has(String(opt.key ?? '').trim().toLowerCase()));
-  if (!colorOption && !sizeOption && options.length >= 2) {
+  if (!colorOption && !sizeOption && options.length>= 2) {
     colorOption = options[0];
     sizeOption = options[1];
   } else if (!colorOption && !sizeOption && options.length === 1) {
@@ -2505,8 +2505,8 @@ function extractProductMatrix(product) {
     if (cVal) addUnique(colors, String(cVal).trim());
     if (sVal) addUnique(sizes, String(sVal).trim());
   }
-  const hasAttributes = activeVariants.some((v) => Object.keys(v.attributes ?? {}).length > 0);
-  const isMatrix = hasAttributes && (colors.length > 0 || sizes.length > 0);
+  const hasAttributes = activeVariants.some((v) => Object.keys(v.attributes ?? {}).length> 0);
+  const isMatrix = hasAttributes && (colors.length> 0 || sizes.length> 0);
   const effectiveColors = colors.length ? colors : ['الأساسي'];
   const effectiveSizes = sizes.length ? sizes : ['موحد'];
   const matrixMap = new Map();
@@ -2516,8 +2516,8 @@ function extractProductMatrix(product) {
     const sVal = sizeOption ? (attrs[sizeOption.key] ?? attrs[sizeOption.name] ?? 'موحد') : 'موحد';
     matrixMap.set(`${String(cVal).trim()}:::${String(sVal).trim()}`, variant);
   }
-  const sizeRangeLabel = sizes.length > 2 ? `مقاس ${sizes[0]}–${sizes[sizes.length - 1]} (${sizes.length})` : sizes.length ? `مقاس ${sizes.join(' · ')}` : '';
-  const colorSummaryLabel = colors.length ? `${colors.slice(0, 4).join(' · ')}${colors.length > 4 ? ` +${colors.length - 4}` : ''}` : '';
+  const sizeRangeLabel = sizes.length> 2 ? `مقاس ${sizes[0]}–${sizes[sizes.length - 1]} (${sizes.length})` : sizes.length ? `مقاس ${sizes.join(' · ')}` : '';
+  const colorSummaryLabel = colors.length ? `${colors.slice(0, 4).join(' · ')}${colors.length> 4 ? ` +${colors.length - 4}` : ''}` : '';
   return {
     activeVariants,
     colorOption,
@@ -2536,15 +2536,15 @@ function extractProductMatrix(product) {
 function computeProductActualWac(variants) {
   const list = (variants ?? []).filter((v) => v?.isActive !== false && v.wac);
   if (!list.length) return null;
-  const weight = list.reduce((sum, v) => sum + (BigInt(v.quantity ?? 0) > 0n ? BigInt(v.quantity) : 0n), 0n);
-  if (weight > 0n) {
+  const weight = list.reduce((sum, v) => sum + (BigInt(v.quantity ?? 0)> 0n ? BigInt(v.quantity) : 0n), 0n);
+  if (weight> 0n) {
     const weighted = list.reduce((sum, v) => {
       const q = BigInt(v.quantity ?? 0);
-      return q > 0n ? sum + q * BigInt(v.wac.amount) : sum;
+      return q> 0n ? sum + q * BigInt(v.wac.amount) : sum;
     }, 0n) / weight;
     return { ...list[0].wac, amount: weighted.toString() };
   }
-  const nonZero = list.find((v) => BigInt(v.wac.amount) > 0n);
+  const nonZero = list.find((v) => BigInt(v.wac.amount)> 0n);
   return nonZero ? nonZero.wac : null;
 }
 
@@ -2553,14 +2553,14 @@ function summarizeProductPricing(product) {
   if (!activeVariants.length) {
     return { activeVariants, allUnpriced: true, samePrice: true, singlePrice: null, labelText: 'لم يُسعّر بعد', badgeHtml: '<span class="status-pill" style="background:var(--amber-soft);color:var(--amber);">بانتظار التسعير</span>' };
   }
-  const priced = activeVariants.filter((v) => BigInt(v.price?.amount ?? 0) > 0n);
+  const priced = activeVariants.filter((v) => BigInt(v.price?.amount ?? 0)> 0n);
   if (!priced.length) {
     return { activeVariants, allUnpriced: true, samePrice: true, singlePrice: activeVariants[0].price, labelText: 'لم يُسعّر بعد', badgeHtml: '<span class="status-pill" style="background:var(--amber-soft);color:var(--amber);">بانتظار التسعير</span>' };
   }
   const uniqueAmounts = new Set(priced.map((v) => String(v.price.amount)));
   const samePrice = uniqueAmounts.size === 1 && priced.length === activeVariants.length;
   const minVar = priced.reduce((m, v) => (BigInt(v.price.amount) < BigInt(m.price.amount) ? v : m), priced[0]);
-  const maxVar = priced.reduce((m, v) => (BigInt(v.price.amount) > BigInt(m.price.amount) ? v : m), priced[0]);
+  const maxVar = priced.reduce((m, v) => (BigInt(v.price.amount)> BigInt(m.price.amount) ? v : m), priced[0]);
   const labelText = uniqueAmounts.size === 1 ? money(minVar.price) : `${money(minVar.price)} – ${money(maxVar.price)}`;
   return {
     activeVariants,
@@ -2593,7 +2593,7 @@ function inventoryView() {
       const q = BigInt(v.quantity);
       const rp = BigInt(v.reorderPoint ?? 0);
       if (q <= rp) modelHasLow = true;
-      if (q > 0n) {
+      if (q> 0n) {
         modelHasStock = true;
         totalStockUnits += q;
         if (v.wac) totalStockCostMinor += q * BigInt(v.wac.amount);
@@ -2617,24 +2617,24 @@ function inventoryView() {
     const reorderPoint = variants.reduce((sum, variant) => sum + BigInt(variant.reorderPoint), 0n);
     const hasLowVariant = variants.some((variant) => BigInt(variant.quantity) <= BigInt(variant.reorderPoint));
     const cost = variants.length && variants.every((variant) => variant.wac) ? (() => {
-      const weight = variants.reduce((sum, variant) => sum + (BigInt(variant.quantity) > 0n ? BigInt(variant.quantity) : 0n), 0n);
+      const weight = variants.reduce((sum, variant) => sum + (BigInt(variant.quantity)> 0n ? BigInt(variant.quantity) : 0n), 0n);
       if (weight <= 0n) return variants[0]?.wac ?? null;
       const amount = variants.reduce((sum, variant) => {
         const q = BigInt(variant.quantity);
-        return q > 0n ? sum + q * BigInt(variant.wac.amount) : sum;
+        return q> 0n ? sum + q * BigInt(variant.wac.amount) : sum;
       }, 0n) / weight;
       return { ...variants[0].wac, amount: amount.toString() };
     })() : null;
     const unitRetail = (() => {
       const priced = variants.filter((variant) => variant.price ?? variant.retailPrice);
       if (!priced.length) return null;
-      const weight = priced.reduce((sum, variant) => sum + (BigInt(variant.quantity) > 0n ? BigInt(variant.quantity) : 0n), 0n);
+      const weight = priced.reduce((sum, variant) => sum + (BigInt(variant.quantity)> 0n ? BigInt(variant.quantity) : 0n), 0n);
       const firstPrice = priced[0].price ?? priced[0].retailPrice;
       if (weight <= 0n) return firstPrice;
       const amount = priced.reduce((sum, variant) => {
         const q = BigInt(variant.quantity);
         const p = variant.price ?? variant.retailPrice;
-        return q > 0n ? sum + q * BigInt(p.amount) : sum;
+        return q> 0n ? sum + q * BigInt(p.amount) : sum;
       }, 0n) / weight;
       return { ...firstPrice, amount: amount.toString() };
     })();
@@ -2660,7 +2660,7 @@ function inventoryView() {
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">مقاسات تحتاج طلب</small>
-        <strong class="inv-card-value ${lowStockModelsCount > 0 ? 'text-amber' : 'text-green'}">${lowStockModelsCount} موديل</strong>
+        <strong class="inv-card-value ${lowStockModelsCount> 0 ? 'text-amber' : 'text-green'}">${lowStockModelsCount} موديل</strong>
         <span class="inv-card-sub">وصلت لحد إعادة الطلب</span>
       </div>
     </div>` : `
@@ -2693,13 +2693,13 @@ function inventoryView() {
       </div>
     </div>`;
 
-  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length > 1 ? '<button class="button button-secondary button-sm" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary button-sm" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary button-sm" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary button-sm" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary button-sm" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير إكسيل</a></div></div>
+  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length> 1 ? '<button class="button button-secondary button-sm" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary button-sm" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary button-sm" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary button-sm" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary button-sm" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير إكسيل</a></div></div>
   <div class="inventory-summary ${isCashier ? '' : 'expense-summary-grid'}">${summaryCardsHtml}
   </div>
   <section class="panel products-panel"><div class="panel-heading"><div><h3>أرصدة الموديلات والمقاسات</h3><p>اضغط على الموديل لعرض مصفوفة الألوان والمقاسات</p></div><label class="table-search">${icon('search', 17)}<input class="local-search" placeholder="بحث" value="${escapeHtml(state.query)}"></label></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>الموديل</th><th class="col-secondary">الكود</th><th class="col-secondary">الألوان والمقاسات</th><th class="num">الرصيد</th>${!isCashier ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">سعر البيع</th><th class="table-total col-secondary">المكسب</th>' : '<th class="table-total">سعر البيع</th>'}<th>الحالة</th></tr></thead><tbody>${items.map((product) => `<tr><td><button type="button" class="product-name-action inventory-product-details" data-product-id="${product.id}"><span class="product-avatar ${product.imagePath ? 'has-image' : ''}">${product.imagePath ? renderProductThumb(product) : escapeHtml(product.name.slice(0, 1))}</span><span class="product-name-stack"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || 'عرض المقاسات')}</small></span></button></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku)}</bdi></span></td><td class="col-secondary">${product.matrix.isMatrix ? `<div class="model-sub-badges">${product.matrix.rawColors.length ? `<span class="model-chip model-chip-color">${escapeHtml(product.matrix.colorSummaryLabel)}</span>` : ''}${product.matrix.rawSizes.length ? `<span class="model-chip model-chip-size">${escapeHtml(product.matrix.sizeRangeLabel)}</span>` : ''}</div>` : `<small>${product.variants.length} نسخة</small>`}</td><td class="num"><strong><bdi>${product.quantity}</bdi></strong></td>${!isCashier ? (() => {
   const unitRetail = product.unitRetail;
   const unitCost = product.cost;
-  const hasRetail = unitRetail && BigInt(unitRetail.amount) > 0n;
+  const hasRetail = unitRetail && BigInt(unitRetail.amount)> 0n;
   let unitProfitStr = '—';
   let unitProfitClass = 'text-green';
   if (hasRetail && unitCost) {
@@ -2713,7 +2713,7 @@ function inventoryView() {
     <td class="table-total col-secondary"><strong class="${unitProfitClass}"><bdi>${unitProfitStr}</bdi></strong></td>
   `;
 })() : `
-  <td class="table-total">${product.unitRetail && BigInt(product.unitRetail.amount) > 0n ? `<strong><bdi>${money(product.unitRetail)}</bdi></strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
+  <td class="table-total">${product.unitRetail && BigInt(product.unitRetail.amount)> 0n ? `<strong><bdi>${money(product.unitRetail)}</bdi></strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
 `}<td>${product.hasLowVariant ? '<span class="status-pill status-low">مقاسات تحتاج طلب</span>' : '<span class="status-pill status-complete">متوفر</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="state-block"><strong>لا توجد منتجات في المخزون</strong><p>سجّل فاتورة شراء لإضافة البضاعة للمخزون.</p>${!isCashier ? '<button class="button button-primary button-sm" data-page="suppliers">إضافة فاتورة شراء</button>' : ''}</div>`}</section>`;
 }
 
@@ -2730,7 +2730,7 @@ function salesView() {
   const fallbackSales = (state.data.sales ?? []).filter((sale) => {
     if (!from || !to) return true;
     const itemDay = sale.createdAt ? localDateIso(new Date(sale.createdAt)) : '';
-    return Boolean(itemDay && itemDay >= from && itemDay <= to);
+    return Boolean(itemDay && itemDay>= from && itemDay <= to);
   });
   const sales = state.salesHistory ?? fallbackSales;
   const totalCount = state.salesHistoryTotal ?? sales.length;
@@ -2741,7 +2741,7 @@ function salesView() {
     ? allReturns.filter((item) => {
         if (from && to) {
           const itemDay = item.createdAt ? localDateIso(new Date(item.createdAt)) : '';
-          if (!itemDay || itemDay < from || itemDay > to) return false;
+          if (!itemDay || itemDay < from || itemDay> to) return false;
         }
         if (searchQuery) {
           const retNum = String(item.returnNumber ?? '').toLowerCase();
@@ -2761,8 +2761,8 @@ function salesView() {
   const isCashier = state.data.user.role === 'CASHIER' || Boolean(state.data.capabilities.cashierMode);
   const canViewCogs = Boolean(state.data.capabilities.canViewCogs);
   const sum = state.salesSummary;
-  const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount) >= 0n : true;
-  const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0') > 0n;
+  const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount)>= 0n : true;
+  const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0')> 0n;
   const summaryHtml = sum ? (!isCashier && canViewCogs ? `
     <div class="sales-pricing-summary-strip">
       <div class="sales-pricing-item is-key-figure">
@@ -2999,7 +2999,7 @@ function shiftsView() {
       <div class="fm-kpi-card">
         <small>صافي مبيعات الشيفتات</small>
         <strong class="table-total text-green">${format(summary.totalSales ?? '0')}</strong>
-        <small>${BigInt(summary.totalReturns ?? '0') > 0n ? `بعد خصم مرتجعات: <bdi dir="ltr">${format(summary.totalReturns)}</bdi>` : 'المحصل من كافة الفواتير'}</small>
+        <small>${BigInt(summary.totalReturns ?? '0')> 0n ? `بعد خصم مرتجعات: <bdi dir="ltr">${format(summary.totalReturns)}</bdi>` : 'المحصل من كافة الفواتير'}</small>
       </div>
       ${!isCashier ? `
         <div class="fm-kpi-card fm-kpi-profit">
@@ -3010,10 +3010,10 @@ function shiftsView() {
       ` : ''}
       <div class="fm-kpi-card">
         <small>صافي عجز / زيادة الأدراج</small>
-        <strong class="${BigInt(summary.totalVariance ?? '0') === 0n ? 'text-green' : BigInt(summary.totalVariance ?? '0') > 0n ? 'text-blue table-total' : 'text-rose table-total'}">
+        <strong class="${BigInt(summary.totalVariance ?? '0') === 0n ? 'text-green' : BigInt(summary.totalVariance ?? '0')> 0n ? 'text-blue table-total' : 'text-rose table-total'}">
           ${BigInt(summary.totalVariance ?? '0') === 0n ? 'متطابق (0.00)' : format(summary.totalVariance ?? '0')}
         </strong>
-        <small>${Number(summary.unverifiedShiftsCount ?? 0) > 0 ? `فروقات الجرد الفعلي (باستثناء ${Number(summary.unverifiedShiftsCount)} شيفت مغلق آليًا غير متحقق)` : 'فروقات الجرد الفعلي'}</small>
+        <small>${Number(summary.unverifiedShiftsCount ?? 0)> 0 ? `فروقات الجرد الفعلي (باستثناء ${Number(summary.unverifiedShiftsCount)} شيفت مغلق آليًا غير متحقق)` : 'فروقات الجرد الفعلي'}</small>
       </div>
     </div>
 
@@ -3050,7 +3050,7 @@ function shiftsView() {
                 const varianceNum = s.variance !== null && s.variance !== undefined ? BigInt(s.variance || '0') : 0n;
                 const varianceBadge = varianceNum === 0n
                   ? '<span class="status-pill status-complete">متطابق</span>'
-                  : varianceNum > 0n
+                  : varianceNum> 0n
                   ? `<span class="status-pill status-complete"><bdi dir="ltr">+${format(s.variance)}</bdi> زيادة</span>`
                   : `<span class="status-pill status-low"><bdi dir="ltr">${format(s.variance)}</bdi> عجز</span>`;
                 return `
@@ -3164,7 +3164,7 @@ async function showShiftSalesModal(shiftId, shiftNumber) {
             </thead>
             <tbody>
               ${sales.map((s) => {
-                const hasRet = BigInt(s.returnedAmount || '0') > 0n;
+                const hasRet = BigInt(s.returnedAmount || '0')> 0n;
                 const retBadge = s.returnStatus === 'FULL'
                   ? '<span class="status-pill status-low" style="font-size:var(--fs-12);">مرتجع بالكامل</span>'
                   : s.returnStatus === 'PARTIAL'
@@ -3496,7 +3496,7 @@ async function showEndShiftModal() {
           const tStr = (transferInput?.value ?? '').trim() || '0';
           const transferMinor = BigInt(toMinor(tStr, decimals));
           remainingPreview.style.display = 'block';
-          if (transferMinor > actualMinor) {
+          if (transferMinor> actualMinor) {
             remainingPreview.className = 'variance-box variance-shortage';
             remainingPreview.textContent = 'مبلغ التحويل للخزنة يتجاوز النقدية الفعلية بالدرج.';
           } else {
@@ -3588,7 +3588,7 @@ function bindShifts() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -3664,7 +3664,7 @@ function groupPurchaseItemsByModel(purchase, productsCatalog) {
     group.totalQuantity += qty;
     group.totalReturnable += BigInt(item.returnableQuantity ?? item.quantity);
     group.totalCostMinor += qty * cost;
-    if (item.retailPrice && BigInt(item.retailPrice.amount) > 0n) {
+    if (item.retailPrice && BigInt(item.retailPrice.amount)> 0n) {
       group.totalRetailMinor += qty * BigInt(item.retailPrice.amount);
       group.retailPricedQuantity += qty;
     }
@@ -3684,7 +3684,7 @@ function showPurchaseModelVariantsModal(modelGroup, purchase, supplier) {
           <div>
             <span class="eyebrow eyebrow-dark">فاتورة شراء: ${escapeHtml(purchase.invoiceNumber || purchase.id.slice(0, 8))} · التاجر: ${escapeHtml(supplier.name)}</span>
             <h2 id="purchase-model-breakdown-title">${escapeHtml(modelGroup.name)} (كود الموديل: ${escapeHtml(modelGroup.modelSku)})</h2>
-            <p>إجمالي المستلم من هذا الموديل: <strong>${modelGroup.totalQuantity} قطعة</strong> · إجمالي الجملة: <strong>${money({ amount: modelGroup.totalCostMinor.toString(), currency, decimals })}</strong>${modelGroup.totalRetailMinor > 0n ? ` · إجمالي البيع: <strong>${money({ amount: modelGroup.totalRetailMinor.toString(), currency, decimals })}</strong>` : ''}</p>
+            <p>إجمالي المستلم من هذا الموديل: <strong>${modelGroup.totalQuantity} قطعة</strong> · إجمالي الجملة: <strong>${money({ amount: modelGroup.totalCostMinor.toString(), currency, decimals })}</strong>${modelGroup.totalRetailMinor> 0n ? ` · إجمالي البيع: <strong>${money({ amount: modelGroup.totalRetailMinor.toString(), currency, decimals })}</strong>` : ''}</p>
           </div>
           <button type="button" class="modal-close" data-close-breakdown>×</button>
         </div>
@@ -3710,7 +3710,7 @@ function showPurchaseModelVariantsModal(modelGroup, purchase, supplier) {
                   const attrLabel = matchedVariant
                     ? Object.entries(matchedVariant.attributes ?? {}).map(([k, val]) => `${modelGroup.product.options?.find((o) => o.key === k)?.name ?? k}: ${val}`).join(' · ')
                     : item.sku;
-                  const canReturn = BigInt(item.returnableQuantity ?? item.quantity) > 0n;
+                  const canReturn = BigInt(item.returnableQuantity ?? item.quantity)> 0n;
                   const itemLineTotal = (BigInt(item.quantity) * BigInt(item.unitCost.amount)).toString();
                   return `
                     <tr>
@@ -3779,7 +3779,7 @@ function suppliersView() {
   const filterPurchaseFallback = (p) => {
     if (from && to) {
       const day = p.purchasedAt ? localDateIso(new Date(p.purchasedAt)) : '';
-      if (!day || day < from || day > to) return false;
+      if (!day || day < from || day> to) return false;
     }
     if (searchQuery) {
       const needle = searchQuery.toLowerCase();
@@ -3836,7 +3836,7 @@ function suppliersView() {
     const invoiceLabel = purchase.invoiceNumber || `PUR-${purchase.id.slice(0, 8).toUpperCase()}`;
     const dateFormatted = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(purchase.purchasedAt));
     const totalPieces = modelGroups.reduce((sum, g) => sum + g.totalQuantity, 0n);
-    const hasExpectedRetail = purchase.expectedRetailTotal && BigInt(purchase.expectedRetailTotal.amount) > 0n;
+    const hasExpectedRetail = purchase.expectedRetailTotal && BigInt(purchase.expectedRetailTotal.amount)> 0n;
     const expectedProfitMinor = hasExpectedRetail ? (BigInt(purchase.expectedRetailTotal.amount) - BigInt(purchase.totalAmount.amount)) : null;
 
     const isOpeningDebt = Boolean(purchase.isOpeningDebt || purchase.entryKind === 'OPENING_DEBT');
@@ -3880,7 +3880,7 @@ function suppliersView() {
             ${hasExpectedRetail ? `
               <div class="purchase-finance-box">
                 <small>إجمالي البيع المتوقع / الربح الفعلي</small>
-                <strong class="text-purple"><bdi dir="ltr">${money(purchase.expectedRetailTotal)}</bdi> <span class="${expectedProfitMinor >= 0n ? 'text-green' : 'text-rose'}">(<bdi dir="ltr">${expectedProfitMinor >= 0n ? '+' : ''}${money({ ...purchase.expectedRetailTotal, amount: expectedProfitMinor.toString() })}</bdi>)</span></strong>
+                <strong class="text-purple"><bdi dir="ltr">${money(purchase.expectedRetailTotal)}</bdi> <span class="${expectedProfitMinor>= 0n ? 'text-green' : 'text-rose'}">(<bdi dir="ltr">${expectedProfitMinor>= 0n ? '+' : ''}${money({ ...purchase.expectedRetailTotal, amount: expectedProfitMinor.toString() })}</bdi>)</span></strong>
               </div>
             ` : `
               <div class="purchase-finance-box">
@@ -3905,8 +3905,8 @@ function suppliersView() {
               </thead>
               <tbody>
                 ${modelGroups.map((group) => {
-                  const avgCost = group.totalQuantity > 0n ? (group.totalCostMinor / group.totalQuantity).toString() : '0';
-                  const avgRetail = group.retailPricedQuantity > 0n ? (group.totalRetailMinor / group.retailPricedQuantity).toString() : null;
+                  const avgCost = group.totalQuantity> 0n ? (group.totalCostMinor / group.totalQuantity).toString() : '0';
+                  const avgRetail = group.retailPricedQuantity> 0n ? (group.totalRetailMinor / group.retailPricedQuantity).toString() : null;
                   return `
                     <tr>
                       <td>
@@ -3941,7 +3941,7 @@ function suppliersView() {
 
           <div class="purchase-footer-bar">
             <div class="purchase-footer-buttons">
-              ${remainingMinor > 0n ? `
+              ${remainingMinor> 0n ? `
                 <button type="button" class="button button-primary button-sm pay-purchase" data-purchase="${purchase.id}" data-remaining="${purchase.remainingAmount.amount}">
                   ${icon('wallet', 15)} تسجيل سداد للتاجر
                 </button>
@@ -4053,7 +4053,7 @@ function suppliersView() {
       </div>
       <div class="inventory-summary-card">
         <span class="summary-badge ${BigInt(totalDueAll) < 0n ? 'summary-green' : 'summary-amber'}">${icon('wallet', 18)}</span>
-        <div><small>${BigInt(totalDueAll) < 0n ? 'رصيد لصالح المحل عند التجار' : 'مستحق للتجار'} ${from || to || searchQuery ? '(في الفترة)' : ''}</small><strong class="table-total ${BigInt(totalDueAll) > 0n ? 'text-rose' : BigInt(totalDueAll) < 0n ? 'text-green' : ''}">${amount((BigInt(totalDueAll) < 0n ? -BigInt(totalDueAll) : BigInt(totalDueAll)).toString())}</strong></div>
+        <div><small>${BigInt(totalDueAll) < 0n ? 'رصيد لصالح المحل عند التجار' : 'مستحق للتجار'} ${from || to || searchQuery ? '(في الفترة)' : ''}</small><strong class="table-total ${BigInt(totalDueAll)> 0n ? 'text-rose' : BigInt(totalDueAll) < 0n ? 'text-green' : ''}">${amount((BigInt(totalDueAll) < 0n ? -BigInt(totalDueAll) : BigInt(totalDueAll)).toString())}</strong></div>
       </div>
     </div>
 
@@ -4078,14 +4078,14 @@ function suppliersView() {
               <span class="purchase-meta-pill text-green">مدفوع: <strong class="table-total text-green">${amount(supplier.filteredPaid)}</strong></span>
               ${dueMinor < 0n
                 ? `<span class="purchase-meta-pill text-green">لصالح المحل عند التاجر: <strong class="table-total text-green">${amount(absDueStr)}</strong></span>`
-                : `<span class="purchase-meta-pill ${dueMinor > 0n ? 'text-rose' : 'text-green'}">متبقي: <strong class="table-total ${dueMinor > 0n ? 'text-rose' : 'text-green'}">${amount(absDueStr)}</strong></span>`
+                : `<span class="purchase-meta-pill ${dueMinor> 0n ? 'text-rose' : 'text-green'}">متبقي: <strong class="table-total ${dueMinor> 0n ? 'text-rose' : 'text-green'}">${amount(absDueStr)}</strong></span>`
               }
             </div>
           </div>
           <div class="supplier-summary-actions">
             <button type="button" class="button button-secondary button-sm edit-supplier-btn" data-supplier="${supplier.id}">تعديل</button>
             <button type="button" class="button button-secondary button-sm toggle-supplier-archive" data-supplier="${supplier.id}" data-active="${supplier.isActive === false ? '0' : '1'}">${supplier.isActive === false ? 'إعادة تفعيل' : 'أرشفة'}</button>
-            ${creditAvailable > 0n ? `<button type="button" class="button button-primary button-sm collect-supplier-refund" data-supplier="${supplier.id}" data-supplier-name="${escapeHtml(supplier.name)}" data-credit="${creditAvailable.toString()}">استلام مرتجع نقدي</button>` : ''}
+            ${creditAvailable> 0n ? `<button type="button" class="button button-primary button-sm collect-supplier-refund" data-supplier="${supplier.id}" data-supplier-name="${escapeHtml(supplier.name)}" data-credit="${creditAvailable.toString()}">استلام مرتجع نقدي</button>` : ''}
             <span class="disclosure-chevron" aria-hidden="true">${icon('chevron', 16)}</span>
           </div>
         </summary>
@@ -4124,7 +4124,7 @@ function profitLossView() {
     const shiftVarLossAmt = BigInt(report.profitLoss.shiftCashVarianceLoss?.amount ?? '0');
     const totalDeductionsAmt = totalExpAmt + invAdjAmt + shiftVarLossAmt;
     const netProfitAmt = BigInt(report.profitLoss.operatingProfit.amount);
-    const isProfit = netProfitAmt >= 0n;
+    const isProfit = netProfitAmt>= 0n;
     const expenseItems = report.expenseItems ?? [];
     const pendingUnpaidAmt = BigInt(report.cashFlow?.pendingUnpaidObligations?.amount ?? '0');
     const missingMonthlyCount = (report.missingMonthlyActuals ?? []).length;
@@ -4153,9 +4153,9 @@ function profitLossView() {
         </article>
       </div>
 
-      ${(pendingUnpaidAmt > 0n || missingMonthlyCount > 0) ? `
+      ${(pendingUnpaidAmt> 0n || missingMonthlyCount> 0) ? `
         <div class="callout-warning" style="margin-bottom:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--warning-ink);font-size:var(--fs-13);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
-          <span>تنبيه التزامات شهرية: ${pendingUnpaidAmt > 0n ? `توجد التزامات شهرية غير مسددة بقيمة <strong>${money(report.cashFlow.pendingUnpaidObligations)}</strong>` : ''}${pendingUnpaidAmt > 0n && missingMonthlyCount > 0 ? ' · ' : ''}${missingMonthlyCount > 0 ? `عدد ${missingMonthlyCount} بنود شهرية لم تُسجل فواتيرها الفعلية بعد` : ''} (لا تُخصم من صافي الربح إلا بعد السداد الفعلي).</span>
+          <span>تنبيه التزامات شهرية: ${pendingUnpaidAmt> 0n ? `توجد التزامات شهرية غير مسددة بقيمة <strong>${money(report.cashFlow.pendingUnpaidObligations)}</strong>` : ''}${pendingUnpaidAmt> 0n && missingMonthlyCount> 0 ? ' · ' : ''}${missingMonthlyCount> 0 ? `عدد ${missingMonthlyCount} بنود شهرية لم تُسجل فواتيرها الفعلية بعد` : ''} (لا تُخصم من صافي الربح إلا بعد السداد الفعلي).</span>
           <button type="button" class="button button-secondary button-sm" data-page="expenses">مراجعة المصروفات</button>
         </div>
       ` : ''}
@@ -4195,16 +4195,16 @@ function profitLossView() {
               </tr>
               ${invAdjAmt !== 0n ? `
                 <tr>
-                  <td><strong>${invAdjAmt > 0n ? 'يُخصم: تالف وعجز تسويات المخزون' : 'يُضاف: فائض تسويات وجرد المخزون'}</strong><br><small>تعديلات المخزون والتالف المحسوبة بالتكلفة</small></td>
-                  <td style="text-align:end;" class="table-total">${money({ amount: (invAdjAmt >= 0n ? invAdjAmt : -invAdjAmt).toString(), currency, decimals })}</td>
-                  <td><span class="status-pill ${invAdjAmt > 0n ? 'status-low' : 'status-complete'}">${invAdjAmt > 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
+                  <td><strong>${invAdjAmt> 0n ? 'يُخصم: تالف وعجز تسويات المخزون' : 'يُضاف: فائض تسويات وجرد المخزون'}</strong><br><small>تعديلات المخزون والتالف المحسوبة بالتكلفة</small></td>
+                  <td style="text-align:end;" class="table-total">${money({ amount: (invAdjAmt>= 0n ? invAdjAmt : -invAdjAmt).toString(), currency, decimals })}</td>
+                  <td><span class="status-pill ${invAdjAmt> 0n ? 'status-low' : 'status-complete'}">${invAdjAmt> 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
                 </tr>
               ` : ''}
               ${shiftVarLossAmt !== 0n ? `
                 <tr>
-                  <td><strong>${shiftVarLossAmt > 0n ? 'يُخصم: عجز تقفيل الدرج النقدي' : 'يُضاف: فائض تقفيل الدرج النقدي'}</strong><br><small>فروق النقدية الفعلية عند إغلاق الشفتات</small></td>
-                  <td style="text-align:end;" class="table-total">${money({ amount: (shiftVarLossAmt >= 0n ? shiftVarLossAmt : -shiftVarLossAmt).toString(), currency, decimals })}</td>
-                  <td><span class="status-pill ${shiftVarLossAmt > 0n ? 'status-low' : 'status-complete'}">${shiftVarLossAmt > 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
+                  <td><strong>${shiftVarLossAmt> 0n ? 'يُخصم: عجز تقفيل الدرج النقدي' : 'يُضاف: فائض تقفيل الدرج النقدي'}</strong><br><small>فروق النقدية الفعلية عند إغلاق الشفتات</small></td>
+                  <td style="text-align:end;" class="table-total">${money({ amount: (shiftVarLossAmt>= 0n ? shiftVarLossAmt : -shiftVarLossAmt).toString(), currency, decimals })}</td>
+                  <td><span class="status-pill ${shiftVarLossAmt> 0n ? 'status-low' : 'status-complete'}">${shiftVarLossAmt> 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
                 </tr>
               ` : ''}
               <tr style="border-top:2px solid var(--line);background:color-mix(in srgb,${isProfit ? 'var(--brand-soft)' : 'var(--rose-soft)'} 50%,var(--panel));">
@@ -4273,8 +4273,8 @@ function profitLossView() {
     const pageTotal = Math.max(report.pagination?.expenseItemsTotal ?? 0, report.pagination?.supplierPaymentsTotal ?? 0);
     const pageCount = Math.max(1, Math.ceil(pageTotal / pageSize));
     const pageNumber = Math.floor(pageOffset / pageSize) + 1;
-    if (pageCount > 1) {
-      contentHtml += `<nav class="pl-pagination" aria-label="صفحات تقرير الأرباح والخسائر"><button type="button" class="button button-secondary button-sm" data-pl-page="${Math.max(0, pageOffset - pageSize)}" ${pageOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${pageNumber} من ${pageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-page="${pageOffset + pageSize}" ${pageNumber >= pageCount ? 'disabled' : ''}>التالي</button></nav>`;
+    if (pageCount> 1) {
+      contentHtml += `<nav class="pl-pagination" aria-label="صفحات تقرير الأرباح والخسائر"><button type="button" class="button button-secondary button-sm" data-pl-page="${Math.max(0, pageOffset - pageSize)}" ${pageOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${pageNumber} من ${pageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-page="${pageOffset + pageSize}" ${pageNumber>= pageCount ? 'disabled' : ''}>التالي</button></nav>`;
     }
   }
 
@@ -4346,11 +4346,11 @@ function topProductsView() {
   const topSizes = stats?.topSizes ?? [];
   const topColors = stats?.topColors ?? [];
   const topVariants = stats?.topVariants ?? [];
-  const maxSizeUnits = topSizes.reduce((max, s) => BigInt(s.unitsSold) > max ? BigInt(s.unitsSold) : max, 1n);
-  const maxColorUnits = topColors.reduce((max, c) => BigInt(c.unitsSold) > max ? BigInt(c.unitsSold) : max, 1n);
+  const maxSizeUnits = topSizes.reduce((max, s) => BigInt(s.unitsSold)> max ? BigInt(s.unitsSold) : max, 1n);
+  const maxColorUnits = topColors.reduce((max, c) => BigInt(c.unitsSold)> max ? BigInt(c.unitsSold) : max, 1n);
 
   const catalogProducts = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive);
-  const soldProductIds = new Set(products.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id));
+  const soldProductIds = new Set(products.filter((p) => BigInt(p.unitsSold)> 0n).map((p) => p.id));
   const dormantProducts = catalogProducts.filter((p) => !soldProductIds.has(p.id));
   let totalStockUnits = 0n;
   let totalStockCostMinor = 0n;
@@ -4358,7 +4358,7 @@ function topProductsView() {
   for (const p of catalogProducts) {
     for (const v of p.variants.filter((item) => item.isActive)) {
       const q = BigInt(v.quantity);
-      if (q > 0n) {
+      if (q> 0n) {
         totalStockUnits += q;
         if (v.wac) totalStockCostMinor += q * BigInt(v.wac.amount);
         totalStockRetailMinor += q * BigInt(v.price.amount);
@@ -4368,7 +4368,7 @@ function topProductsView() {
   if (state.data.capabilities.canViewCogs && state.data.inventoryBookValue) {
     totalStockCostMinor = BigInt(state.data.inventoryBookValue.amount);
   }
-  const expectedStockProfitMinor = totalStockRetailMinor > totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
+  const expectedStockProfitMinor = totalStockRetailMinor> totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
 
   const mostPurchasedBlock = `
     <section class="panel panel-flat-table">
@@ -4379,7 +4379,7 @@ function topProductsView() {
   const topSellingBlock = `
     <section class="panel panel-flat-table">
       <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3></div><span class="status-pill status-complete"><bdi>${products.length}</bdi> موديل مباع</span></div>
-      ${products.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل</th><th class="col-secondary">الكود</th><th class="num">المباع</th><th class="num col-secondary">الفواتير</th><th class="table-total">المبيعات</th><th class="table-total col-secondary">التكلفة</th><th class="table-total">الربح</th><th class="num">الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td class="num"><bdi>${index + 1}</bdi></td><td><strong>${escapeHtml(product.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${product.unitsSold}</bdi></strong></td><td class="num col-secondary"><bdi>${product.orderCount}</bdi></td><td class="table-total"><bdi>${money(product.netRevenue)}</bdi></td><td class="table-total col-secondary"><bdi>${product.cogs && BigInt(product.cogs.amount) > 0n ? money(product.cogs) : '—'}</bdi></td><td class="table-total"><bdi>${product.grossProfit ? money(product.grossProfit) : '—'}</bdi></td><td class="num"><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent) >= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}"><bdi>${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</bdi></span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
+      ${products.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل</th><th class="col-secondary">الكود</th><th class="num">المباع</th><th class="num col-secondary">الفواتير</th><th class="table-total">المبيعات</th><th class="table-total col-secondary">التكلفة</th><th class="table-total">الربح</th><th class="num">الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td class="num"><bdi>${index + 1}</bdi></td><td><strong>${escapeHtml(product.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${product.unitsSold}</bdi></strong></td><td class="num col-secondary"><bdi>${product.orderCount}</bdi></td><td class="table-total"><bdi>${money(product.netRevenue)}</bdi></td><td class="table-total col-secondary"><bdi>${product.cogs && BigInt(product.cogs.amount)> 0n ? money(product.cogs) : '—'}</bdi></td><td class="table-total"><bdi>${product.grossProfit ? money(product.grossProfit) : '—'}</bdi></td><td class="num"><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent)>= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}"><bdi>${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</bdi></span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
     </section>`;
 
   const sizesColorsBlock = `
@@ -4398,7 +4398,7 @@ function topProductsView() {
   const suppliersBlock = state.data.capabilities.canViewAccounting ? `
     <section class="panel compact-panel">
       <div class="panel-heading"><div><h3>إحصائيات التجار والموردين والمسحوبات</h3><p>إجمالي الطلبات وعدد القطع والمسدد والمتبقي لكل تاجر في الفترة</p></div><span class="status-pill status-complete">${vendors?.suppliers?.length ?? 0} تاجر</span></div>
-      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${s.balanceDue && BigInt(s.balanceDue.amount) > 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(s.balanceDue)}</bdi></span>` : s.balanceDue && BigInt(s.balanceDue.amount) < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...s.balanceDue, amount: (-BigInt(s.balanceDue.amount)).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
+      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${s.balanceDue && BigInt(s.balanceDue.amount)> 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(s.balanceDue)}</bdi></span>` : s.balanceDue && BigInt(s.balanceDue.amount) < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...s.balanceDue, amount: (-BigInt(s.balanceDue.amount)).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
     </section>` : '';
 
   const inventoryHealthBlock = `
@@ -4469,8 +4469,8 @@ function topProductsView() {
 function formatCompactMajor(minorValue, decimals = 2) {
   const num = Number(minorValue || '0') / (10 ** decimals);
   if (!Number.isFinite(num) || num <= 0) return '0';
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1)}M`;
-  if (num >= 1_000) return `${(num / 1_000).toFixed(num >= 10_000 ? 0 : 1)}K`;
+  if (num>= 1_000_000) return `${(num / 1_000_000).toFixed(num>= 10_000_000 ? 0 : 1)}M`;
+  if (num>= 1_000) return `${(num / 1_000).toFixed(num>= 10_000 ? 0 : 1)}K`;
   return num < 100 && !Number.isInteger(num) ? num.toFixed(1).replace(/\.0$/, '') : String(Math.round(num));
 }
 
@@ -4503,8 +4503,8 @@ function growthForecastWidget(forecast, currency) {
 
   const { currentMonth, previousMonth, comparison, forecast: fc, monthlyHistory = [], selectedPeriod } = forecast;
   const isUp = comparison.isGrowth;
-  const growthSign = comparison.growthPercent >= 0 ? '+' : '';
-  const forecastSign = fc.forecastGrowthPercent >= 0 ? '+' : '';
+  const growthSign = comparison.growthPercent>= 0 ? '+' : '';
+  const forecastSign = fc.forecastGrowthPercent>= 0 ? '+' : '';
   const isCurrentMonthView = selectedPeriod?.isCurrent !== false;
 
   const currentSysYear = new Date().getFullYear();
@@ -4550,10 +4550,10 @@ function growthForecastWidget(forecast, currency) {
   for (const m of chartMonths) {
     const r = BigInt(m.revenue || '0');
     const p = BigInt(m.profit || '0');
-    if (r > maxValMinor) maxValMinor = r;
-    if (p > maxValMinor) maxValMinor = p;
+    if (r> maxValMinor) maxValMinor = r;
+    if (p> maxValMinor) maxValMinor = p;
   }
-  const hasAnySales = maxValMinor > 0n;
+  const hasAnySales = maxValMinor> 0n;
   const scaleMax = hasAnySales ? Number(maxValMinor) : 100;
 
   // SVG plot coordinates inside 1000x210 canvas; points centered over each equal-width month column
@@ -4586,7 +4586,7 @@ function growthForecastWidget(forecast, currency) {
     ?? currentMonth;
   const selRev = Number(selectedChartMonth?.revenue || '0');
   const selProfit = Number(selectedChartMonth?.profit || '0');
-  const selMarginPct = selRev > 0 ? Math.max(0, Math.min(100, (selProfit / selRev) * 100)) : 0;
+  const selMarginPct = selRev> 0 ? Math.max(0, Math.min(100, (selProfit / selRev) * 100)) : 0;
 
   const yTicks = [1, 0.66, 0.33, 0].map((ratio) => ({
     ratio,
@@ -4602,20 +4602,20 @@ function growthForecastWidget(forecast, currency) {
   let progressPct;
   let progressLabel;
   let targetRefLabel;
-  if (prevRevMinor > 0n) {
+  if (prevRevMinor> 0n) {
     progressPct = Number((curRevMinor * 100n) / prevRevMinor);
     progressLabel = `${progressPct}% من الشهر السابق`;
     targetRefLabel = `المرجع (${escapeHtml(previousMonth.name)})`;
   } else {
     const daysElapsed = Math.max(0, Number(currentMonth.daysElapsed || 0));
     const daysTotal = Math.max(1, Number(currentMonth.daysInMonth || 30));
-    progressPct = isCurrentMonthView ? Math.round((daysElapsed * 100) / daysTotal) : (curRevMinor > 0n ? 100 : 0);
+    progressPct = isCurrentMonthView ? Math.round((daysElapsed * 100) / daysTotal) : (curRevMinor> 0n ? 100 : 0);
     progressLabel = isCurrentMonthView ? `يوم ${daysElapsed} من ${daysTotal}` : 'الشهر مكتمل';
     targetRefLabel = 'بداية جديدة (لا توجد مبيعات للشهر السابق)';
   }
-  const progressBarWidth = Math.max(curRevMinor > 0n ? 4 : 0, Math.min(100, progressPct));
+  const progressBarWidth = Math.max(curRevMinor> 0n ? 4 : 0, Math.min(100, progressPct));
 
-  const curMarginPct = curRevMinor > 0n
+  const curMarginPct = curRevMinor> 0n
     ? Math.max(0, Math.min(100, Number((curProfitMinor * 1000n) / curRevMinor) / 10))
     : 0;
 
@@ -4634,13 +4634,13 @@ function growthForecastWidget(forecast, currency) {
             <button type="button" class="pro-filter-pill ${state.growthViewMode === 'year' ? 'active' : ''}" id="growth-view-year">السنة</button>
           </div>
 
-          <select id="growth-year-select" class="pro-select growth-pro-select" aria-label="اختر السنة">
+          <select id="growth-year-select" class="growth-pro-select" aria-label="اختر السنة">
             ${historyYears.map((yr) => `
               <option value="${yr}" ${Number(state.growthSelectedYear) === yr ? 'selected' : ''}>${yr}</option>
             `).join('')}
           </select>
 
-          <select id="growth-month-picker" class="pro-select growth-pro-select" aria-label="اختر الشهر">
+          <select id="growth-month-picker" class="growth-pro-select" aria-label="اختر الشهر">
             ${monthlyHistory.map((m) => `
               <option value="${m.yearMonth}" ${m.isSelected ? 'selected' : ''}>
                 ${escapeHtml(m.name)}${m.isCurrent ? ' (الحالي)' : ''}
@@ -4787,7 +4787,7 @@ function growthForecastWidget(forecast, currency) {
               <small>صافي مجمل الربح ${format(currentMonth.profit)}</small>
             </div>
             <div class="growth-progress-track">
-              <div class="growth-progress-fill fill-profit" style="width:${Math.max(curProfitMinor > 0n ? 4 : 0, Math.min(100, curMarginPct))}%;"></div>
+              <div class="growth-progress-fill fill-profit" style="width:${Math.max(curProfitMinor> 0n ? 4 : 0, Math.min(100, curMarginPct))}%;"></div>
             </div>
           </div>
 
@@ -4961,7 +4961,7 @@ function financialMapView() {
       ${(() => {
         const cashMinor = BigInt(summary.netCashFlow ?? summary.realizedCashProfit ?? '0');
         const shiftVar = BigInt(summary.shiftCashVariance ?? '0');
-        const isCashPositive = cashMinor >= 0n;
+        const isCashPositive = cashMinor>= 0n;
         return `
           <div class="fm-kpi-card fm-kpi-profit">
             <small>صافي المسار المالي</small>
@@ -5048,11 +5048,11 @@ function financialMapView() {
                   badgeClass = 'fm-inv';
                   badgeIcon = '−';
                   const costDelta = BigInt(item.nonCashCostImpact ?? '0');
-                  flowColor = costDelta >= 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
-                  const absCost = costDelta >= 0n ? costDelta : -costDelta;
-                  flowHtml = `مخزون: <bdi dir="ltr" style="display:inline-block;">${costDelta >= 0n ? '-' : '+'}${format(absCost.toString())}</bdi>`;
+                  flowColor = costDelta>= 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
+                  const absCost = costDelta>= 0n ? costDelta : -costDelta;
+                  flowHtml = `مخزون: <bdi dir="ltr" style="display:inline-block;">${costDelta>= 0n ? '-' : '+'}${format(absCost.toString())}</bdi>`;
                 } else if (item.type === 'SHIFT_CASH_ADJUSTMENT') {
-                  if (inAmt > 0n) {
+                  if (inAmt> 0n) {
                     badgeClass = 'fm-surplus';
                     badgeIcon = '+';
                     flowColor = 'var(--success-ink)';
@@ -5068,12 +5068,12 @@ function financialMapView() {
                   badgeIcon = '⇄';
                   flowColor = 'var(--muted)';
                   flowHtml = 'تحويل داخلي (±0)';
-                } else if (inAmt > 0n) {
+                } else if (inAmt> 0n) {
                   badgeClass = 'fm-sale';
                   badgeIcon = '+';
                   flowColor = 'var(--success-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
-                } else if (outAmt > 0n) {
+                } else if (outAmt> 0n) {
                   badgeClass = 'fm-return';
                   badgeIcon = '-';
                   flowColor = 'var(--danger-ink)';
@@ -5147,7 +5147,7 @@ function expensesView() {
   let prevYear = currentYear, prevMonth = currentMonth - 1;
   if (prevMonth < 1) { prevMonth = 12; prevYear -= 1; }
   let nextYear = currentYear, nextMonth = currentMonth + 1;
-  if (nextMonth > 12) { nextMonth = 1; nextYear += 1; }
+  if (nextMonth> 12) { nextMonth = 1; nextYear += 1; }
 
   const now = new Date();
   const isActualCurrentMonth = (currentYear === now.getFullYear() && currentMonth === (now.getMonth() + 1));
@@ -5231,7 +5231,7 @@ function expensesView() {
         <div><small>المسدد من الالتزامات</small><strong class="expense-val-green"><bdi>${format(totalPaid)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
-        <div><small>الباقي غير المسدد</small><strong class="${BigInt(due) > 0n ? 'expense-val-rose' : 'expense-val-green'}"><bdi>${format(due)}</bdi></strong></div>
+        <div><small>الباقي غير المسدد</small><strong class="${BigInt(due)> 0n ? 'expense-val-rose' : 'expense-val-green'}"><bdi>${format(due)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
         <div><small>المصروفات المباشرة المسجلة</small><strong class="key-figure"><bdi>${format(totalDirectExpenses)}</bdi></strong></div>
@@ -5266,12 +5266,12 @@ function expensesView() {
                   <span class="purchase-meta-pill">الإيجار: <strong>${money(item.actual.amount)}</strong></span>
                   <span class="purchase-meta-pill" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green);">المقسومة (اليوم): <strong>${suggestedFormatted} ${currency}</strong></span>
                   <span class="purchase-meta-pill" style="color:var(--success-ink);">مسدد: <strong>${money(item.actual.paidAmount)}</strong></span>
-                  <span class="purchase-meta-pill" style="color:${remainingMinor > 0n ? 'var(--danger-ink)' : 'var(--success-ink)'};">متبقي: <strong>${money(item.actual.remainingAmount)}</strong></span>
+                  <span class="purchase-meta-pill" style="color:${remainingMinor> 0n ? 'var(--danger-ink)' : 'var(--success-ink)'};">متبقي: <strong>${money(item.actual.remainingAmount)}</strong></span>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
                 <button type="button" class="button button-secondary button-sm edit-obligation-btn" data-obligation="${item.id}">تعديل</button>
-                ${remainingMinor > 0n ? `
+                ${remainingMinor> 0n ? `
                   <button type="button" class="button button-primary button-sm pay-monthly"
                           data-actual="${item.actual.id}"
                           data-remaining="${item.actual.remainingAmount.amount}"
@@ -5416,7 +5416,7 @@ function computePosCartState() {
       continue;
     }
     const qBig = BigInt(raw);
-    if (item.stockTracked && qBig > BigInt(item.available)) {
+    if (item.stockTracked && qBig> BigInt(item.available)) {
       qtyErrors.push(`الكمية المطلوبة من "${item.name}" (${raw}) أكبر من الرصيد المتاح (${item.available})`);
       continue;
     }
@@ -5427,42 +5427,42 @@ function computePosCartState() {
   let discountMinor = 0n;
   let discountError = '';
   const rawDisc = normalizeLocalizedNumberInput(state.cartDiscountRaw);
-  if (rawDisc && state.cart.length > 0 && state.data?.capabilities?.canDiscount) {
+  if (rawDisc && state.cart.length> 0 && state.data?.capabilities?.canDiscount) {
     if (/^\d{12,14}$/.test(rawDisc)) {
       discountError = 'يبدو أنه تم مسح باركود بالخطأ داخل حقل الخصم — يرجى المسح في خانة البحث';
     } else {
       try {
         discountMinor = BigInt(toMinor(rawDisc, decimals));
         if (discountMinor < 0n) discountError = 'الخصم لا يمكن أن يكون سالباً';
-        else if (discountMinor >= subtotalMinor && subtotalMinor > 0n) discountError = 'الخصم يجب أن يكون أقل من إجمالي الفاتورة';
+        else if (discountMinor>= subtotalMinor && subtotalMinor> 0n) discountError = 'الخصم يجب أن يكون أقل من إجمالي الفاتورة';
       } catch (err) {
         discountError = err.message || 'قيمة الخصم غير صالحة';
       }
     }
-  } else if (rawDisc && state.cart.length > 0 && !state.data?.capabilities?.canDiscount) {
+  } else if (rawDisc && state.cart.length> 0 && !state.data?.capabilities?.canDiscount) {
     discountError = 'غير مصرح بتطبيق خصم على الفاتورة';
   }
 
-  const totalMinor = subtotalMinor > discountMinor ? subtotalMinor - discountMinor : 0n;
+  const totalMinor = subtotalMinor> discountMinor ? subtotalMinor - discountMinor : 0n;
   let splitCashMinor = 0n;
   let splitElectronicMinor = 0n;
   let splitError = '';
 
-  if (state.paymentMethod === 'SPLIT' && state.cart.length > 0 && totalMinor > 0n && !qtyErrors.length && !discountError) {
+  if (state.paymentMethod === 'SPLIT' && state.cart.length> 0 && totalMinor> 0n && !qtyErrors.length && !discountError) {
     try {
       if (state.splitLastEdited === 'electronic') {
         const rawElec = normalizeLocalizedNumberInput(state.splitElectronicRaw);
         if (!rawElec) throw new Error('أدخل قيمة الدفع الإلكتروني');
         splitElectronicMinor = BigInt(toMinor(rawElec, decimals));
         if (splitElectronicMinor <= 0n) throw new Error('المبلغ الإلكتروني في الدفع المجزأ يجب أن يكون أكبر من صفر');
-        if (splitElectronicMinor >= totalMinor) throw new Error('المبلغ الإلكتروني يجب أن يكون أقل من صافي الفاتورة');
+        if (splitElectronicMinor>= totalMinor) throw new Error('المبلغ الإلكتروني يجب أن يكون أقل من صافي الفاتورة');
         splitCashMinor = totalMinor - splitElectronicMinor;
       } else {
         const rawCash = normalizeLocalizedNumberInput(state.splitCashRaw);
         if (!rawCash) throw new Error('أدخل قيمة الدفع النقدي');
         splitCashMinor = BigInt(toMinor(rawCash, decimals));
         if (splitCashMinor <= 0n) throw new Error('المبلغ النقدي في الدفع المجزأ يجب أن يكون أكبر من صفر');
-        if (splitCashMinor >= totalMinor) throw new Error('المبلغ النقدي يجب أن يكون أقل من صافي الفاتورة');
+        if (splitCashMinor>= totalMinor) throw new Error('المبلغ النقدي يجب أن يكون أقل من صافي الفاتورة');
         splitElectronicMinor = totalMinor - splitCashMinor;
       }
     } catch (err) {
@@ -5572,7 +5572,7 @@ function willBankTransferOverdraw(outflowMinor, existingBankOutflowMinor = 0n) {
   if (rawBank === undefined || rawBank === null) return false;
   const bankMinor = BigInt(String(rawBank));
   const netOutflow = BigInt(outflowMinor ?? '0') - BigInt(existingBankOutflowMinor ?? '0');
-  return netOutflow > 0n && (bankMinor - netOutflow) < 0n;
+  return netOutflow> 0n && (bankMinor - netOutflow) < 0n;
 }
 
 async function confirmBankTransferIfInsufficient(paymentMethod, outflowMinor, existingBankOutflowMinor = 0n) {
@@ -5661,7 +5661,7 @@ function bindFinancialMap() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -5881,7 +5881,7 @@ function bindSuppliers() {
     const groupStates = new Map();
     const currency = state.data.company.currency;
     const decimals = currencyDecimals(currency);
-    const initialMode = copyFromProductId ? 'NEW' : (initialProductId ? 'EXISTING' : (products.length > 0 ? 'EXISTING' : 'NEW'));
+    const initialMode = copyFromProductId ? 'NEW' : (initialProductId ? 'EXISTING' : (products.length> 0 ? 'EXISTING' : 'NEW'));
 
     const isColorOptionName = (name) => ['لون', 'اللون', 'color'].includes(String(name ?? '').trim().toLowerCase());
     const isSizeOptionName = (name) => ['مقاس', 'المقاس', 'size'].includes(String(name ?? '').trim().toLowerCase());
@@ -5937,9 +5937,9 @@ function bindSuppliers() {
       const key = String(index);
       let gs = groupStates.get(key);
       if (!gs) {
-        const resolvedMode = preferredMode === 'EXISTING' && products.length > 0
+        const resolvedMode = preferredMode === 'EXISTING' && products.length> 0
           ? 'EXISTING'
-          : (preferredMode || (products.length > 0 ? 'EXISTING' : 'NEW'));
+          : (preferredMode || (products.length> 0 ? 'EXISTING' : 'NEW'));
         gs = {
           mode: resolvedMode === 'NEW' ? 'NEW' : 'EXISTING',
           options: [],
@@ -6006,7 +6006,7 @@ function bindSuppliers() {
 
       let comboCount = 1;
       for (const opt of normalizedOptions) comboCount *= opt.values.length;
-      if (comboCount > 200) {
+      if (comboCount> 200) {
         return {
           name, rawSku, categoryId,
           options: normalizedOptions,
@@ -6090,7 +6090,7 @@ function bindSuppliers() {
             </div>
 
             <div class="purchase-new-fields" ${!isNew ? 'hidden' : ''}>
-              ${products.length > 0 ? `
+              ${products.length> 0 ? `
                 <div class="purchase-copy-product-box" ${!isNew ? 'hidden' : ''} style="margin-bottom:var(--sp-8);padding:var(--sp-8) var(--sp-8);border-radius:var(--r-control);background:var(--bg-page);border:1px dashed var(--line-strong, var(--hairline-strong));">
                   <label style="margin:0;font-size:var(--fs-13);"><strong>نسخ مواصفات منتج موجود (ينسخ الفئة والألوان والمقاسات والأسعار تلقائيًا):</strong>
                     <select data-copy-from-product="${index}" style="margin-top:var(--sp-4);">
@@ -6112,7 +6112,7 @@ function bindSuppliers() {
                     <select name="newProductCategory_${index}" data-inline-category-select>
                       ${categoryOptionsMarkup()}
                     </select>
-                    <button type="button" class="text-action inline-add-category-btn" data-inline-category-btn="${index}">+ فئة</button>
+                    <button type="button" class="text-action" data-inline-category-btn="${index}">+ فئة</button>
                   </div>
                 </label>
               </div>
@@ -6144,7 +6144,7 @@ function bindSuppliers() {
                   <button type="button" class="button button-secondary button-sm" data-carton-toggle-matrix="${index}">تعديل المقاسات وجدول الكميات ▾</button>
                 </div>
               </div>
-              <div class="inline-options-box" data-inline-options-box="${index}" ${!isNew || !gs.cartonMatrixOpen ? 'hidden' : ''} style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-page);border:1px solid var(--hairline);">
+              <div  data-inline-options-box="${index}" ${!isNew || !gs.cartonMatrixOpen ? 'hidden' : ''} style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-page);border:1px solid var(--hairline);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;margin-bottom:var(--sp-8);">
                   <strong style="font-size:var(--fs-12);">المقاسات والخيارات الإضافية:</strong>
                   <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
@@ -6152,7 +6152,7 @@ function bindSuppliers() {
                     <button type="button" class="date-preset-chip" data-opt-add>+ إضافة خيار</button>
                   </div>
                 </div>
-                <div class="inline-options-list" data-inline-options-list="${index}" style="display:grid;gap:var(--sp-4);"></div>
+                <div  data-inline-options-list="${index}" style="display:grid;gap:var(--sp-4);"></div>
               </div>
             </div>
           </div>
@@ -6234,7 +6234,7 @@ function bindSuppliers() {
         <button id="add-purchase-new-product" type="button" class="button button-secondary">
           + إضافة منتج جديد للفاتورة
         </button>
-        ${products.length > 0 ? '<button id="add-purchase-product" type="button" class="button button-secondary">+ إعادة طلب منتج موجود</button>' : ''}
+        ${products.length> 0 ? '<button id="add-purchase-product" type="button" class="button button-secondary">+ إعادة طلب منتج موجود</button>' : ''}
       </div>
 
       <!-- Clean Payment & Summary Box -->
@@ -6350,7 +6350,7 @@ function bindSuppliers() {
           let productPurchasedCount = 0;
           const variants = plan.combinations.map((combo) => {
             const qty = Math.max(0, Math.floor(Number(combo.qty) || 0));
-            if (qty > 0) {
+            if (qty> 0) {
               productPurchasedCount += 1;
               exactTotalMinor += BigInt(unitCostMinor) * BigInt(qty);
             }
@@ -6386,7 +6386,7 @@ function bindSuppliers() {
         const rawPct = String(data.targetProfitPercent ?? '').trim().replace(',', '.');
         if (!rawPct) throw new Error('أدخل نسبة الربح المستهدفة أو ألغِ تفعيل خيار نسبة الربح');
         const parsedPct = Number(rawPct);
-        if (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct > 100000) {
+        if (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct> 100000) {
           throw new Error('نسبة الربح المستهدفة يجب أن تكون رقمًا صحيحًا بين 0 و 100000');
         }
         targetProfitPercent = parsedPct;
@@ -6423,7 +6423,7 @@ function bindSuppliers() {
       const host = section.querySelector(`[data-carton-rows="${index}"]`);
       if (!host) return;
       host.innerHTML = gs.cartons.map((row, rowIdx) => `
-        <div class="carton-row-card" data-carton-row="${rowIdx}" style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-card);border:1px solid var(--hairline);display:grid;gap:var(--sp-8);">
+        <div  data-carton-row="${rowIdx}" style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-card);border:1px solid var(--hairline);display:grid;gap:var(--sp-8);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
               <strong style="font-size:var(--fs-12);">كرتونة ${rowIdx + 1}:</strong>
@@ -6434,7 +6434,7 @@ function bindSuppliers() {
               </div>
               <span data-carton-row-pieces="${rowIdx}" style="font-size:var(--fs-12);color:var(--muted);">(${row.count} × ${row.cartonSize} = ${row.count * row.cartonSize} قطعة)</span>
             </div>
-            ${gs.cartons.length > 1 ? `<button type="button" class="text-action" data-remove-carton-row="${rowIdx}" style="color:var(--danger-ink);">× حذف</button>` : ''}
+            ${gs.cartons.length> 1 ? `<button type="button" class="text-action" data-remove-carton-row="${rowIdx}" style="color:var(--danger-ink);">× حذف</button>` : ''}
           </div>
           <div>
             <small style="font-size:var(--fs-12);color:var(--muted);display:block;margin-bottom:var(--sp-4);">نوع الكرتونة (نطاق المقاسات):</small>
@@ -6536,7 +6536,7 @@ function bindSuppliers() {
 
       const actualWac = computeProductActualWac(product.variants);
       if (costInput) {
-        costInput.placeholder = actualWac && BigInt(actualWac.amount) > 0n
+        costInput.placeholder = actualWac && BigInt(actualWac.amount)> 0n
           ? `الفعلي: ${decimalPrice(actualWac)}`
           : 'مثال: 300';
       }
@@ -6567,7 +6567,7 @@ function bindSuppliers() {
         return;
       }
       listEl.innerHTML = nonColorEntries.map(({ opt, optIdx }) => `
-        <div class="inline-option-row" data-opt-index="${optIdx}" style="display:grid;grid-template-columns:minmax(110px,1fr) minmax(180px,2.2fr) auto;gap:var(--sp-4);align-items:center;">
+        <div  data-opt-index="${optIdx}" style="display:grid;grid-template-columns:minmax(110px,1fr) minmax(180px,2.2fr) auto;gap:var(--sp-4);align-items:center;">
           <input data-opt-name="${optIdx}" maxlength="64" value="${escapeHtml(opt.name)}" placeholder="اسم الخيار (مثال: المقاس)">
           <input data-opt-values="${optIdx}" value="${escapeHtml(opt.valuesText)}" placeholder="القيم مفصولة بفاصلة (مثال: 42، 43، 44)">
           <button type="button" class="text-action" data-opt-remove="${optIdx}" style="color:var(--danger-ink);" title="حذف الخيار">×</button>
@@ -6599,7 +6599,7 @@ function bindSuppliers() {
         let groupQty = 0n;
         if (isNew) {
           for (const combo of plan?.combinations ?? []) {
-            if (combo.qty > 0) groupQty += BigInt(combo.qty);
+            if (combo.qty> 0) groupQty += BigInt(combo.qty);
           }
         } else {
           const groupSel = selections.get(index) ?? new Map();
@@ -6613,7 +6613,7 @@ function bindSuppliers() {
         if (costStr) {
           try {
             const parsedCost = BigInt(toMinor(costStr, decimals));
-            if (parsedCost > 0n) unitCostMinor = parsedCost;
+            if (parsedCost> 0n) unitCostMinor = parsedCost;
           } catch { /* invalid cost input keeps the line unpriced */ }
         }
 
@@ -6623,7 +6623,7 @@ function bindSuppliers() {
         if (retailStr) {
           try {
             const parsedRetail = BigInt(toMinor(retailStr, decimals));
-            if (parsedRetail > 0n) unitRetailMinor = parsedRetail;
+            if (parsedRetail> 0n) unitRetailMinor = parsedRetail;
             else retailInvalid = true;
           } catch {
             retailInvalid = true;
@@ -6631,7 +6631,7 @@ function bindSuppliers() {
         }
 
         const groupCostTotalMinor = (unitCostMinor ?? 0n) * groupQty;
-        const hasGroupRetail = unitRetailMinor !== null && unitRetailMinor > 0n;
+        const hasGroupRetail = unitRetailMinor !== null && unitRetailMinor> 0n;
         const groupRetailTotalMinor = (hasGroupRetail ? unitRetailMinor : 0n) * groupQty;
 
         totalPieces += groupQty;
@@ -6689,7 +6689,7 @@ function bindSuppliers() {
         if (plannerProfitEl) { plannerProfitEl.textContent = '—'; plannerProfitEl.style.color = ''; }
         if (plannerProfitSubEl) plannerProfitSubEl.textContent = '';
         if (invoiceProfitEl) { invoiceProfitEl.textContent = '—'; invoiceProfitEl.style.color = ''; }
-      } else if (unpricedPieces > 0n) {
+      } else if (unpricedPieces> 0n) {
         const partialProfit = totalAssignedRetailMinor - pricedCostMinor;
         const profitColor = partialProfit < 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
         if (plannerProfitEl) { plannerProfitEl.textContent = fmtMoney(partialProfit); plannerProfitEl.style.color = profitColor; }
@@ -6697,7 +6697,7 @@ function bindSuppliers() {
         if (invoiceProfitEl) { invoiceProfitEl.textContent = `${fmtMoney(partialProfit)} (للقطع المسعّرة فقط)`; invoiceProfitEl.style.color = profitColor; }
       } else {
         const netProfit = totalAssignedRetailMinor - totalCostMinor;
-        const roiPct = totalCostMinor > 0n ? (Number((netProfit * 1000n) / totalCostMinor) / 10).toFixed(1) : '0';
+        const roiPct = totalCostMinor> 0n ? (Number((netProfit * 1000n) / totalCostMinor) / 10).toFixed(1) : '0';
         const profitColor = netProfit < 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
         if (plannerProfitEl) { plannerProfitEl.textContent = fmtMoney(netProfit); plannerProfitEl.style.color = profitColor; }
         if (plannerProfitSubEl) plannerProfitSubEl.textContent = `(${roiPct}%)`;
@@ -6749,7 +6749,7 @@ function bindSuppliers() {
         if (plannerTargetSubEl) plannerTargetSubEl.textContent = `(ربح ${escapeHtml(String(parsedPct))}% = ${escapeHtml(fmtMoney(targetProfitMinor))})`;
         if (formulaBannerEl) formulaBannerEl.hidden = true;
 
-        const progressPct = targetSalesMinor > 0n
+        const progressPct = targetSalesMinor> 0n
           ? Math.min(100, Math.max(0, Number((totalAssignedRetailMinor * 1000n) / targetSalesMinor) / 10))
           : 0;
         if (progressFillEl) progressFillEl.style.width = `${progressPct.toFixed(1)}%`;
@@ -6758,11 +6758,11 @@ function bindSuppliers() {
           if (totalCostMinor === 0n) {
             remainingBannerEl.className = 'purchase-target-remaining-banner';
             remainingBannerEl.innerHTML = '<span>في انتظار إدخال سعر الجملة والكميات لحساب المتبقي.</span>';
-          } else if (remainingToTargetMinor > 0n) {
+          } else if (remainingToTargetMinor> 0n) {
             remainingBannerEl.className = 'purchase-target-remaining-banner is-pending';
             if (unpricedPieces === 1n) {
               remainingBannerEl.innerHTML = `<div><strong>فاضل لك ${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> عشان توصل للمبلغ المستهدف — باقي <strong>قطعة واحدة غير مسعّرة</strong>، لو اتسعرت بـ <strong>${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> توصل للهدف تمامًا.</div>`;
-            } else if (unpricedPieces > 1n) {
+            } else if (unpricedPieces> 1n) {
               const avgPerUnpriced = (remainingToTargetMinor + unpricedPieces - 1n) / unpricedPieces;
               remainingBannerEl.innerHTML = `<div><strong>فاضل لك ${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> عشان توصل للمبلغ المستهدف (${escapeHtml(fmtMoney(targetSalesMinor))}) — باقي <strong>${unpricedPieces.toString()} قطع غير مسعّرة</strong> (متوسط <strong>${escapeHtml(fmtMoney(avgPerUnpriced))}</strong> للقطعة).</div>`;
             } else {
@@ -6790,7 +6790,7 @@ function bindSuppliers() {
         } else if (snap.product) {
           const actualWac = computeProductActualWac(snap.product.variants);
           const pricing = summarizeProductPricing(snap.product);
-          chips.push(`<span class="purchase-meta-chip-actual">الجملة الفعلي بالمخزن: <strong>${actualWac && BigInt(actualWac.amount) > 0n ? escapeHtml(money(actualWac)) : 'بانتظار أول شراء'}</strong></span>`);
+          chips.push(`<span class="purchase-meta-chip-actual">الجملة الفعلي بالمخزن: <strong>${actualWac && BigInt(actualWac.amount)> 0n ? escapeHtml(money(actualWac)) : 'بانتظار أول شراء'}</strong></span>`);
           chips.push(`<span class="purchase-meta-chip-actual">سعر البيع الفعلي الحالي: <strong>${!pricing.allUnpriced ? escapeHtml(pricing.labelText) : 'غير مسعّر بعد'}</strong></span>`);
         }
 
@@ -6803,12 +6803,12 @@ function bindSuppliers() {
           chips.push(`<span class="purchase-meta-chip-actual" style="color:${color};border-color:${color};">ربح القطعة: <strong>${escapeHtml(fmtMoney(unitProfit))} (${marginPct}%)</strong>${unitProfit < 0n ? ' · أقل من الجملة!' : ''}</span>`);
         }
 
-        if (snap.groupQty > 0n) {
+        if (snap.groupQty> 0n) {
           chips.push(`<span class="purchase-meta-chip-actual">المستلم: <strong>${snap.groupQty.toString()} قطعة</strong> · جملة الموديل: <strong>${escapeHtml(fmtMoney(snap.groupCostTotalMinor))}</strong>${snap.hasGroupRetail ? ` · بيع الموديل: <strong style="color:var(--purple);">${escapeHtml(fmtMoney(snap.groupRetailTotalMinor))}</strong>` : ''}</span>`);
         }
 
         let targetSuggestBtn = '';
-        if (activeTargetValid && targetSalesMinor > 0n && remainingToTargetMinor > 0n && snap.groupQty > 0n && !snap.hasGroupRetail) {
+        if (activeTargetValid && targetSalesMinor> 0n && remainingToTargetMinor> 0n && snap.groupQty> 0n && !snap.hasGroupRetail) {
           const suggestedUnitMinor = (remainingToTargetMinor + snap.groupQty - 1n) / snap.groupQty;
           const suggestedDec = decimalPrice({ amount: suggestedUnitMinor.toString(), decimals });
           const btnLabel = snap.groupQty === 1n
@@ -6836,7 +6836,7 @@ function bindSuppliers() {
         paidMinor = BigInt(toMinor(paidInput.value || '0', decimals));
       } catch { /* invalid paid input keeps zero */ }
 
-      const remainingMinor = totalCostMinor > paidMinor ? totalCostMinor - paidMinor : 0n;
+      const remainingMinor = totalCostMinor> paidMinor ? totalCostMinor - paidMinor : 0n;
       const remainingFormatted = decimalPrice({ amount: remainingMinor.toString(), decimals });
       form.querySelector('#invoice-remaining-text').textContent = `${remainingFormatted} ${currency}`;
     };
@@ -6856,7 +6856,7 @@ function bindSuppliers() {
       try { totalMinor = BigInt(toMinor(form.querySelector('#purchase-total-hidden').value || '0', decimals)); } catch { /* keep zero */ }
       let paidMinor = 0n;
       try { paidMinor = BigInt(toMinor(form.querySelector('#purchase-paid-input').value || '0', decimals)); } catch { /* keep zero */ }
-      const rem = totalMinor > paidMinor ? totalMinor - paidMinor : 0n;
+      const rem = totalMinor> paidMinor ? totalMinor - paidMinor : 0n;
       form.querySelector('#invoice-remaining-text').textContent = `${decimalPrice({ amount: rem.toString(), decimals })} ${currency}`;
     });
 
@@ -6908,7 +6908,7 @@ function bindSuppliers() {
         if (plan.options.length === 2) {
           const [optA, optB] = plan.options;
           const comboMap = new Map(plan.combinations.map((c) => [`${c.attributes[optA.key]}:::${c.attributes[optB.key]}`, c]));
-          const canSerie = optB.values.length >= 3;
+          const canSerie = optB.values.length>= 3;
           gridEl.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);flex-wrap:wrap;">
               <span style="font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--muted);">
@@ -7001,14 +7001,14 @@ function bindSuppliers() {
       const matrix = extractProductMatrix(product);
       const variants = matrix.activeVariants;
 
-      if (matrix.isMatrix && matrix.colors.length >= 1 && matrix.sizes.length >= 1) {
+      if (matrix.isMatrix && matrix.colors.length>= 1 && matrix.sizes.length>= 1) {
         gridEl.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);flex-wrap:wrap;">
             <span style="font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--muted);">
               مقاسات الموديل (${matrix.colors.length} ألوان × ${matrix.sizes.length} مقاسات):
             </span>
             <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
-              ${matrix.sizes.length >= 3 ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>' : ''}
+              ${matrix.sizes.length>= 3 ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>' : ''}
               <button type="button" class="date-preset-chip" data-fill-serie="one">+1 لكل المقاسات</button>
               <button type="button" class="date-preset-chip" data-clear-all style="color:var(--danger-ink);">تصفير</button>
             </div>
@@ -7108,7 +7108,7 @@ function bindSuppliers() {
       if (catSelect) catSelect.value = sourceProduct.categoryId ?? '';
 
       const actualWac = computeProductActualWac(sourceProduct.variants ?? []);
-      if (costInput && actualWac && BigInt(actualWac.amount) > 0n) {
+      if (costInput && actualWac && BigInt(actualWac.amount)> 0n) {
         costInput.value = decimalPrice(actualWac);
       }
       const pricing = summarizeProductPricing(sourceProduct);
@@ -7211,7 +7211,7 @@ function bindSuppliers() {
       if (newQtyInput) {
         const comboKey = newQtyInput.dataset.newQtyKey;
         const qty = Math.max(0, Math.floor(Number(newQtyInput.value) || 0));
-        if (qty > 0) gs.newQuantities.set(comboKey, qty);
+        if (qty> 0) gs.newQuantities.set(comboKey, qty);
         else gs.newQuantities.delete(comboKey);
         updatePurchaseTotal();
         return;
@@ -7221,7 +7221,7 @@ function bindSuppliers() {
         const varId = qtyInput.dataset.qtyVariant;
         const qty = Math.max(0, Math.floor(Number(qtyInput.value) || 0));
         const groupSel = selections.get(idx) ?? new Map();
-        if (qty > 0) groupSel.set(varId, qty);
+        if (qty> 0) groupSel.set(varId, qty);
         else groupSel.delete(varId);
         selections.set(idx, groupSel);
         updatePurchaseTotal();
@@ -7315,7 +7315,7 @@ function bindSuppliers() {
       const removeCartonRowBtn = e.target.closest('[data-remove-carton-row]');
       if (removeCartonRowBtn) {
         const rowIdx = Number(removeCartonRowBtn.dataset.removeCartonRow ?? 0);
-        if (gs.cartons.length > 1) {
+        if (gs.cartons.length> 1) {
           gs.cartons.splice(rowIdx, 1);
           applyCartonToGroupState(gs);
           renderCartonRows(section);
@@ -7416,7 +7416,7 @@ function bindSuppliers() {
       }
 
       if (e.target.closest('[data-opt-add]')) {
-        if (gs.options.length >= 6) {
+        if (gs.options.length>= 6) {
           toast('الحد الأقصى للخيارات في النموذج هو 6 خيارات', 'error');
           return;
         }
@@ -7454,7 +7454,7 @@ function bindSuppliers() {
       }
 
       if (e.target.closest('.remove-purchase-group')) {
-        if (root.querySelectorAll('[data-purchase-group]').length > 1) {
+        if (root.querySelectorAll('[data-purchase-group]').length> 1) {
           selections.delete(idx);
           groupStates.delete(String(idx));
           section.remove();
@@ -7734,7 +7734,7 @@ function bindSuppliers() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -7778,7 +7778,7 @@ function showEditOpeningDebtModal(purchase) {
   const paidMinor = BigInt(purchase.paidAmount?.amount ?? 0);
   const idempotencyKey = crypto.randomUUID();
 
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-opening-debt-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تعديل المديونية الافتتاحية</span><h2 id="edit-opening-debt-title">تعديل المديونية (${escapeHtml(purchase.invoiceNumber || '')})</h2><p>${paidMinor > 0n ? `المسدد بالفعل لهذا السجل: ${money(purchase.paidAmount)} — لا يمكن تقليل القيمة عن المسدد.` : 'عدّل قيمة المديونية أو التاريخ أو المرجع والملاحظات مع تحديث القيد المحاسبي تلقائيًا.'}</p></div><button type="button" class="modal-close" data-close-edit-odebt aria-label="إغلاق">×</button></div><form id="edit-opening-debt-form" class="form-stack modal-form"><label>قيمة المديونية الافتتاحية (${escapeHtml(currency)})<input name="amount" inputmode="decimal" value="${escapeHtml(currentAmountDec)}" required></label><div class="form-grid"><label>تاريخ المديونية<input type="date" name="entryDate" value="${escapeHtml(currentDate)}" required></label><label>رقم المرجع<input name="invoiceNumber" maxlength="80" value="${escapeHtml(purchase.invoiceNumber ?? '')}"></label></div><label>ملاحظات المديونية<input name="notes" maxlength="500" value="${escapeHtml(purchase.notes ?? '')}"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-edit-odebt>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-opening-debt-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تعديل المديونية الافتتاحية</span><h2 id="edit-opening-debt-title">تعديل المديونية (${escapeHtml(purchase.invoiceNumber || '')})</h2><p>${paidMinor> 0n ? `المسدد بالفعل لهذا السجل: ${money(purchase.paidAmount)} — لا يمكن تقليل القيمة عن المسدد.` : 'عدّل قيمة المديونية أو التاريخ أو المرجع والملاحظات مع تحديث القيد المحاسبي تلقائيًا.'}</p></div><button type="button" class="modal-close" data-close-edit-odebt aria-label="إغلاق">×</button></div><form id="edit-opening-debt-form" class="form-stack modal-form"><label>قيمة المديونية الافتتاحية (${escapeHtml(currency)})<input name="amount" inputmode="decimal" value="${escapeHtml(currentAmountDec)}" required></label><div class="form-grid"><label>تاريخ المديونية<input type="date" name="entryDate" value="${escapeHtml(currentDate)}" required></label><label>رقم المرجع<input name="invoiceNumber" maxlength="80" value="${escapeHtml(purchase.invoiceNumber ?? '')}"></label></div><label>ملاحظات المديونية<input name="notes" maxlength="500" value="${escapeHtml(purchase.notes ?? '')}"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-edit-odebt>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
 
   const closeModal = () => {
     root.innerHTML = '';
@@ -7840,7 +7840,7 @@ function showOpeningDebtModal() {
   const currency = state.data.company.currency;
   const decimals = currencyDecimals(currency);
   const today = localDateIso();
-  const defaultMode = activeSuppliers.length > 0 ? 'EXISTING' : 'NEW';
+  const defaultMode = activeSuppliers.length> 0 ? 'EXISTING' : 'NEW';
   let rowSeq = 0;
 
   root.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-debt-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">أرصدة التجار الافتتاحية (مرة واحدة)</span><h2 id="opening-debt-modal-title">إضافة الديون الافتتاحية للتجار</h2><p>تسجَّل الديون الافتتاحية للتجار مرة واحدة عند بدء النظام (بدون فواتير)، ويمكنك إضافة جميع التجار في هذه القائمة وتعديل أي مديونية لاحقًا.</p></div><button type="button" class="modal-close" data-close-opening-debt aria-label="إغلاق">×</button></div><form id="opening-debt-form" class="form-stack modal-form"><label>تاريخ الديون الافتتاحية<input type="date" name="entryDate" value="${today}" required></label><div id="opening-debt-rows" class="form-stack"></div><div><button type="button" class="button button-secondary button-sm" id="add-opening-debt-row">${icon('plus', 14)} إضافة تاجر آخر للقائمة</button></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-debt>إلغاء</button><button type="submit" class="button button-primary">حفظ الديون الافتتاحية</button></div></form></section></div>`;
@@ -8064,7 +8064,7 @@ async function bindSalesHistory() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -8153,9 +8153,9 @@ function bindSaleInvoiceButtons() {
 function showSaleDetails(sale) {
   const root = getModalRoot();
   const totalReturned = (sale.returns ?? []).reduce((sum, item) => sum + BigInt(typeof item.refundAmount === 'object' ? item.refundAmount.amount : item.refundAmount || '0'), 0n).toString();
-  const hasDiscount = sale.discountTotal && BigInt(sale.discountTotal.amount) > 0n;
-  const hasChange = sale.changeGiven && BigInt(sale.changeGiven.amount) > 0n;
-  const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? item.quantity ?? '0') > 0n);
+  const hasDiscount = sale.discountTotal && BigInt(sale.discountTotal.amount)> 0n;
+  const hasChange = sale.changeGiven && BigInt(sale.changeGiven.amount)> 0n;
+  const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? item.quantity ?? '0')> 0n);
 
   root.innerHTML = `
     <div class="modal-backdrop">
@@ -8233,7 +8233,7 @@ function showSaleDetails(sale) {
               <span>إجمالي الفاتورة الأساسي:</span>
               <strong class="grand-amount">${money(sale.total)}</strong>
             </div>
-            ${BigInt(totalReturned) > 0n ? `
+            ${BigInt(totalReturned)> 0n ? `
               <div class="summary-line" style="color:var(--danger-ink);">
                 <span>إجمالي المرتجعات المخصومة:</span>
                 <strong>- ${money({ ...sale.total, amount: totalReturned })}</strong>
@@ -8246,10 +8246,10 @@ function showSaleDetails(sale) {
             ${sale.cogs && sale.grossProfit ? `
               <div class="summary-line" style="font-size:var(--fs-13);color:var(--muted);">
                 <span>التكلفة الأصلية للبضاعة: <strong>${money(sale.cogs)}</strong></span>
-                <span>المكسب المحقق: <strong style="color:${BigInt(sale.grossProfit.amount) >= 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(sale.grossProfit)}</strong></span>
+                <span>المكسب المحقق: <strong style="color:${BigInt(sale.grossProfit.amount)>= 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(sale.grossProfit)}</strong></span>
               </div>
             ` : ''}
-            <div class="summary-line payment-line">
+            <div class="summary-line">
               <span>طريقة السداد:</span>
               <span class="payment-badge">${sale.payments.map((p) => `${methodLabel(p.method)}: ${money(p.amount)}`).join(' · ')}</span>
             </div>
@@ -8319,7 +8319,7 @@ async function showSaleExchangeModal(saleOrId) {
     }
   }
 
-  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
   if (!returnableItems.length) {
     toast('جميع أصناف هذه الفاتورة تم إرجاعها أو استبدالها بالفعل', 'error');
     return;
@@ -8441,7 +8441,7 @@ async function showSaleExchangeModal(saleOrId) {
     const origNet = BigInt(item.netRevenue?.amount ?? (BigInt(item.unitPrice.amount) * soldQty).toString());
     const netAfter = BigInt(item.netRevenueAfterReturn?.amount ?? origNet.toString());
     const alreadyRef = origNet - netAfter;
-    if (qtyBig <= 0n || qtyBig > remQty) return 0n;
+    if (qtyBig <= 0n || qtyBig> remQty) return 0n;
     return qtyBig === remQty ? (origNet - alreadyRef) : ((origNet * qtyBig) / soldQty);
   };
 
@@ -8454,9 +8454,9 @@ async function showSaleExchangeModal(saleOrId) {
     const oldStr = String(oldQtyEl.value ?? '').trim();
     const newStr = String(newQtyEl.value ?? '').trim();
     let errMsg = '';
-    if (!/^[1-9]\d{0,5}$/.test(oldStr) || BigInt(oldStr) > BigInt(oldItem.returnableQuantity)) {
+    if (!/^[1-9]\d{0,5}$/.test(oldStr) || BigInt(oldStr)> BigInt(oldItem.returnableQuantity)) {
       errMsg = 'كمية الاسترجاع غير صالحة';
-    } else if (!/^[1-9]\d{0,5}$/.test(newStr) || (newChoice.stockTracked && BigInt(newStr) > newChoice.available)) {
+    } else if (!/^[1-9]\d{0,5}$/.test(newStr) || (newChoice.stockTracked && BigInt(newStr)> newChoice.available)) {
       errMsg = 'الكمية البديلة غير صالحة أو تتجاوز المتاح في المخزون';
     }
 
@@ -8474,7 +8474,7 @@ async function showSaleExchangeModal(saleOrId) {
     const diff = newTotal - oldCredit;
     oldCreditEl.textContent = fmt(oldCredit);
     newTotalEl.textContent = fmt(newTotal);
-    if (diff > 0n) {
+    if (diff> 0n) {
       diffLabelEl.textContent = `يدفع العميل فرق: +${fmt(diff)}`;
       diffLabelEl.style.color = 'var(--success-ink)';
     } else if (diff < 0n) {
@@ -8538,7 +8538,7 @@ async function openSaleReturnModal(saleOrId) {
     }
   }
 
-  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
   if (!returnableItems.length) {
     toast('جميع أصناف هذه الفاتورة تم إرجاعها بالفعل', 'error');
     return;
@@ -8566,7 +8566,7 @@ async function openSaleReturnModal(saleOrId) {
         <form id="sale-return-form" class="modal-form" style="padding:var(--sp-20) var(--sp-24); display:flex; flex-direction:column; gap:var(--sp-16);">
           <div class="invoice-table-container">
             <div class="table-scroll" style="margin:0;">
-              <table class="invoice-table return-items-table" style="margin:0; width:100%;">
+              <table class="invoice-table" style="margin:0; width:100%;">
                 <thead>
                   <tr>
                     <th>الصنف / الموديل</th>
@@ -8689,7 +8689,7 @@ async function openSaleReturnModal(saleOrId) {
         return;
       }
       const valBig = BigInt(raw);
-      if (valBig > BigInt(item.returnableQuantity)) {
+      if (valBig> BigInt(item.returnableQuantity)) {
         dirtyErr = `الكمية المطلوب إرجاعها من "${item.name}" تتجاوز المتاح (${item.returnableQuantity})`;
         if (lineRefundEl) lineRefundEl.textContent = '—';
         return;
@@ -8707,7 +8707,7 @@ async function openSaleReturnModal(saleOrId) {
     confirmBtn.disabled = Boolean(dirtyErr) || totalPieces <= 0n;
     confirmBtn.textContent = dirtyErr
       ? 'تحقق من الكمية المدخلة'
-      : totalPieces > 0n
+      : totalPieces> 0n
         ? `↩️ تأكيد إرجاع (${totalPieces} قطعة) بمبلغ ${money({ amount: totalMinor.toString(), currency, decimals })}`
         : 'حدد قطعة واحدة على الأقل للإرجاع';
   };
@@ -8740,7 +8740,7 @@ async function openSaleReturnModal(saleOrId) {
           originalSaleItemId: item.id,
           quantity: String(form.querySelector(`input[name="qty:${item.id}"]`).value ?? '').trim() || '0',
         }))
-        .filter((item) => /^\d+$/.test(item.quantity) && BigInt(item.quantity) > 0n);
+        .filter((item) => /^\d+$/.test(item.quantity) && BigInt(item.quantity)> 0n);
 
       if (!items.length) throw new Error('حدد صنفًا واحدًا على الأقل للمرتجع');
 
@@ -8978,9 +8978,9 @@ function computeSystemAlerts(data) {
     const due = s?.balanceDue !== undefined
       ? BigInt(s.balanceDue)
       : (Array.isArray(s?.purchases) ? s.purchases : []).reduce((sum, p) => sum + BigInt(p?.remainingAmount?.amount ?? 0), 0n);
-    return due > 0n;
+    return due> 0n;
   });
-  const monthlyDue = (data?.monthlyExpenses ?? []).filter((m) => m?.actual && BigInt(m.actual?.remainingAmount?.amount ?? 0) > 0n);
+  const monthlyDue = (data?.monthlyExpenses ?? []).filter((m) => m?.actual && BigInt(m.actual?.remainingAmount?.amount ?? 0)> 0n);
   const backupSafety = data?.capabilities?.canManageBackups ? data?.backupSafety : null;
   const safetyWarnings = [];
   if (backupSafety) {
@@ -9024,10 +9024,10 @@ function showNotificationsModal() {
       <section class="modal-card" style="width:min(640px, 94vw);" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title">
         <div class="modal-heading">
           <div style="display:flex;align-items:center;gap:var(--sp-12);">
-            <span class="status-pill ${totalAlerts > 0 ? 'status-low' : 'status-complete'}" style="font-weight:var(--fw-semibold);font-size:var(--fs-12);padding:var(--sp-4) var(--sp-12);border-radius:var(--r-control);">${totalAlerts > 0 ? `${totalAlerts} تنبيه` : 'إشعارات'}</span>
+            <span class="status-pill ${totalAlerts> 0 ? 'status-low' : 'status-complete'}" style="font-weight:var(--fw-semibold);font-size:var(--fs-12);padding:var(--sp-4) var(--sp-12);border-radius:var(--r-control);">${totalAlerts> 0 ? `${totalAlerts} تنبيه` : 'إشعارات'}</span>
             <div>
               <h2 id="notifications-modal-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);">مركز الإشعارات والتنبيهات</h2>
-              <p style="margin:var(--sp-2) 0 0;font-size:var(--fs-12);color:var(--muted);">${totalAlerts > 0 ? `لديك ${totalAlerts} تنبيه يتطلب المتابعة` : 'جميع الحسابات والمخزون في حالة ممتازة'}</p>
+              <p style="margin:var(--sp-2) 0 0;font-size:var(--fs-12);color:var(--muted);">${totalAlerts> 0 ? `لديك ${totalAlerts} تنبيه يتطلب المتابعة` : 'جميع الحسابات والمخزون في حالة ممتازة'}</p>
             </div>
           </div>
           <button type="button" class="modal-close" data-close-notifications data-close-modal aria-label="إغلاق">×</button>
@@ -9252,7 +9252,7 @@ function bindShell() {
     try {
       const params = new URLSearchParams({ storeId: state.data.selectedStoreId, offset: '0', limit: '100', search: term });
       const result = await api(`/api/sales?${params.toString()}`);
-      if (result.payload.total > 0) {
+      if (result.payload.total> 0) {
         state.salesHistorySearch = term;
         state.salesHistory = result.payload.sales;
         state.salesHistoryTotal = result.payload.total;
@@ -9385,7 +9385,7 @@ async function showThermalReceiptModal(saleId) {
                   <span>الإجمالي الأساسي:</span>
                   <strong class="thermal-grand-total">${money(receipt.total)}</strong>
                 </div>
-                ${receipt.returnedAmount && BigInt(receipt.returnedAmount.amount || '0') > 0n ? `
+                ${receipt.returnedAmount && BigInt(receipt.returnedAmount.amount || '0')> 0n ? `
                   <div class="thermal-total-row" style="color:var(--danger-ink);">
                     <span>المرتجعات:</span>
                     <strong>- ${money(receipt.returnedAmount)}</strong>
@@ -9399,7 +9399,7 @@ async function showThermalReceiptModal(saleId) {
                   <span>المدفوع:</span>
                   <span>${money(receipt.paidTotal)}</span>
                 </div>
-                ${Array.isArray(receipt.payments) && receipt.payments.length > 0 ? `
+                ${Array.isArray(receipt.payments) && receipt.payments.length> 0 ? `
                   <div style="margin:var(--sp-4) 0 var(--sp-4);padding-inline-start:var(--sp-8);border-inline-start:2px solid var(--line);display:grid;gap:var(--sp-2);">
                     ${receipt.payments.map((p) => `
                       <div class="thermal-total-row" style="font-size:var(--fs-12);color:var(--muted);">
@@ -9525,7 +9525,7 @@ function backupView() {
   const startupRecovery = daily?.startupRecovery;
   const formatBytes = (bytes) => {
     const n = Number(bytes) || 0;
-    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    if (n>= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
     return `${Math.max(1, Math.round(n / 1024))} KB`;
   };
   const mirrorStatus = mirror?.lastMirrorStatus ?? 'UNCONFIGURED';
@@ -9643,7 +9643,7 @@ function backupView() {
 
     <section class="panel compact-panel">
       <div class="panel-heading"><div><h3>النسخ الاحتياطي اليومي التلقائي</h3><p>يتم إنشاء وتحديث نسخة اليوم المشفرة تلقائيًا كل ${daily?.refreshMinutes ?? 30} دقيقة وعند إغلاق الشيفت أو البرنامج، مع الاحتفاظ بآخر ${daily?.retentionDays ?? 30} يومًا والاستعادة بضغطة واحدة.</p></div><span class="status-pill status-complete">مفعّل ومشفر</span></div>
-      ${backupsList.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>تاريخ النسخة اليومية</th><th>اسم الملف</th><th>الحجم</th><th>آخر تحديث</th><th>الإجراءات</th></tr></thead><tbody>${backupsList.map((item) => `<tr><td><strong>${escapeHtml(item.date)}</strong></td><td><span class="sku-code">${escapeHtml(item.filename)}</span></td><td>${formatBytes(item.sizeBytes)}</td><td>${new Date(item.updatedAt ?? item.createdAt).toLocaleString('ar-EG-u-nu-latn')}</td><td><div class="backup-row-actions"><a class="text-action" href="/api/backups/daily/${encodeURIComponent(item.filename)}" download>تنزيل ↓</a><button type="button" class="button button-secondary button-sm restore-daily-btn" data-restore-daily="${escapeHtml(item.filename)}">استعادة</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">جاري تجهيز سجل النسخ اليومية التلقائية...</div>'}
+      ${backupsList.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>تاريخ النسخة اليومية</th><th>اسم الملف</th><th>الحجم</th><th>آخر تحديث</th><th>الإجراءات</th></tr></thead><tbody>${backupsList.map((item) => `<tr><td><strong>${escapeHtml(item.date)}</strong></td><td><span class="sku-code">${escapeHtml(item.filename)}</span></td><td>${formatBytes(item.sizeBytes)}</td><td>${new Date(item.updatedAt ?? item.createdAt).toLocaleString('ar-EG-u-nu-latn')}</td><td><div class="backup-row-actions"><a class="text-action" href="/api/backups/daily/${encodeURIComponent(item.filename)}" download>تنزيل ↓</a><button type="button" class="button button-secondary button-sm" data-restore-daily="${escapeHtml(item.filename)}">استعادة</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">جاري تجهيز سجل النسخ اليومية التلقائية...</div>'}
     </section>
 
     <div class="analytics-two-col">
@@ -9763,7 +9763,7 @@ function bindBackups() {
         if (keyInput) keyInput.value = res.dailyBackupKey;
         const prevKeys = Array.isArray(res.previousDailyBackupKeys) ? res.previousDailyBackupKeys : [];
         if (prevBox && prevInput) {
-          if (prevKeys.length > 0) {
+          if (prevKeys.length> 0) {
             prevInput.value = prevKeys.join('\n');
             prevBox.style.display = 'block';
           } else {
@@ -9991,7 +9991,7 @@ function bindTopProducts() {
     const data = new FormData(event.currentTarget);
     const from = String(data.get('from') ?? '').trim(), to = String(data.get('to') ?? '').trim();
     if (!from || !to) { toast('يجب تحديد تاريخ البداية والنهاية معاً', 'error'); return; }
-    if (from > to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
+    if (from> to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
     state.analyticsRange = syncPresetWithDates(null, from, to, ['7d', '30d', 'month', 'year'], null, '30d');
     state.analyticsFrom = from;
     state.analyticsTo = to;
@@ -10189,8 +10189,8 @@ async function showTrialBalanceModal() {
     const fmtOpening = (acc) => {
       const dr = BigInt(acc.openingDebitBalance?.amount ?? 0);
       const cr = BigInt(acc.openingCreditBalance?.amount ?? 0);
-      if (dr > 0n) return `${money(acc.openingDebitBalance)} <small style="color:var(--muted);">مدين</small>`;
-      if (cr > 0n) return `${money(acc.openingCreditBalance)} <small style="color:var(--muted);">دائن</small>`;
+      if (dr> 0n) return `${money(acc.openingDebitBalance)} <small style="color:var(--muted);">مدين</small>`;
+      if (cr> 0n) return `${money(acc.openingCreditBalance)} <small style="color:var(--muted);">دائن</small>`;
       return '—';
     };
     modal.innerHTML = `
@@ -10234,8 +10234,8 @@ async function showTrialBalanceModal() {
                       ${hasRange ? `<td class="table-total">${fmtOpening(acc)}</td>` : ''}
                       <td class="table-total"><bdi>${money(acc.debitTotal)}</bdi></td>
                       <td class="table-total"><bdi>${money(acc.creditTotal)}</bdi></td>
-                      <td class="table-total">${BigInt(acc.debitBalance.amount) > 0n ? `<bdi>${money(acc.debitBalance)}</bdi>` : '—'}</td>
-                      <td class="table-total">${BigInt(acc.creditBalance.amount) > 0n ? `<bdi>${money(acc.creditBalance)}</bdi>` : '—'}</td>
+                      <td class="table-total">${BigInt(acc.debitBalance.amount)> 0n ? `<bdi>${money(acc.debitBalance)}</bdi>` : '—'}</td>
+                      <td class="table-total">${BigInt(acc.creditBalance.amount)> 0n ? `<bdi>${money(acc.creditBalance)}</bdi>` : '—'}</td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -10326,14 +10326,14 @@ function bindProfitLoss() {
   document.querySelectorAll('[data-pl-page]').forEach((btn) => btn.addEventListener('click', () => {
     const offset = Number.parseInt(btn.dataset.plPage ?? '0', 10);
     state.reportKey = null;
-    void load(state.reportFrom ?? today, state.reportTo ?? today, Number.isFinite(offset) && offset >= 0 ? offset : 0);
+    void load(state.reportFrom ?? today, state.reportTo ?? today, Number.isFinite(offset) && offset>= 0 ? offset : 0);
   }));
   document.querySelector('#profit-loss-filter')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const from = String(document.querySelector('#report-from')?.value ?? '').trim();
     const to = String(document.querySelector('#report-to')?.value ?? '').trim();
     if (!from || !to) { toast('يجب تحديد تاريخ البداية والنهاية معاً', 'error'); return; }
-    if (from > to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
+    if (from> to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
     state.plRange = syncPresetWithDates(null, from, to, ['today', '7d', '30d', 'month', 'year'], null, 'today');
     state.reportKey = null;
     state.reportOffset = 0;
@@ -10374,7 +10374,7 @@ function bindLocalSearch() {
 }
 
 function openModelVariantStockModal({ mode }) {
-  const products = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive && p.variants.some((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity) > 0n)));
+  const products = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive && p.variants.some((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity)> 0n)));
   if (!products.length) {
     toast(mode === 'adjust' ? 'لا توجد أصناف لتسوية الجرد' : 'لا توجد أصناف بها رصيد متاح في الفرع الحالي', 'error');
     return;
@@ -10382,7 +10382,7 @@ function openModelVariantStockModal({ mode }) {
   const decimals = currencyDecimals(state.data.company.currency);
   const otherStores = state.data.stores.filter((s) => s.id !== state.data.selectedStoreId);
   const buildVariantOptionsHtml = (product) => {
-    const variants = (product?.variants ?? []).filter((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity) > 0n));
+    const variants = (product?.variants ?? []).filter((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity)> 0n));
     return variants.map((v) => {
       const attrLabel = Object.entries(v.attributes ?? {}).map(([k, val]) => `${product.options?.find((o) => o.key === k)?.name ?? k}: ${val}`).join(' · ') || 'النسخة الأساسية';
       return `<option value="${v.id}" data-max-qty="${v.quantity}">${escapeHtml(attrLabel)} (${escapeHtml(v.sku)}) — الرصيد الحالي: ${v.quantity} قطعة</option>`;
@@ -10443,7 +10443,7 @@ function showBarcodeLabelsModal({ product = null, purchase = null } = {}) {
         sku: v.sku,
         barcode: code,
         priceText: money(v.price),
-        defaultCopies: Number(v.quantity) > 0 ? Number(v.quantity) : 1,
+        defaultCopies: Number(v.quantity)> 0 ? Number(v.quantity) : 1,
         stockQty: v.quantity,
       });
     });
@@ -10504,7 +10504,7 @@ function showProductEditModal(product) {
   const actualWac = computeProductActualWac(activeExisting);
   const initialOptions = (product.options?.length ? product.options : []).map((opt) => ({ key: opt.key, name: opt.name, values: [...(opt.values ?? [])] }));
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title" style="margin:var(--sp-20) auto;max-width:calc(100vw - 32px);"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">الكتالوج الموحد — توسيع وتعديل الموديل</span><h2 id="product-edit-title">تعديل الموديل: ${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><form id="product-edit-form" class="form-stack modal-form"><div class="form-grid"><label>اسم الموديل / المنتج<input name="name" required minlength="2" maxlength="120" value="${escapeHtml(product.name)}"></label><label>كود الموديل الأساسي<input name="sku" required maxlength="64" value="${escapeHtml(product.sku)}"></label></div><div class="form-grid"><label>الفئة<select name="categoryId"><option value="">بدون فئة</option>${categoryChoices}</select></label><label>الماركة / المصنع<input name="brand" maxlength="100" value="${escapeHtml(product.brand ?? '')}"></label></div><div class="form-grid" style="background:var(--surface-soft);padding:var(--sp-12);border-radius:var(--r-card);border:1px solid var(--line);margin:var(--sp-4) 0;"><label style="font-weight:var(--fw-semibold);">سعر البيع الجديد للموديل (${currency})<input name="baseRetailPrice" id="edit-modal-base-price" inputmode="decimal" value="${escapeHtml(defaultPrice)}" placeholder="مثال: 350.00" style="font-weight:var(--fw-semibold);font-size:var(--fs-14);color:var(--purple);"><small style="color:var(--muted);font-size:var(--fs-12);">تحديث وتعديل سعر البيع وتطبيقه على كافة المقاسات والألوان${actualWac && BigInt(actualWac.amount) > 0n ? ` · <strong style="color:var(--ink);">التكلفة الفعلية الحالية (سعر الجملة): ${money(actualWac)}</strong>` : ''}</small></label><div style="display:flex;align-items:flex-end;"><button type="button" class="button button-secondary" id="apply-price-to-all-variants" style="height:42px;width:100%;font-weight:var(--fw-semibold);">تطبيق هذا السعر على كل المقاسات</button></div></div><label>وصف الموديل<input name="description" maxlength="2000" value="${escapeHtml(product.description ?? '')}"></label>${renderProductImagePicker(product.imagePath ?? '')}
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title" style="margin:var(--sp-20) auto;max-width:calc(100vw - 32px);"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">الكتالوج الموحد — توسيع وتعديل الموديل</span><h2 id="product-edit-title">تعديل الموديل: ${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><form id="product-edit-form" class="form-stack modal-form"><div class="form-grid"><label>اسم الموديل / المنتج<input name="name" required minlength="2" maxlength="120" value="${escapeHtml(product.name)}"></label><label>كود الموديل الأساسي<input name="sku" required maxlength="64" value="${escapeHtml(product.sku)}"></label></div><div class="form-grid"><label>الفئة<select name="categoryId"><option value="">بدون فئة</option>${categoryChoices}</select></label><label>الماركة / المصنع<input name="brand" maxlength="100" value="${escapeHtml(product.brand ?? '')}"></label></div><div class="form-grid" style="background:var(--surface-soft);padding:var(--sp-12);border-radius:var(--r-card);border:1px solid var(--line);margin:var(--sp-4) 0;"><label style="font-weight:var(--fw-semibold);">سعر البيع الجديد للموديل (${currency})<input name="baseRetailPrice" id="edit-modal-base-price" inputmode="decimal" value="${escapeHtml(defaultPrice)}" placeholder="مثال: 350.00" style="font-weight:var(--fw-semibold);font-size:var(--fs-14);color:var(--purple);"><small style="color:var(--muted);font-size:var(--fs-12);">تحديث وتعديل سعر البيع وتطبيقه على كافة المقاسات والألوان${actualWac && BigInt(actualWac.amount)> 0n ? ` · <strong style="color:var(--ink);">التكلفة الفعلية الحالية (سعر الجملة): ${money(actualWac)}</strong>` : ''}</small></label><div style="display:flex;align-items:flex-end;"><button type="button" class="button button-secondary" id="apply-price-to-all-variants" style="height:42px;width:100%;font-weight:var(--fw-semibold);">تطبيق هذا السعر على كل المقاسات</button></div></div><label>وصف الموديل<input name="description" maxlength="2000" value="${escapeHtml(product.description ?? '')}"></label>${renderProductImagePicker(product.imagePath ?? '')}
   ${initialOptions.length ? `<div class="variant-options-section"><div><strong>إضافة ألوان أو مقاسات جديدة لهذا الموديل:</strong></div><div class="model-presets-bar"><span class="preset-label">+ لون جديد:</span>${quickColors.map((c) => `<button type="button" class="color-quick-chip" data-edit-add-color="${c}">+ ${c}</button>`).join('')}</div><div class="model-presets-bar"><span class="preset-label">+ مقاسات سريعة:</span>${quickSizes.map((s) => `<button type="button" class="date-preset-chip" data-edit-add-sizes="${s}">+ (${s})</button>`).join('')}</div><div id="edit-option-rows" class="form-stack">${initialOptions.map((opt) => `<div class="variant-option-row" data-edit-option-key="${escapeHtml(opt.key)}"><input data-edit-option-name value="${escapeHtml(opt.name)}" readonly><input data-edit-option-values value="${escapeHtml(opt.values.join(', '))}" placeholder="القيم مفصولة بفواصل"></div>`).join('')}</div></div>` : ''}
   <div class="matrix-quick-toolbar"><span>التركيبات الحالية والجديدة للموديل (<strong>${activeExisting.length}</strong> تركيبة مسجلة)</span><div class="matrix-quick-actions"><button type="button" class="date-preset-chip" id="edit-generate-barcodes">توليد باركود تلقائي للكل</button><button type="button" class="date-preset-chip" id="edit-open-print-labels">طباعة استيكرات الباركود</button></div></div>
   <div class="table-scroll"><table class="variant-matrix-table"><thead><tr><th>متاحة</th><th>اللون والمقاس</th><th>الكود</th><th>الباركود</th><th>السعر (${currency})</th><th>حد الطلب</th></tr></thead><tbody id="edit-existing-tbody">${activeExisting.map((variant) => `<tr data-variant-id="${variant.id}" data-variant-qty="${escapeHtml(variant.quantity ?? '0')}" data-variant-attrs="${escapeHtml(JSON.stringify(variant.attributes ?? {}))}"><td><input data-edit-active type="checkbox" checked aria-label="إبقاء التركيبة متاحة"></td><td><strong>${escapeHtml(formatVariantAttributes(product, variant.attributes, product.name))}</strong></td><td><input data-edit-sku maxlength="64" required value="${escapeHtml(variant.sku)}"></td><td><input data-edit-barcode maxlength="64" value="${escapeHtml(variant.barcode ?? '')}" placeholder="باركود العلبة"></td><td><input data-edit-price inputmode="decimal" required value="${escapeHtml(decimalPrice(variant.price))}"></td><td><input data-edit-reorder type="number" min="0" step="1" required value="${escapeHtml(variant.reorderPoint)}"></td></tr>`).join('')}</tbody><tbody id="edit-generated-tbody"></tbody></table></div><div id="new-variant-rows" class="form-stack"></div>${product.options?.length ? '<button type="button" class="button button-secondary button-sm" id="add-edit-variant">+ إضافة تركيبة يدويًا</button>' : ''}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
@@ -10573,7 +10573,7 @@ function showProductEditModal(product) {
       const opt = updatedOptions[pos];
       for (const val of opt.values) expand(pos + 1, { ...attrs, [opt.key]: val });
     };
-    if (updatedOptions.length && updatedOptions.every((o) => o.values.length > 0)) expand(0, {});
+    if (updatedOptions.length && updatedOptions.every((o) => o.values.length> 0)) expand(0, {});
     const newCombos = combos.filter((attrs) => !existingKeys.has(JSON.stringify(attrs)));
     generatedTbody.innerHTML = newCombos.map((attrs, idx) => {
       const comboKey = JSON.stringify(attrs);
@@ -10845,7 +10845,7 @@ function showOpeningInventoryModal() {
           <ul style="margin:var(--sp-4) 0 0;padding-inline-start:var(--sp-16);">
             ${issues.slice(0, 12).map((msg) => `<li>${escapeHtml(msg)}</li>`).join('')}
           </ul>
-          ${issues.length > 12 ? `<div style="margin-top:var(--sp-4);font-size:var(--fs-12);">+ ${issues.length - 12} ملاحظة إضافية</div>` : ''}
+          ${issues.length> 12 ? `<div style="margin-top:var(--sp-4);font-size:var(--fs-12);">+ ${issues.length - 12} ملاحظة إضافية</div>` : ''}
         </div>
       ` : '<div style="padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);border:1px solid var(--green);background:var(--green-soft);color:var(--green);margin-bottom:var(--sp-8);">✓ الشيت سليم وجاهز لإضافة المخزن الافتتاحي.</div>'}
       <div class="table-scroll" style="max-height:260px;">
@@ -11116,7 +11116,7 @@ function showPosProductPickerModal(product) {
       </button>`;
     }).join('')}</div>`;
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal pos-picker-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div class="modal-heading-copy"><span class="sku-code" style="margin-bottom:var(--sp-4);display:inline-block;">${escapeHtml(product.sku)}</span><h2>${escapeHtml(product.name)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="pos-picker-body pos-picker-split">${sideHtml}<div class="pos-picker-main">${groupedHtml}</div></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal pos-picker-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div><span class="sku-code" style="margin-bottom:var(--sp-4);display:inline-block;">${escapeHtml(product.sku)}</span><h2>${escapeHtml(product.name)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="pos-picker-body pos-picker-split">${sideHtml}<div class="pos-picker-main">${groupedHtml}</div></div></section></div>`;
   modal.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => { modal.innerHTML = ''; }));
   modal.querySelector('[data-zoom-pos-image]')?.addEventListener('click', () => {
     if (!product.imagePath) return;
@@ -11141,7 +11141,7 @@ function syncPosSplitInputsOnTotalChange() {
   try {
     if (state.splitLastEdited === 'electronic' && String(state.splitElectronicRaw ?? '').trim()) {
       const elec = BigInt(toMinor(state.splitElectronicRaw, decimals));
-      if (elec > 0n && elec < totalMinor) {
+      if (elec> 0n && elec < totalMinor) {
         state.splitCashRaw = minorToDecimalInput(totalMinor - elec, decimals);
         const cashInput = document.querySelector('#pos-split-cash');
         if (cashInput && document.activeElement !== cashInput) cashInput.value = state.splitCashRaw;
@@ -11150,7 +11150,7 @@ function syncPosSplitInputsOnTotalChange() {
     }
     if (String(state.splitCashRaw ?? '').trim()) {
       const cash = BigInt(toMinor(state.splitCashRaw, decimals));
-      if (cash > 0n && cash < totalMinor) {
+      if (cash> 0n && cash < totalMinor) {
         state.splitElectronicRaw = minorToDecimalInput(totalMinor - cash, decimals);
         const elecInput = document.querySelector('#pos-split-electronic');
         if (elecInput && document.activeElement !== elecInput) elecInput.value = state.splitElectronicRaw;
@@ -11321,7 +11321,7 @@ function bindPos() {
     state.paymentMethod = nextMethod;
     if (nextMethod === 'SPLIT' && state.cart.length) {
       const { decimals, totalMinor } = computePosCartState();
-      if (!String(state.splitCashRaw ?? '').trim() && !String(state.splitElectronicRaw ?? '').trim() && totalMinor > 1n) {
+      if (!String(state.splitCashRaw ?? '').trim() && !String(state.splitElectronicRaw ?? '').trim() && totalMinor> 1n) {
         const cashHalf = totalMinor / 2n;
         const elecHalf = totalMinor - cashHalf;
         state.splitLastEdited = 'cash';
@@ -11428,7 +11428,7 @@ function addToCart(variantId) {
   state.cartIdempotencyKey = null;
   const existing = state.cart.find((item) => item.variantId === variantId);
   if (existing) {
-    if (stockTracked && BigInt(existing.quantity) >= BigInt(variant.quantity)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
+    if (stockTracked && BigInt(existing.quantity)>= BigInt(variant.quantity)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
     existing.quantity += 1;
     existing.rawQuantity = undefined;
   } else {
@@ -11445,7 +11445,7 @@ function changeQuantity(variantId, delta) {
   if (!item) return;
   const normalizedRaw = normalizeLocalizedNumberInput(item.rawQuantity);
   const curQty = (item.rawQuantity !== undefined && !/^[1-9]\d{0,5}$/.test(normalizedRaw)) ? item.quantity : Number(item.rawQuantity !== undefined ? normalizedRaw : item.quantity);
-  if (delta > 0 && item.stockTracked && BigInt(curQty) >= BigInt(item.available)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
+  if (delta> 0 && item.stockTracked && BigInt(curQty)>= BigInt(item.available)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
   state.cartIdempotencyKey = null;
   item.rawQuantity = undefined;
   item.quantity = curQty + delta;
@@ -11520,7 +11520,7 @@ async function doCheckout(isPendingRetry = false) {
     } else {
       payload.payment = { method: state.paymentMethod, amount: cartState.totalMinor.toString() };
     }
-    if (cartState.discountMinor > 0n) {
+    if (cartState.discountMinor> 0n) {
       payload.cartDiscount = cartState.discountMinor.toString();
     }
     pendingRecord = {
@@ -11561,7 +11561,7 @@ async function doCheckout(isPendingRetry = false) {
     await finalizeCompletedCheckout(result);
   } catch (error) {
     state.isSaving = false;
-    const isClientRejection = !error?.isCancelled && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+    const isClientRejection = !error?.isCancelled && Number.isInteger(error?.status) && error.status>= 400 && error.status < 500;
     if (isClientRejection) {
       clearPendingCheckoutStorage();
       await loadData(state.data.selectedStoreId).catch(() => {});
@@ -11623,7 +11623,7 @@ function signedMoneyText(value) {
   if (!value) return '—';
   const minor = BigInt(String(value.amount ?? '0'));
   const formatted = money(value);
-  return minor > 0n ? `+${formatted}` : formatted;
+  return minor> 0n ? `+${formatted}` : formatted;
 }
 
 function stocktakeLineMatchesFilter(line, session, tab, queryText, categoryId) {
@@ -11664,7 +11664,7 @@ function renderStocktakeRowVarianceHtml(line, session) {
   if (line.countedQuantity === null || line.varianceQty === null) {
     return '<span class="stocktake-var-pill is-pending">بانتظار العدّ</span>';
   }
-  if (line.varianceQty > 0) {
+  if (line.varianceQty> 0) {
     return `<span class="stocktake-var-pill is-surplus">+${line.varianceQty} زيادة</span>`;
   }
   if (line.varianceQty < 0) {
@@ -11677,10 +11677,10 @@ function renderStocktakeFinancialCellHtml(line, session, decimals, currency) {
   if (session.blindHidden) {
     return `<small class="stocktake-muted">التكلفة: ${money(line.unitWac)}</small>`;
   }
-  const showOverrideInput = session.status === 'DRAFT' && (line.needsSurplusCost || line.overrideUnitCost !== null) && line.varianceQty !== null && line.varianceQty > 0;
+  const showOverrideInput = session.status === 'DRAFT' && (line.needsSurplusCost || line.overrideUnitCost !== null) && line.varianceQty !== null && line.varianceQty> 0;
   const costSummary = line.countedQuantity === null || line.varianceQty === null || line.varianceQty === 0
     ? `<small class="stocktake-muted">متوسط التكلفة: ${money(line.unitWac)}</small>`
-    : `<strong class="${line.varianceQty > 0 ? 'stocktake-text-surplus' : 'stocktake-text-shortage'}">${signedMoneyText(line.varianceCost)}</strong><small class="stocktake-muted">بسعر البيع: ${signedMoneyText(line.varianceRetail)}</small>`;
+    : `<strong class="${line.varianceQty> 0 ? 'stocktake-text-surplus' : 'stocktake-text-shortage'}">${signedMoneyText(line.varianceCost)}</strong><small class="stocktake-muted">بسعر البيع: ${signedMoneyText(line.varianceRetail)}</small>`;
   if (!showOverrideInput) return `<div class="stocktake-fin-cell">${costSummary}</div>`;
   const val = line.overrideUnitCost ? decimalPrice(line.overrideUnitCost) : '';
   return `<div class="stocktake-fin-cell">${costSummary}<label class="stocktake-override-cost-wrap ${line.needsSurplusCost ? 'is-required' : ''}"><span>تكلفة وحدة للزيادة (${escapeHtml(currency)}):</span><input type="text" inputmode="decimal" class="stocktake-cost-input" data-line-id="${line.id}" value="${escapeHtml(val)}" placeholder="مثال: 50"></label></div>`;
@@ -11794,7 +11794,7 @@ function renderStocktakeVariantChipsHtml(variantLabel) {
     .filter(Boolean)
     .map((part) => {
       const colonIdx = part.indexOf(':');
-      if (colonIdx > 0) {
+      if (colonIdx> 0) {
         const key = part.slice(0, colonIdx).trim();
         const val = part.slice(colonIdx + 1).trim();
         return `<span class="stocktake-attr-chip"><em>${escapeHtml(key)}:</em> <b>${escapeHtml(val)}</b></span>`;
@@ -11806,7 +11806,7 @@ function renderStocktakeVariantChipsHtml(variantLabel) {
 
 function renderStocktakeSmartDropdownHtml(queryText, detail) {
   if (!state.stocktakeSmartOpen) return '';
-  const hasQuery = String(queryText ?? '').trim().length > 0;
+  const hasQuery = String(queryText ?? '').trim().length> 0;
   if (!hasQuery && !state.stocktakeNoScanner) return '';
   const matches = findStocktakeSmartMatches(queryText, detail);
   const step = Math.max(1, Number(state.stocktakeScanStep) || 1);
@@ -11814,7 +11814,7 @@ function renderStocktakeSmartDropdownHtml(queryText, detail) {
     return `<div class="stocktake-smart-empty">لا يوجد صنف مطابق لـ "<strong>${escapeHtml(queryText.trim())}</strong>" — جرب كلمة أخرى من اسم المنتج أو اللون أو المقاس.</div>`;
   }
   const safeHighlight = Math.max(0, Math.min(state.stocktakeSmartHighlight ?? 0, matches.length - 1));
-  return `<div class="stocktake-smart-list" role="listbox">
+  return `<div  role="listbox">
     <div class="stocktake-smart-head">
       <span>${hasQuery ? `نتائج مطابقة (${matches.length})` : `اختيار سريع بدون اسكانر (${matches.length})`}</span>
       <small>اضغط Enter أو اختر الصنف للعدّ مباشرة</small>
@@ -11827,7 +11827,7 @@ function renderStocktakeSmartDropdownHtml(queryText, detail) {
         ? `<span class="stocktake-smart-qty-pill">المعدود: <b>${m.countedQuantity === null ? '—' : m.countedQuantity}</b></span>
            <button type="button" class="stocktake-smart-act-btn" data-smart-adjust="${m.lineId}" data-delta="-1" title="إنقاص 1">−1</button>
            <button type="button" class="stocktake-smart-act-btn is-primary" data-smart-adjust="${m.lineId}" data-delta="1" title="زيادة 1">+1</button>
-           ${step > 1 ? `<button type="button" class="stocktake-smart-act-btn is-step" data-smart-adjust="${m.lineId}" data-delta="${step}">+${step}</button>` : ''}
+           ${step> 1 ? `<button type="button" class="stocktake-smart-act-btn is-step" data-smart-adjust="${m.lineId}" data-delta="${step}">+${step}</button>` : ''}
            <button type="button" class="stocktake-smart-act-btn" data-smart-focus="${m.lineId}" title="الانتقال لإدخال رقم مخصص">كتابة</button>`
         : `<span class="stocktake-smart-catalog-tag">غير مدرج</span>
            <button type="button" class="stocktake-smart-act-btn is-primary" data-smart-add="${m.variantId}" data-delta="${step}">+ إدراج وعدّ (+${step})</button>
@@ -11883,7 +11883,7 @@ function renderStocktakeCardsHtml(filteredLines, detail, productById, decimals, 
                 ${line.variantLabel ? renderStocktakeVariantChipsHtml(line.variantLabel) : ''}
                 <span class="sku-code">${escapeHtml(line.sku)}</span>
                 ${line.categoryName ? `<span class="stocktake-barcode-pill">${escapeHtml(line.categoryName)}</span>` : ''}
-                ${line.scannedCount > 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
+                ${line.scannedCount> 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
               </div>
             </div>
           </div>
@@ -11894,7 +11894,7 @@ function renderStocktakeCardsHtml(filteredLines, detail, productById, decimals, 
           <div class="stocktake-fin-td">${renderStocktakeFinancialCellHtml(line, session, decimals, currency)}</div>
         </div>
         ${controlsHtml}
-        ${isDraft ? `<div class="stocktake-item-card-foot">
+        ${isDraft ? `<div>
           <input type="text" maxlength="240" class="stocktake-reason-input" data-line-id="${line.id}" value="${escapeHtml(line.reason ?? '')}" placeholder="سبب الفرق أو ملاحظة (اختياري)">
         </div>` : line.reason ? `<small class="stocktake-muted">${escapeHtml(line.reason)}</small>` : ''}
       </article>`;
@@ -11912,10 +11912,10 @@ function stocktakeView() {
 
     const sessionsRows = sessions.map((s) => {
       const meta = stocktakeStatusMeta(s.status);
-      const pct = s.totalLines > 0 ? Math.round((s.countedLines / s.totalLines) * 100) : 0;
+      const pct = s.totalLines> 0 ? Math.round((s.countedLines / s.totalLines) * 100) : 0;
       const varianceLabel = s.blindHidden
         ? '<span class="stocktake-muted">مخفي (أعمى)</span>'
-        : s.totalVarianceQty > 0
+        : s.totalVarianceQty> 0
           ? `<span class="stocktake-text-surplus">+${s.totalVarianceQty}</span>`
           : s.totalVarianceQty < 0
             ? `<span class="stocktake-text-shortage">${s.totalVarianceQty}</span>`
@@ -11949,7 +11949,7 @@ function stocktakeView() {
       </div>
       <button type="button" class="button button-primary stocktake-open-btn" data-session-id="${openDrafts[0].id}">استكمال العدّ الآن</button>
     </div>` : ''}
-    <section class="panel stocktake-create-panel">
+    <section class="panel">
       <div class="panel-heading"><div><h3>بدء جلسة جرد جديدة</h3><p>اختر نطاق الجرد وابدأ بمسح الباركود أو الإدخال المباشر للكميات الفعلية.</p></div></div>
       <form id="stocktake-create-form" class="stocktake-create-form">
         <div class="stocktake-form-top">
@@ -12008,7 +12008,7 @@ function stocktakeView() {
   const currency = session.currency || data.company.currency || 'EGP';
   const decimals = currencyDecimals(currency);
   const statusMeta = stocktakeStatusMeta(session.status);
-  const pct = session.totalLines > 0 ? Math.round((session.countedLines / session.totalLines) * 100) : 0;
+  const pct = session.totalLines> 0 ? Math.round((session.countedLines / session.totalLines) * 100) : 0;
   const filteredLines = lines.filter((l) => stocktakeLineMatchesFilter(l, session, state.stocktakeTab, state.stocktakeQuery, state.stocktakeCategory));
 
   const categoryMap = new Map();
@@ -12023,7 +12023,7 @@ function stocktakeView() {
   const dirtyCount = Object.keys(state.stocktakeDirtyMap ?? {}).length;
   const saveBadge = state.stocktakeSaving
     ? '<span class="stocktake-save-pill is-saving">جاري الحفظ...</span>'
-    : dirtyCount > 0
+    : dirtyCount> 0
       ? '<span class="stocktake-save-pill is-dirty">تعديلات بانتظار الحفظ</span>'
       : state.stocktakeLastSavedAt
         ? `<span class="stocktake-save-pill is-saved">محفوظ تلقائيًا</span>`
@@ -12057,7 +12057,7 @@ function stocktakeView() {
             ${line.variantLabel ? renderStocktakeVariantChipsHtml(line.variantLabel) : ''}
             <span class="sku-code">${escapeHtml(line.sku)}</span>
             ${line.barcode ? `<span class="stocktake-barcode-pill">${escapeHtml(line.barcode)}</span>` : ''}
-            ${line.scannedCount > 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
+            ${line.scannedCount> 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
           </div>
         </div>
       </td>
@@ -12123,7 +12123,7 @@ function stocktakeView() {
       </article>
     </div>
 
-    ${isDraft && session.movedLinesCount > 0 ? `<div class="stocktake-info-strip">
+    ${isDraft && session.movedLinesCount> 0 ? `<div class="stocktake-info-strip">
       <strong>تنبيه حركة مخزون أثناء الجرد:</strong>
       <span>تم تحديث الرصيد الحي لعدد <strong>${session.movedLinesCount}</strong> صنف نتيجة عمليات بيع أو توريد بعد فتح المسودة. تتم مطابقة الاعتماد تلقائيًا على الرصيد الحي الحالي لضمان سلامة المخزون.</span>
     </div>` : ''}
@@ -12267,7 +12267,7 @@ function syncStocktakeDomSummaryAndSavedPill() {
   const lines = detail.lines ?? [];
   const counted = lines.filter((l) => l.countedQuantity !== null).length;
   const uncounted = Math.max(0, lines.length - counted);
-  const pct = lines.length > 0 ? Math.round((counted / lines.length) * 100) : 0;
+  const pct = lines.length> 0 ? Math.round((counted / lines.length) * 100) : 0;
 
   let matched = 0;
   let discrepancy = 0;
@@ -12288,15 +12288,15 @@ function syncStocktakeDomSummaryAndSavedPill() {
     const wac = BigInt(l.overrideUnitCost?.amount ?? l.unitWac?.amount ?? '0');
     const shortWac = BigInt(l.unitWac?.amount ?? '0');
     const unitRetail = BigInt(l.retailPrice?.amount ?? '0');
-    const varCost = diff > 0 ? BigInt(diff) * wac : BigInt(diff) * shortWac;
+    const varCost = diff> 0 ? BigInt(diff) * wac : BigInt(diff) * shortWac;
     const varRetail = BigInt(diff) * unitRetail;
     l.varianceCost = { amount: varCost.toString(), currency, decimals };
     l.varianceRetail = { amount: varRetail.toString(), currency, decimals };
-    l.needsSurplusCost = session.status === 'DRAFT' && diff > 0 && BigInt(l.unitWac?.amount ?? '0') <= 0n && !l.overrideUnitCost;
+    l.needsSurplusCost = session.status === 'DRAFT' && diff> 0 && BigInt(l.unitWac?.amount ?? '0') <= 0n && !l.overrideUnitCost;
     if (diff === 0) matched += 1;
     else {
       discrepancy += 1;
-      if (diff > 0) { surplusQty += diff; surplusCostMinor += varCost; }
+      if (diff> 0) { surplusQty += diff; surplusCostMinor += varCost; }
       else { shortageQty += -diff; shortageCostMinor += -varCost; }
       netRetailMinor += varRetail;
     }
@@ -12343,7 +12343,7 @@ function syncStocktakeDomSummaryAndSavedPill() {
   const savePill = document.querySelector('.stocktake-save-pill');
   if (savePill) {
     const dirtyCount = Object.keys(state.stocktakeDirtyMap ?? {}).length;
-    if (dirtyCount > 0) {
+    if (dirtyCount> 0) {
       savePill.className = 'stocktake-save-pill is-dirty';
       savePill.textContent = 'تعديلات بانتظار الحفظ';
     } else {
@@ -12386,7 +12386,7 @@ async function applyStocktakeDeltaUpdate(sessionId, lineId, delta, { clearSmart 
 async function applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clearSmart = true, refocusScan = true } = {}) {
   await flushStocktakeDirtyLines(sessionId, { silent: true, rerender: false });
   try {
-    const payload = addDelta !== undefined && addDelta >= 0
+    const payload = addDelta !== undefined && addDelta>= 0
       ? { addVariantId: variantId, addDelta }
       : { addVariantId: variantId };
     const updated = await api(`/api/stocktakes/${sessionId}/lines`, {
@@ -12396,7 +12396,7 @@ async function applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clear
     });
     state.stocktakeActive = updated;
     state.stocktakeListStoreId = null;
-    if (updated.lastScannedLineId && addDelta !== undefined && addDelta > 0) {
+    if (updated.lastScannedLineId && addDelta !== undefined && addDelta> 0) {
       const addedLine = (updated.lines ?? []).find((l) => l.id === updated.lastScannedLineId);
       recordStocktakeLastScan(addedLine);
     }
@@ -12457,7 +12457,7 @@ async function showStocktakeCommitModal(sessionId) {
     return;
   }
   const s = reviewDetail.session;
-  if (s.missingCostCount > 0) {
+  if (s.missingCostCount> 0) {
     const names = (reviewDetail.lines ?? []).filter((l) => l.needsSurplusCost).slice(0, 5).map((l) => l.productName).join('، ');
     toast(`حدّد تكلفة الوحدة للأصناف التي بها زيادة وتكلفتها صفر قبل الاعتماد: ${names}`, 'error');
     if (s.blindMode) {
@@ -12467,7 +12467,7 @@ async function showStocktakeCommitModal(sessionId) {
     return;
   }
   const root = getModalRoot();
-  const canSkipUncounted = s.countedLines > 0;
+  const canSkipUncounted = s.countedLines> 0;
   const defaultStrategy = canSkipUncounted ? 'SKIP_UNCOUNTED' : 'ZERO_UNCOUNTED';
   root.innerHTML = `<div class="modal-backdrop">
     <section class="modal-card stocktake-commit-modal" role="dialog" aria-modal="true">
@@ -12486,9 +12486,9 @@ async function showStocktakeCommitModal(sessionId) {
         <div class="stocktake-review-box is-net"><span>صافي أثر التكلفة</span><strong>${signedMoneyText(s.netVarianceCost)}</strong></div>
         <div class="stocktake-review-box"><span>صافي أثر البيع</span><strong>${signedMoneyText(s.netVarianceRetail)}</strong></div>
       </div>
-      ${s.movedLinesCount > 0 ? `<div class="stocktake-info-strip"><strong>ملاحظة:</strong> عدد ${s.movedLinesCount} صنف تحرك رصيده أثناء فترة الجرد، وتم احتساب الفروقات أعلاه بناءً على الرصيد الحي الآن.</div>` : ''}
+      ${s.movedLinesCount> 0 ? `<div class="stocktake-info-strip"><strong>ملاحظة:</strong> عدد ${s.movedLinesCount} صنف تحرك رصيده أثناء فترة الجرد، وتم احتساب الفروقات أعلاه بناءً على الرصيد الحي الآن.</div>` : ''}
       <form id="stocktake-commit-form" class="stocktake-commit-form">
-        ${s.uncountedLines > 0 ? `<div class="stocktake-strategy-group">
+        ${s.uncountedLines> 0 ? `<div class="stocktake-strategy-group">
           <strong>يوجد ${s.uncountedLines} صنف لم يُعدّ بعد — كيف تتعامل معها عند الاعتماد؟</strong>
           <label class="stocktake-strategy-option ${!canSkipUncounted ? 'is-disabled' : ''}">
             <input type="radio" name="uncountedStrategy" value="SKIP_UNCOUNTED" ${defaultStrategy === 'SKIP_UNCOUNTED' ? 'checked' : ''} ${!canSkipUncounted ? 'disabled' : ''}>
@@ -12558,7 +12558,7 @@ function showStocktakePrintModal(detail) {
         </div>
         <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
       </div>
-      <div class="stocktake-print-sheet">
+      <div>
         <div class="stocktake-print-header">
           <div>
             <h2>${escapeHtml(state.data.company.name)} ${store ? `— ${escapeHtml(store.name)}` : ''}</h2>
@@ -12592,7 +12592,7 @@ function showStocktakePrintModal(detail) {
                 <td>${escapeHtml(line.sku)}${line.barcode ? `<br><small>${escapeHtml(line.barcode)}</small>` : ''}</td>
                 ${!hideExpected ? `<td>${line.expectedQuantity}</td>` : ''}
                 <td>${line.countedQuantity === null ? '______' : line.countedQuantity}</td>
-                ${!hideExpected ? `<td>${line.varianceQty === null ? '—' : line.varianceQty > 0 ? `+${line.varianceQty}` : line.varianceQty}</td><td>${line.varianceQty === null ? '—' : signedMoneyText(line.varianceCost)}</td>` : ''}
+                ${!hideExpected ? `<td>${line.varianceQty === null ? '—' : line.varianceQty> 0 ? `+${line.varianceQty}` : line.varianceQty}</td><td>${line.varianceQty === null ? '—' : signedMoneyText(line.varianceCost)}</td>` : ''}
                 <td>${escapeHtml(line.reason || '')}</td>
               </tr>`).join('')}
             </tbody>
@@ -12765,7 +12765,7 @@ function bindStocktake() {
   const smartResultsBox = document.querySelector('#stocktake-smart-results');
   const refreshSmartDropdown = () => {
     if (!smartResultsBox) return;
-    const hasQuery = String(state.stocktakeSmartQuery ?? '').trim().length > 0;
+    const hasQuery = String(state.stocktakeSmartQuery ?? '').trim().length> 0;
     const shouldShow = state.stocktakeSmartOpen && (state.stocktakeNoScanner || hasQuery);
     smartResultsBox.hidden = !shouldShow;
     smartResultsBox.innerHTML = shouldShow ? renderStocktakeSmartDropdownHtml(state.stocktakeSmartQuery, state.stocktakeActive) : '';
@@ -12773,14 +12773,14 @@ function bindStocktake() {
 
   smartScanInput?.addEventListener('focus', () => {
     state.stocktakeSmartQuery = smartScanInput.value;
-    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length > 0;
+    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length> 0;
     refreshSmartDropdown();
   });
 
   smartScanInput?.addEventListener('input', () => {
     state.stocktakeSmartQuery = smartScanInput.value;
     state.stocktakeSmartHighlight = 0;
-    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length > 0;
+    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length> 0;
     refreshSmartDropdown();
   });
 
@@ -12824,7 +12824,7 @@ function bindStocktake() {
     if (addBtn) {
       const variantId = addBtn.dataset.smartAdd;
       const deltaNum = Number(addBtn.dataset.delta);
-      const addDelta = deltaNum >= 0 ? deltaNum : undefined;
+      const addDelta = deltaNum>= 0 ? deltaNum : undefined;
       void applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clearSmart: false, refocusScan: true });
       return;
     }
