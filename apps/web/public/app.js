@@ -2292,16 +2292,10 @@ function salesTable(sales) {
             const returnedQty = Number(sale.returnedQuantity ?? 0);
             const netQty = Number(sale.netQuantity ?? Math.max(0, totalItems - returnedQty));
             const returnStatus = sale.returnStatus ?? (returnedQty >= totalItems && totalItems > 0 ? 'FULL' : returnedQty > 0 ? 'PARTIAL' : 'NONE');
-            const preDiscountBase = sale.subtotal ?? sale.originalTotal ?? sale.total;
-            const origTotal = preDiscountBase;
+            const displayTotal = sale.netTotal ?? sale.total;
+            const origTotal = sale.originalTotal ?? sale.total;
             const returnedAmt = sale.returnedAmount;
             const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0') > 0n;
-            const preDiscountNetMinor = BigInt(preDiscountBase.amount || '0') - (hasReturn ? BigInt(returnedAmt.amount || '0') : 0n);
-            const displayTotal = {
-              amount: preDiscountNetMinor.toString(),
-              currency: preDiscountBase.currency ?? state.data.company.currency,
-              decimals: preDiscountBase.decimals ?? currencyDecimals(state.data.company.currency),
-            };
             const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
 
             const paymentPills = (sale.payments ?? []).map((payment) => {
@@ -2769,14 +2763,12 @@ function salesView() {
   const sum = state.salesSummary;
   const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount) >= 0n : true;
   const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0') > 0n;
-  const preDiscountGross = sum?.preDiscount ?? sum?.grossSales;
-  const preDiscountNet = sum?.preDiscountNetSales ?? sum?.netSales;
   const summaryHtml = sum ? (!isCashier && canViewCogs ? `
     <div class="sales-pricing-summary-strip">
       <div class="sales-pricing-item is-key-figure">
-        <small>المبيعات بعد المرتجعات</small>
-        <strong><bdi>${money(preDiscountNet)}</bdi></strong>
-        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(preDiscountGross)}</bdi> · المرتجع: <bdi>-${money(sum.returnsTotal)}</bdi></small>` : ''}
+        <small>صافي المبيعات</small>
+        <strong><bdi>${money(sum.netSales)}</bdi></strong>
+        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(sum.grossSales)}</bdi> · المرتجع: <bdi>-${money(sum.returnsTotal)}</bdi></small>` : ''}
       </div>
       <div class="sales-pricing-item">
         <small>تكلفة البضاعة</small>
@@ -2795,9 +2787,9 @@ function salesView() {
   ` : `
     <div class="sales-pricing-summary-strip">
       <div class="sales-pricing-item is-key-figure">
-        <small>المبيعات بعد المرتجعات</small>
-        <strong><bdi>${money(preDiscountNet)}</bdi></strong>
-        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(preDiscountGross)}</bdi></small>` : ''}
+        <small>صافي المبيعات</small>
+        <strong><bdi>${money(sum.netSales)}</bdi></strong>
+        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(sum.grossSales)}</bdi></small>` : ''}
       </div>
       <div class="sales-pricing-item sales-pricing-loss">
         <small>إجمالي المرتجعات</small>

@@ -31,8 +31,8 @@ async function getFreePort() {
   });
 }
 
-test('GET /api/sales returns preDiscount, discounts, and preDiscountNetSales and reconciles 100% with P&L and Trial Balance', async () => {
-  const dataDir = await createTestTempDir('retailos-sales-prediscount-');
+async function startSalesTestApp(prefix) {
+  const dataDir = await createTestTempDir(prefix);
   const port = await getFreePort();
   const issuedMs = Date.now() - 60_000;
   const expiresMs = issuedMs + 7 * 24 * 60 * 60 * 1000;
@@ -60,158 +60,229 @@ test('GET /api/sales returns preDiscount, discounts, and preDiscountNetSales and
     },
   });
 
+  const baseUrl = app.origin;
+  const headers = { Origin: baseUrl, 'Content-Type': 'application/json' };
+  const post = async (path, body) => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    assert.equal(res.status, 201, `POST ${path} failed (${res.status}): ${JSON.stringify(json)}`);
+    return json;
+  };
+
+  const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+  assert.equal(bootRes.status, 200);
+  const initData = await (await fetch(`${baseUrl}/api/data`)).json();
+  const storeId = initData.selectedStoreId;
+
+  const cat = await post('/api/categories', { name: 'ملابس' });
+  const sup = await post('/api/suppliers', { name: 'مورد الجملة' });
+
+  // Purchase 10 units @ 200.00 EGP cost (20000 minor), retail 500.00 EGP (50000 minor)
+  await post('/api/purchases', {
+    supplierId: sup.id,
+    storeId,
+    idempotencyKey: randomUUID(),
+    invoiceNumber: 'INV-PRE-01',
+    totalAmount: '200000',
+    paidAmount: '200000',
+    paymentMethod: 'CASH',
+    items: [],
+    newProducts: [{
+      name: 'جاكيت شتوي',
+      sku: 'JKT-500',
+      categoryId: cat.id,
+      options: [{ key: 'option_1', name: 'المقاس', values: ['L'] }],
+      variants: [{ sku: 'JKT-500-L', attributes: { option_1: 'L' }, quantity: '10', unitCost: '20000', retailPrice: '50000', reorderPoint: '2' }],
+    }],
+  });
+
+  const refreshed = await (await fetch(`${baseUrl}/api/data`)).json();
+  const variantId = refreshed.products[0].variants[0].id;
+  await post('/api/shifts/start', { storeId, openingCash: '0' });
+
+  return { app, dataDir, baseUrl, storeId, variantId, post };
+}
+
+test('Sales page netSales agrees with dashboard مبيعات اليوم and P&L, keeps total - cost = profit, and omits pre-discount fields', async () => {
+  const { app, dataDir, baseUrl, storeId, variantId, post } = await startSalesTestApp('retailos-sales-dashboard-tie-');
   try {
-    const baseUrl = app.origin;
-    const headers = { Origin: baseUrl, 'Content-Type': 'application/json' };
-
-    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
-    assert.equal(bootRes.status, 200);
-
-    const initData = await (await fetch(`${baseUrl}/api/data`)).json();
-    const storeId = initData.selectedStoreId;
-
-    const catRes = await fetch(`${baseUrl}/api/categories`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ name: 'ملابس' }),
+    // Sale #1: 2 units @ 500.00 EGP, 150.00 EGP discount -> paid 850.00 EGP (85000)
+    const sale1 = await post('/api/checkout', {
+      storeId,
+      idempotencyKey: randomUUID(),
+      items: [{ variantId, quantity: '2' }],
+      cartDiscount: '15000',
+      paymentMethod: 'CASH',
+      amountPaidMinor: '85000',
     });
-    assert.equal(catRes.status, 201);
-    const cat = await catRes.json();
-
-    const supRes = await fetch(`${baseUrl}/api/suppliers`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ name: 'مورد الجملة' }),
+    // Sale #2: 1 unit @ 500.00 EGP, no discount -> paid 500.00 EGP (50000)
+    await post('/api/checkout', {
+      storeId,
+      idempotencyKey: randomUUID(),
+      items: [{ variantId, quantity: '1' }],
+      paymentMethod: 'CASH',
+      amountPaidMinor: '50000',
     });
-    assert.equal(supRes.status, 201);
-    const sup = await supRes.json();
-
-    // Purchase 10 units @ 200.00 EGP cost (20000 minor), retail 500.00 EGP (50000 minor)
-    const purRes = await fetch(`${baseUrl}/api/purchases`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        supplierId: sup.id,
-        storeId,
-        idempotencyKey: randomUUID(),
-        invoiceNumber: 'INV-PRE-01',
-        totalAmount: '200000',
-        paidAmount: '200000',
-        paymentMethod: 'CASH',
-        items: [],
-        newProducts: [{
-          name: 'جاكيت شتوي',
-          sku: 'JKT-500',
-          categoryId: cat.id,
-          options: [{ key: 'option_1', name: 'المقاس', values: ['L'] }],
-          variants: [{ sku: 'JKT-500-L', attributes: { option_1: 'L' }, quantity: '10', unitCost: '20000', retailPrice: '50000', reorderPoint: '2' }],
-        }],
-      }),
+    // Partial return: 1 unit from Sale #1 -> refunded 425.00 EGP (42500)
+    await post(`/api/sales/${sale1.id}/returns`, {
+      storeId,
+      idempotencyKey: randomUUID(),
+      paymentMethod: 'CASH',
+      items: [{ originalSaleItemId: sale1.items[0].id, quantity: '1' }],
     });
-    assert.equal(purRes.status, 201);
 
-    const refreshed = await (await fetch(`${baseUrl}/api/data`)).json();
-    const variantId = refreshed.products[0].variants[0].id;
+    const tzOffset = new Date().getTimezoneOffset();
+    const localNow = new Date(Date.now() - tzOffset * 60_000);
+    const today = localNow.toISOString().slice(0, 10);
 
-    const shiftRes = await fetch(`${baseUrl}/api/shifts/start`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ storeId, openingCash: '0' }),
-    });
-    assert.equal(shiftRes.status, 201);
-
-    // Sale #1: 2 units @ 500.00 EGP = 1,000.00 EGP subtotal, cartDiscount = 150.00 EGP (15000 minor) -> sale.total = 850.00 EGP (85000)
-    const sale1Res = await fetch(`${baseUrl}/api/checkout`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId,
-        idempotencyKey: randomUUID(),
-        items: [{ variantId, quantity: '2' }],
-        cartDiscount: '15000',
-        paymentMethod: 'CASH',
-        amountPaidMinor: '85000',
-      }),
-    });
-    assert.equal(sale1Res.status, 201);
-    const sale1 = await sale1Res.json();
-    assert.equal(sale1.subtotal.amount, '100000');
-    assert.equal(sale1.discountTotal.amount, '15000');
-    assert.equal(sale1.total.amount, '85000');
-
-    // Sale #2: 1 unit @ 500.00 EGP, zero discount -> subtotal = 50000, total = 50000
-    const sale2Res = await fetch(`${baseUrl}/api/checkout`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId,
-        idempotencyKey: randomUUID(),
-        items: [{ variantId, quantity: '1' }],
-        paymentMethod: 'CASH',
-        amountPaidMinor: '50000',
-      }),
-    });
-    assert.equal(sale2Res.status, 201);
-
-    // Return 1 unit from Sale #1 -> pro-rata refund = 425.00 EGP (42500 minor)
-    const sale1ItemId = sale1.items[0].id;
-    const retRes = await fetch(`${baseUrl}/api/sales/${sale1.id}/returns`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        storeId,
-        idempotencyKey: randomUUID(),
-        paymentMethod: 'CASH',
-        items: [{ originalSaleItemId: sale1ItemId, quantity: '1' }],
-      }),
-    });
-    assert.equal(retRes.status, 201);
-
-    // Verify GET /api/sales summary & rows
-    const salesRes = await fetch(`${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&limit=50&offset=0`);
+    const salesRes = await fetch(
+      `${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}&tzOffset=${tzOffset}&limit=50&offset=0`,
+    );
     assert.equal(salesRes.status, 200);
     const { payload } = await salesRes.json();
     const { summary, sales } = payload;
 
-    // Pre-discount = 100000 + 50000 = 150000 (1,500.00 EGP)
-    // Discounts = 15000 (150.00 EGP)
-    // Returns = 42500 (425.00 EGP)
-    // Pre-discount minus returns = 150000 - 42500 = 107500 (1,075.00 EGP)
-    // Net sales (after discounts & returns) = 150000 - 15000 - 42500 = 92500 (925.00 EGP)
-    assert.equal(summary.preDiscount.amount, '150000');
-    assert.equal(summary.discounts.amount, '15000');
-    assert.equal(summary.returnsTotal.amount, '42500');
-    assert.equal(summary.preDiscountNetSales.amount, '107500');
+    // Actual paid = 85000 + 50000 = 135000; refunds = 42500; netSales = 92500
     assert.equal(summary.grossSales.amount, '135000');
+    assert.equal(summary.returnsTotal.amount, '42500');
     assert.equal(summary.netSales.amount, '92500');
+    assert.equal(summary.preDiscount, undefined);
+    assert.equal(summary.discounts, undefined);
+    assert.equal(summary.preDiscountNetSales, undefined);
 
-    // Sum of row (subtotal - returnedAmount) matches summary.preDiscountNetSales
-    const rowPreDiscountNetSum = sales.reduce(
-      (acc, s) => acc + BigInt(s.subtotal.amount) - BigInt(s.returnedAmount?.amount ?? '0'),
-      0n,
+    // Every row has netTotal - cogs === grossProfit on the actual-paid basis
+    for (const row of sales) {
+      assert.equal(
+        BigInt(row.netTotal.amount) - BigInt(row.cogs.amount),
+        BigInt(row.grossProfit.amount),
+      );
+    }
+
+    // Must equal Dashboard's مبيعات اليوم (summary.todayRevenue) for the same day
+    const dashData = await (await fetch(`${baseUrl}/api/data?storeId=${encodeURIComponent(storeId)}`)).json();
+    assert.equal(summary.netSales.amount, dashData.summary.todayRevenue.amount);
+
+    // Must equal P&L netSales and keep Trial Balance balanced
+    const plRes = await fetch(
+      `${baseUrl}/api/reports/profit-loss?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}&tzOffset=${tzOffset}`,
     );
-    assert.equal(rowPreDiscountNetSum.toString(), summary.preDiscountNetSales.amount);
+    assert.equal(plRes.status, 200);
+    const { profitLoss } = await plRes.json();
+    assert.equal(summary.netSales.amount, profitLoss.netSales.amount);
 
-    // Reconcile 100% with Profit & Loss
+    const tb = await (await fetch(`${baseUrl}/api/reports/trial-balance?storeId=${encodeURIComponent(storeId)}`)).json();
+    assert.equal(tb.totals.isBalanced, true);
+  } finally {
+    await app.shutdown();
+    await cleanupTempDir(dataDir);
+  }
+});
+
+test('Discounted sale fully returned shows 0 in both the sale row and the summary', async () => {
+  const { app, dataDir, baseUrl, storeId, variantId, post } = await startSalesTestApp('retailos-sales-full-return-');
+  try {
+    // Discounted sale: 2 units @ 500.00 EGP, 150.00 EGP discount -> paid 850.00 EGP (85000)
+    const sale = await post('/api/checkout', {
+      storeId,
+      idempotencyKey: randomUUID(),
+      items: [{ variantId, quantity: '2' }],
+      cartDiscount: '15000',
+      paymentMethod: 'CASH',
+      amountPaidMinor: '85000',
+    });
+
+    // Full return of all 2 units -> refunded 850.00 EGP (85000)
+    await post(`/api/sales/${sale.id}/returns`, {
+      storeId,
+      idempotencyKey: randomUUID(),
+      paymentMethod: 'CASH',
+      items: [{ originalSaleItemId: sale.items[0].id, quantity: '2' }],
+    });
+
+    const salesRes = await fetch(`${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&limit=50&offset=0`);
+    assert.equal(salesRes.status, 200);
+    const { payload } = await salesRes.json();
+
+    assert.equal(payload.sales.length, 1);
+    const row = payload.sales[0];
+    assert.equal(row.returnStatus, 'FULL');
+    assert.equal(row.originalTotal.amount, '85000');
+    assert.equal(row.returnedAmount.amount, '85000');
+    assert.equal(row.netTotal.amount, '0');
+    assert.equal(row.cogs.amount, '0');
+    assert.equal(row.grossProfit.amount, '0');
+
+    assert.equal(payload.summary.grossSales.amount, '85000');
+    assert.equal(payload.summary.returnsTotal.amount, '85000');
+    assert.equal(payload.summary.netSales.amount, '0');
+    assert.equal(payload.summary.cogs.amount, '0');
+    assert.equal(payload.summary.grossProfit.amount, '0');
+  } finally {
+    await app.shutdown();
+    await cleanupTempDir(dataDir);
+  }
+});
+
+test('GET /api/sales filters status = COMPLETED so voided/non-completed sales cannot drift from P&L', async () => {
+  const { app, dataDir, baseUrl, storeId, variantId, post } = await startSalesTestApp('retailos-sales-completed-filter-');
+  try {
+    const completedSale = await post('/api/checkout', {
+      storeId,
+      idempotencyKey: randomUUID(),
+      items: [{ variantId, quantity: '1' }],
+      paymentMethod: 'CASH',
+      amountPaidMinor: '50000',
+    });
+    // Insert a non-COMPLETED (VOIDED) sale directly in isolated test SQLite (sales table is append-only)
+    const { DatabaseSync } = await import('node:sqlite');
+    const sqlite = new DatabaseSync(join(dataDir, 'retailos.sqlite'));
+    try {
+      const refRow = sqlite.prepare('SELECT * FROM sales WHERE id = ?').get(completedSale.id);
+      const refItem = sqlite.prepare('SELECT * FROM sale_items WHERE sale_id = ?').get(completedSale.id);
+      const voidId = randomUUID();
+      const voidSaleRow = {
+        ...refRow,
+        id: voidId,
+        sale_number: 'INV-VOID-9999',
+        status: 'VOIDED',
+        idempotency_key: randomUUID(),
+      };
+      const saleCols = Object.keys(voidSaleRow);
+      sqlite.prepare(`INSERT INTO sales (${saleCols.join(', ')}) VALUES (${saleCols.map(() => '?').join(', ')})`).run(
+        ...saleCols.map((c) => voidSaleRow[c]),
+      );
+      const voidItemRow = {
+        ...refItem,
+        id: randomUUID(),
+        sale_id: voidId,
+      };
+      const itemCols = Object.keys(voidItemRow);
+      sqlite.prepare(`INSERT INTO sale_items (${itemCols.join(', ')}) VALUES (${itemCols.map(() => '?').join(', ')})`).run(
+        ...itemCols.map((c) => voidItemRow[c]),
+      );
+    } finally {
+      sqlite.close();
+    }
+
+    const salesRes = await fetch(`${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&limit=50&offset=0`);
+    assert.equal(salesRes.status, 200);
+    const { payload } = await salesRes.json();
+
+    assert.equal(payload.total, 1);
+    assert.equal(payload.sales.length, 1);
+    assert.equal(payload.sales[0].id, completedSale.id);
+    assert.equal(payload.summary.invoiceCount, 1);
+    assert.equal(payload.summary.netSales.amount, '50000');
+
     const today = new Date().toISOString().slice(0, 10);
     const plRes = await fetch(`${baseUrl}/api/reports/profit-loss?storeId=${encodeURIComponent(storeId)}&from=2020-01-01&to=${today}`);
     assert.equal(plRes.status, 200);
     const { profitLoss } = await plRes.json();
-
-    assert.equal(profitLoss.grossSales.amount, summary.preDiscount.amount);
-    assert.equal(profitLoss.discounts.amount, summary.discounts.amount);
-    assert.equal(profitLoss.returns.amount, summary.returnsTotal.amount);
-    assert.equal(profitLoss.netSales.amount, summary.netSales.amount);
-    assert.equal(
-      BigInt(profitLoss.grossSales.amount) - BigInt(profitLoss.discounts.amount) - BigInt(profitLoss.returns.amount),
-      BigInt(profitLoss.netSales.amount),
-    );
-
-    // Reconcile Trial Balance
-    const tbRes = await fetch(`${baseUrl}/api/reports/trial-balance?storeId=${encodeURIComponent(storeId)}`);
-    assert.equal(tbRes.status, 200);
-    const tb = await tbRes.json();
-    assert.equal(tb.totals.isBalanced, true);
+    assert.equal(payload.summary.netSales.amount, profitLoss.netSales.amount);
   } finally {
     await app.shutdown();
     await cleanupTempDir(dataDir);

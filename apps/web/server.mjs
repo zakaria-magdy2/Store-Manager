@@ -5359,7 +5359,7 @@ async function handleApi(req, res, url) {
       if (from > to) throw Object.assign(new Error('تاريخ البداية يجب أن يسبق تاريخ النهاية'), { status: 400 });
       bounds = queryRangeBounds(from, to, url);
     }
-    const conditions = ["tenant_id = ?", "store_id = ?"];
+    const conditions = ["tenant_id = ?", "store_id = ?", "status = 'COMPLETED'"];
     const args = [ctx.tenantId, storeId];
     if (bounds) { conditions.push("created_at >= ?", "created_at < ?"); args.push(bounds.startIso, bounds.endExclusiveIso); }
     if (search) {
@@ -5388,8 +5388,6 @@ async function handleApi(req, res, url) {
 
     const aggSales = rawDatabase.prepare(`
       SELECT
-        COALESCE(SUM((SELECT SUM(si.unit_price * si.quantity) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS pre_discount,
-        COALESCE(SUM((SELECT SUM(si.line_discount + si.cart_discount_share) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS discounts,
         COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS gross_sales,
         COALESCE(SUM((SELECT SUM(si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS gross_cogs,
         COALESCE(SUM((SELECT SUM(si.quantity) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS gross_units
@@ -5435,9 +5433,6 @@ async function handleApi(req, res, url) {
       summaryReturnedUnits = BigInt(retAgg?.ret_units ?? 0);
     }
 
-    const preDiscountMinor = BigInt(aggSales?.pre_discount ?? 0);
-    const discountsMinor = BigInt(aggSales?.discounts ?? 0);
-    const preDiscountNetMinor = preDiscountMinor - summaryReturns;
     const grossSalesMinor = BigInt(aggSales?.gross_sales ?? 0);
     const netSalesMinor = grossSalesMinor - summaryReturns;
     const grossUnitsMinor = BigInt(aggSales?.gross_units ?? 0);
@@ -5511,9 +5506,6 @@ async function handleApi(req, res, url) {
           grossUnits: grossUnitsMinor.toString(),
           returnedUnits: summaryReturnedUnits.toString(),
           netUnits: netUnitsMinor.toString(),
-          preDiscount: toMoneySummary(preDiscountMinor),
-          discounts: toMoneySummary(discountsMinor),
-          preDiscountNetSales: toMoneySummary(preDiscountNetMinor),
           grossSales: toMoneySummary(grossSalesMinor),
           returnsTotal: toMoneySummary(summaryReturns),
           netSales: toMoneySummary(netSalesMinor),
