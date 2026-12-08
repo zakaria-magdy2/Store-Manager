@@ -2330,8 +2330,8 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds, returnBounds 
   const hasEnd = Boolean(returnBounds?.endExclusiveIso);
   const retHeaderConds = ['tenant_id = ?', 'store_id = ?', `original_sale_id IN (${placeholders})`];
   const retHeaderArgs = [tenantId, storeId, ...uniqueIds];
-  if (hasStart) { retHeaderConds.push('created_at >= ?'); retHeaderArgs.push(returnBounds.startIso); }
-  if (hasEnd) { retHeaderConds.push('created_at < ?'); retHeaderArgs.push(returnBounds.endExclusiveIso); }
+  if (hasStart) { retHeaderConds.push("replace(created_at, ' ', 'T') >= ?"); retHeaderArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retHeaderConds.push("replace(created_at, ' ', 'T') < ?"); retHeaderArgs.push(returnBounds.endExclusiveIso); }
 
   const returnHeaderRows = rawDb.prepare(`
     SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS refund_total
@@ -2343,14 +2343,14 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds, returnBounds 
   const laterReturnHeaderRows = hasEnd ? rawDb.prepare(`
     SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS later_refund_total
     FROM customer_returns
-    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders}) AND created_at >= ?
+    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders}) AND replace(created_at, ' ', 'T') >= ?
     GROUP BY original_sale_id
   `).all(tenantId, storeId, ...uniqueIds, returnBounds.endExclusiveIso) : [];
 
   const retItemConds = ['cri.tenant_id = ?', 'cr.store_id = ?', `cr.original_sale_id IN (${placeholders})`];
   const retItemArgs = [tenantId, storeId, ...uniqueIds];
-  if (hasStart) { retItemConds.push('cr.created_at >= ?'); retItemArgs.push(returnBounds.startIso); }
-  if (hasEnd) { retItemConds.push('cr.created_at < ?'); retItemArgs.push(returnBounds.endExclusiveIso); }
+  if (hasStart) { retItemConds.push("replace(cr.created_at, ' ', 'T') >= ?"); retItemArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retItemConds.push("replace(cr.created_at, ' ', 'T') < ?"); retItemArgs.push(returnBounds.endExclusiveIso); }
 
   const returnItemRows = rawDb.prepare(`
     SELECT cr.original_sale_id, cri.original_sale_item_id,
@@ -4039,7 +4039,7 @@ async function financialMapReport(ctx, url) {
     WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
   `;
   const salesParams = [ctx.tenantId, storeId, ctx.tenantId, ctx.tenantId, storeId];
-  if (bounds) { salesSql += ` AND s.created_at >= ? AND s.created_at < ?`; salesParams.push(bounds.startIso, bounds.endExclusiveIso); }
+  if (bounds) { salesSql += ` AND replace(s.created_at, ' ', 'T') >= ? AND replace(s.created_at, ' ', 'T') < ?`; salesParams.push(bounds.startIso, bounds.endExclusiveIso); }
   salesSql += ` ORDER BY s.created_at ASC`;
   const salesRows = rawDb.prepare(salesSql).all(...salesParams);
 
@@ -5693,7 +5693,7 @@ async function handleApi(req, res, url) {
     }
     const conditions = ["tenant_id = ?", "store_id = ?", "status = 'COMPLETED'"];
     const args = [ctx.tenantId, storeId];
-    if (bounds) { conditions.push("created_at >= ?", "created_at < ?"); args.push(bounds.startIso, bounds.endExclusiveIso); }
+    if (bounds) { conditions.push("replace(created_at, ' ', 'T') >= ?", "replace(created_at, ' ', 'T') < ?"); args.push(bounds.startIso, bounds.endExclusiveIso); }
     if (search) {
       conditions.push("(instr(lower(sale_number), lower(?)) > 0 OR instr(lower(coalesce(customer_name, '')), lower(?)) > 0 OR EXISTS (SELECT 1 FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.store_id = sales.store_id AND si.sale_id = sales.id AND (instr(lower(si.product_name), lower(?)) > 0 OR instr(lower(si.sku), lower(?)) > 0)))");
       args.push(search, search, search, search);
@@ -5748,7 +5748,7 @@ async function handleApi(req, res, url) {
       const retConds = ['cr.tenant_id = ?', 'cr.store_id = ?'];
       const retArgs = [ctx.tenantId, storeId];
       if (bounds) {
-        retConds.push('cr.created_at >= ?', 'cr.created_at < ?');
+        retConds.push("replace(cr.created_at, ' ', 'T') >= ?", "replace(cr.created_at, ' ', 'T') < ?");
         retArgs.push(bounds.startIso, bounds.endExclusiveIso);
       }
       const retAgg = rawDatabase.prepare(`

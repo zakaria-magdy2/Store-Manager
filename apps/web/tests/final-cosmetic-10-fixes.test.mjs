@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SqliteDatabaseManager } from '@retailos/infrastructure';
+import { parseDbTimestamp, SqliteDatabaseManager } from '@retailos/infrastructure';
 import { createServerApp } from '../server.mjs';
 import { cleanupTempDir, createTestTempDir } from './e2e-server-harness.mjs';
 
@@ -635,6 +635,116 @@ test('Audit follow-up Item 3 (P2): Opening supplier debt is excluded from financ
     assert.equal(s.purchaseCount, 1);
     assert.equal(s.openingDebts, '20000');
     assert.equal(s.balanceDue, '170000');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('Post-dc382da Item 1 & Item 2: Sales net column header updated and naive SQLite UTC timestamps parse as UTC (Cairo +2)', async () => {
+  // 1. Unit checks for parseDbTimestamp
+  assert.equal(parseDbTimestamp('2026-12-06 22:30:00').toISOString(), '2026-12-06T22:30:00.000Z');
+  assert.equal(parseDbTimestamp('2026-12-06T22:30:00.000Z').toISOString(), '2026-12-06T22:30:00.000Z');
+  assert.equal(parseDbTimestamp('2026-12-07T00:30:00+02:00').toISOString(), '2026-12-06T22:30:00.000Z');
+
+  // 2. Sales column label updated in app.js (and CSV does not carry old wording)
+  const appJs = await readFile(join(WEB_DIR, 'public', 'app.js'), 'utf8');
+  const serverMjs = await readFile(join(WEB_DIR, 'server.mjs'), 'utf8');
+  assert.ok(appJs.includes('صافي الفاتورة (حتى آخر الفترة)'));
+  assert.ok(!appJs.includes('صافي الفاتورة (بعد كل المرتجعات)'));
+  assert.ok(!serverMjs.includes('صافي الفاتورة (بعد كل المرتجعات)'));
+
+  // 3. End-to-end DB + API verification for naive SQLite UTC timestamps on users and sales
+  const env = await startIsolatedApp('retailos-naive-utc-');
+  try {
+    const emp = await env.api('/api/users', {
+      method: 'POST',
+      body: {
+        fullName: 'موظف منتصف الليل',
+        username: 'midnight_emp',
+        password: 'Password!1234',
+        role: 'CASHIER',
+        storeId: env.storeId,
+      },
+    });
+    assert.equal(emp.status, 201);
+
+    const cat = await env.api('/api/categories', { method: 'POST', body: { name: 'ملابس' } });
+    const sup = await env.api('/api/suppliers', { method: 'POST', body: { name: 'مورد' } });
+    await env.api('/api/purchases', {
+      method: 'POST',
+      body: {
+        supplierId: sup.json.id,
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        invoiceNumber: 'P-UTC-1',
+        totalAmount: '10000',
+        paidAmount: '0',
+        paymentMethod: 'CASH',
+        items: [],
+        newProducts: [{
+          name: 'تيشيرت',
+          sku: 'TS-UTC-1',
+          categoryId: cat.json.id,
+          options: [{ key: 'option_1', name: 'المقاس', values: ['M'] }],
+          variants: [{ sku: 'TS-UTC-1-M', attributes: { option_1: 'M' }, quantity: '5', unitCost: '2000', retailPrice: '15000', reorderPoint: '1' }],
+        }],
+      },
+    });
+    const data = (await env.api('/api/data')).json;
+    const variant = data.products[0].variants[0];
+    await env.api('/api/shifts/start', { method: 'POST', body: { storeId: env.storeId, openingCash: '0' } });
+    const sale = await env.api('/api/checkout', {
+      method: 'POST',
+      body: {
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        items: [{ variantId: variant.id, quantity: '1' }],
+        paymentMethod: 'CASH',
+        amountPaidMinor: '15000',
+      },
+    });
+    assert.equal(sale.status, 201);
+
+    // Backdate both rows to naive SQLite CURRENT_TIMESTAMP UTC format '2026-12-06 22:30:00' (= 2026-12-07 00:30 Cairo)
+    await withRawDb(env.dbPath, (raw) => {
+      raw.prepare("UPDATE users SET created_at = '2026-12-06 22:30:00', employment_start_date = NULL WHERE id = ?").run(emp.json.id);
+      raw.exec('DROP TRIGGER IF EXISTS trg_sales_no_update');
+      raw.prepare("UPDATE sales SET created_at = '2026-12-06 22:30:00' WHERE id = ?").run(sale.json.id);
+      raw.exec(`
+        CREATE TRIGGER trg_sales_no_update
+        BEFORE UPDATE ON sales
+        BEGIN
+          SELECT RAISE(ABORT, 'sales is append-only: corrections must be compensating entries');
+        END;
+      `);
+    });
+
+    // User created_at parses as 2026-12-06T22:30:00.000Z and employmentStartDate falls back to Cairo date 2026-12-07
+    const dataAfter = (await env.api(`/api/data?storeId=${env.storeId}`)).json;
+    const fetchedUser = dataAfter.users.find((u) => u.id === emp.json.id);
+    assert.equal(fetchedUser.createdAt, '2026-12-06T22:30:00.000Z');
+    assert.equal(fetchedUser.employmentStartDate, '2026-12-07');
+
+    // Formatting fetchedUser.createdAt in Africa/Cairo produces 07/12/2026, 12:30 AM (ص)
+    const cairoDisplay = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date(fetchedUser.createdAt));
+    assert.equal(cairoDisplay.replaceAll('\u200f', ''), '07/12/2026، 12:30 ص');
+
+    // Sale with naive '2026-12-06 22:30:00' lands on 2026-12-07 in Cairo, NOT 2026-12-06
+    const dec07 = (await env.api(`/api/sales?storeId=${env.storeId}&from=2026-12-07&to=2026-12-07`)).json.payload;
+    assert.equal(dec07.sales.length, 1);
+    assert.equal(dec07.sales[0].id, sale.json.id);
+    assert.equal(dec07.sales[0].createdAt, '2026-12-06T22:30:00.000Z');
+
+    const dec06 = (await env.api(`/api/sales?storeId=${env.storeId}&from=2026-12-06&to=2026-12-06`)).json.payload;
+    assert.equal(dec06.sales.length, 0);
   } finally {
     await env.cleanup();
   }

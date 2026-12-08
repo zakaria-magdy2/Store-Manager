@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import { Tenant } from '@retailos/core';
 import type { TenantRepository } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteTenantRepository implements TenantRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -22,7 +23,7 @@ export class SqliteTenantRepository implements TenantRepository {
       currency: row.currency,
       isActive: Boolean(row.is_active),
       allowNegativeStock: Boolean(row.allow_negative_stock),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 
@@ -42,7 +43,7 @@ export class SqliteTenantRepository implements TenantRepository {
       currency: row.currency,
       isActive: Boolean(row.is_active),
       allowNegativeStock: Boolean(row.allow_negative_stock),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 
@@ -78,7 +79,7 @@ export class SqliteTenantRepository implements TenantRepository {
         currency: r.currency,
         isActive: Boolean(r.is_active),
         allowNegativeStock: Boolean(r.allow_negative_stock),
-        createdAt: new Date(r.created_at),
+        createdAt: parseDbTimestamp(r.created_at),
       }),
     );
   }

@@ -4,8 +4,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SqliteDatabaseManager } from '@retailos/infrastructure';
 import { createServerApp } from '../server.mjs';
+
+const WEB_DIR = fileURLToPath(new URL('..', import.meta.url));
 
 async function withRawDb(dbPath, fn) {
   const handle = new SqliteDatabaseManager({ filename: dbPath });
@@ -705,7 +708,7 @@ test('Item 14: Searching GET /api/sales does not change summary grossProfit or c
 });
 
 test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-release display invariants', async () => {
-  const appJs = await readFile(join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const appJs = await readFile(join(WEB_DIR, 'public', 'app.js'), 'utf8');
 
   // Item 2: P&L KPI and footer use expenseItemsTotal and period-total wording
   assert.ok(appJs.includes('إجمالي مصروفات الفترة (${report.pagination?.expenseItemsTotal'));
@@ -721,7 +724,7 @@ test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-re
   assert.ok(appJs.includes('<th style="text-align:end;">إجمالي السطر</th>'));
 
   // Follow-up 3: growthForecastReport aggregates in SQL via GROUP BY m.ym, not JS row scans
-  const serverMjs = await readFile(join(process.cwd(), 'server.mjs'), 'utf8');
+  const serverMjs = await readFile(join(WEB_DIR, 'server.mjs'), 'utf8');
   assert.ok(serverMjs.includes('WITH months(ym, start_iso, end_iso) AS (VALUES'));
   assert.ok(serverMjs.includes('GROUP BY m.ym'));
 
@@ -731,8 +734,9 @@ test('Items 2, 3, 5, 6, 9, 12, 13, 15: UI templates in app.js satisfy all pre-re
   assert.ok(appJs.includes("'فشل الفحص'"));
   assert.ok(!appJs.includes("api('/api/backups/daily').then((res) => { state.dailyBackups = res; render(); }).catch(() => {})"));
 
-  // Item 9: Sales table explicitly labels row net as after all returns
-  assert.ok(appJs.includes('صافي الفاتورة (بعد كل المرتجعات)'));
+  // Item 9 (updated post-dc382da): Sales table labels row net as scoped to period end
+  assert.ok(appJs.includes('صافي الفاتورة (حتى آخر الفترة)'));
+  assert.ok(!appJs.includes('صافي الفاتورة (بعد كل المرتجعات)'));
 
   // Item 12 / Cosmetic Item 3: Returns log renders exchanges as 'استبدال' with labeled exchange value
   assert.ok(appJs.includes("item.isExchange ? '<span class=\"status-pill status-partial\">استبدال</span>'"));

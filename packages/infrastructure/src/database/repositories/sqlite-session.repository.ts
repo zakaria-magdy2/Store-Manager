@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { SessionRepository, ActiveSessionRecord } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteSessionRepository implements SessionRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -42,9 +43,9 @@ export class SqliteSessionRepository implements SessionRepository {
       storeId: row.store_id ?? undefined,
       userId: row.user_id,
       tokenHash: row.token_hash,
-      expiresAt: new Date(row.expires_at),
+      expiresAt: parseDbTimestamp(row.expires_at),
       isRevoked: Boolean(row.is_revoked),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     };
   }
 

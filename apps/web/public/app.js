@@ -2311,7 +2311,7 @@ function salesTable(sales) {
             <th class="col-secondary">الكاشير</th>
             <th class="num">الأصناف</th>
             <th class="col-secondary">الدفع</th>
-            <th class="table-total" title="صافي الفاتورة بعد خصم كل المرتجعات المسجلة عليها">صافي الفاتورة (بعد كل المرتجعات)</th>
+            <th class="table-total" title="صافي الفاتورة بعد خصم المرتجعات المسجلة حتى نهاية الفترة المحددة">صافي الفاتورة (حتى آخر الفترة)</th>
             ${canViewCogs ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">المكسب</th>' : ''}
             <th>الحالة</th>
             <th class="u-end">الإجراءات</th>

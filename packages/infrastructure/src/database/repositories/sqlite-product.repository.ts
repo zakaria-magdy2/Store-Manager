@@ -7,6 +7,7 @@ import type {
   ProductRepository,
 } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteProductRepository implements ProductRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -184,7 +185,7 @@ export class SqliteProductRepository implements ProductRepository {
       brand: row.brand ?? undefined,
       imagePath: row.image_path ?? undefined,
       options: JSON.parse(row.options_json || '[]') as ProductOption[],
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 }

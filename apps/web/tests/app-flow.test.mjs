@@ -738,7 +738,7 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
     assert.notEqual(mirroredLatestBytes.subarray(0, 15).toString('utf8'), 'SQLite format 3');
   } finally {
     await request('/api/backups/settings', { method: 'POST', body: { mirrorPath: '', autoMirror: false } });
-    await rm(externalMirrorDir, { recursive: true, force: true });
+    await rm(externalMirrorDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   const receipt80 = await request(`/api/sales/${additionalSale.payload.id}/receipt?width=80mm`);
@@ -4588,7 +4588,7 @@ test('pre-pilot fixes: P1-1 fail-closed 503 startup/writes, P1-4 versioned maste
       masterKey2,
     );
     assert.equal(preparedLatest.tenant.code, 'PREPILOT_FIX');
-    await rm(preparedLatest.workspace, { recursive: true, force: true });
+    await rm(preparedLatest.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
     // Pre-rotation archive encrypted under masterKey1 MUST ALSO remain decryptable via masterKey1 (cross-PC replacement check too)
     const preparedHistorical = await prepareEncryptedSqliteRestore(
@@ -4597,7 +4597,7 @@ test('pre-pilot fixes: P1-1 fail-closed 503 startup/writes, P1-4 versioned maste
       masterKey1,
     );
     assert.equal(preparedHistorical.tenant.code, 'PREPILOT_FIX');
-    await rm(preparedHistorical.workspace, { recursive: true, force: true });
+    await rm(preparedHistorical.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
     // Even if we place the old-key archive in daily/ with a previous day's name, the server decrypts it using historyKeys
     await writeFile(join(dataDirA, 'backups', 'daily', 'retailos-daily-2026-11-18.rfbackup'), backup1Bytes);

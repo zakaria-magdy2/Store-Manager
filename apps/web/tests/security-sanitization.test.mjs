@@ -153,7 +153,7 @@ test('backup key persist failure and mirror fs error return sanitized Arabic mes
     assert.equal(settingsRes.status, 200);
 
     // Replace directory with regular file so mkdir/copy fails with EEXIST/ENOTDIR
-    await rm(blockedMirrorTarget, { recursive: true, force: true });
+    await rm(blockedMirrorTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     await writeFile(blockedMirrorTarget, 'blocker', 'utf8');
 
     const syncRes = await api('/api/backups/mirror/sync-now', {

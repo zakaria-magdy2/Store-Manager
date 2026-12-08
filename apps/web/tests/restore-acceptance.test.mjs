@@ -744,7 +744,7 @@ test('actual server process startup recovers a failed restore and retains synthe
     }
     if (allDatabaseOwnersStopped) {
       try {
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       } catch (error) {
         cleanupErrors.push(error);
       }

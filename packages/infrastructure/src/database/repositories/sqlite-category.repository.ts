@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import { Category } from '@retailos/core';
 import type { CategoryRepository, ExecutionContext } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteCategoryRepository implements CategoryRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -82,7 +83,7 @@ export class SqliteCategoryRepository implements CategoryRepository {
       name: row.name,
       code: row.code,
       isActive: Boolean(row.is_active),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 }

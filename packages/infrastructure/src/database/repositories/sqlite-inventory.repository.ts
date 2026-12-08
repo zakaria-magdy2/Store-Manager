@@ -23,7 +23,7 @@ import {
   toInventoryPosition,
   type InventoryRow,
 } from './stock-movement.executor.js';
-import { postJournalEntry } from './accounting-journal.executor.js';
+import { parseDbTimestamp, postJournalEntry } from './accounting-journal.executor.js';
 
 export class SqliteInventoryRepository implements InventoryRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -104,7 +104,7 @@ export class SqliteInventoryRepository implements InventoryRepository {
             sourceType: row.source_type,
             sourceId: row.source_id,
             createdByUserId: row.created_by_user_id,
-            createdAt: new Date(row.created_at),
+            createdAt: parseDbTimestamp(row.created_at),
           });
         return { out: rehydrate(existingOutRow), in: rehydrate(existingInRow) };
       }
@@ -238,7 +238,7 @@ export class SqliteInventoryRepository implements InventoryRepository {
       variantId: row.variant_id,
       quantityOnHand: toBigInt(row.quantity_on_hand),
       wacCost: Money.fromMinor(toBigInt(row.wac_cost), row.currency),
-      updatedAt: new Date(row.updated_at),
+      updatedAt: parseDbTimestamp(row.updated_at),
     };
   }
 }
