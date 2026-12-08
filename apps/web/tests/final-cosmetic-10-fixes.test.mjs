@@ -491,3 +491,151 @@ test('Follow-up 4 items: obligation type label, zero device toLocale* calls, ope
     await env.cleanup();
   }
 });
+
+test('Audit follow-up Item 1 (P1): Sales rows and /api/data latest invoices compute net/profit as at period end (later return stays in laterReturnedAmount)', async () => {
+  const env = await startIsolatedApp('retailos-af-1-');
+  try {
+    const cat = await env.api('/api/categories', { method: 'POST', body: { name: 'ملابس' } });
+    const sup = await env.api('/api/suppliers', { method: 'POST', body: { name: 'مورد' } });
+    await env.api('/api/purchases', {
+      method: 'POST',
+      body: {
+        supplierId: sup.json.id,
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        invoiceNumber: 'P-AF-1',
+        totalAmount: '40000',
+        paidAmount: '0',
+        paymentMethod: 'CASH',
+        items: [],
+        newProducts: [{
+          name: 'تيشيرت',
+          sku: 'TS-AF-1',
+          categoryId: cat.json.id,
+          options: [{ key: 'option_1', name: 'المقاس', values: ['M'] }],
+          variants: [{ sku: 'TS-AF-1-M', attributes: { option_1: 'M' }, quantity: '4', unitCost: '10000', retailPrice: '18000', reorderPoint: '1' }],
+        }],
+      },
+    });
+    const data0 = (await env.api('/api/data')).json;
+    const variant = data0.products[0].variants[0];
+
+    await env.api('/api/shifts/start', { method: 'POST', body: { storeId: env.storeId, openingCash: '0' } });
+    const s1 = await env.api('/api/checkout', {
+      method: 'POST',
+      body: { storeId: env.storeId, idempotencyKey: randomUUID(), items: [{ variantId: variant.id, quantity: '1' }], paymentMethod: 'CASH', amountPaidMinor: '18000' },
+    });
+    const s2 = await env.api('/api/checkout', {
+      method: 'POST',
+      body: { storeId: env.storeId, idempotencyKey: randomUUID(), items: [{ variantId: variant.id, quantity: '1' }], paymentMethod: 'CASH', amountPaidMinor: '18000' },
+    });
+    assert.equal(s1.status, 201);
+    assert.equal(s2.status, 201);
+    const s1Detail = (await env.api(`/api/sales/${s1.json.id}`)).json.payload;
+
+    // Insert a return dated after today against s1
+    await withRawDb(env.dbPath, (db) => {
+      const je = db.prepare('SELECT id FROM journal_entries WHERE tenant_id = ? AND store_id = ? LIMIT 1').get(env.tenantId, env.storeId);
+      const retId = randomUUID();
+      db.prepare(`
+        INSERT INTO customer_returns (id, tenant_id, store_id, original_sale_id, return_number, idempotency_key, refund_amount, currency, payment_method, journal_entry_id, created_by_user_id, created_at)
+        VALUES (?, ?, ?, ?, 'RET-AF-1', ?, 18000, 'EGP', 'CASH', ?, ?, '2027-01-15T10:00:00.000Z')
+      `).run(retId, env.tenantId, env.storeId, s1.json.id, randomUUID(), je.id, env.userId);
+      db.prepare(`
+        INSERT INTO customer_return_items (id, return_id, tenant_id, original_sale_item_id, variant_id, quantity, refund_amount, cost_amount)
+        VALUES (?, ?, ?, ?, ?, 1, 18000, 10000)
+      `).run(randomUUID(), retId, env.tenantId, s1Detail.items[0].id, variant.id);
+    });
+
+    const today = todayInCairo();
+    const salesRes = (await env.api(`/api/sales?storeId=${env.storeId}&from=${today}&to=${today}`)).json.payload;
+    assert.equal(salesRes.summary.netSales.amount, '36000');
+    assert.equal(salesRes.summary.grossProfit.amount, '16000');
+    const sumRowNet = salesRes.sales.reduce((acc, r) => acc + BigInt(r.netTotal.amount), 0n);
+    const sumRowProfit = salesRes.sales.reduce((acc, r) => acc + BigInt(r.grossProfit.amount), 0n);
+    assert.equal(sumRowNet, 36000n);
+    assert.equal(sumRowProfit, 16000n);
+
+    const row1 = salesRes.sales.find((r) => r.id === s1.json.id);
+    assert.equal(row1.netTotal.amount, '18000');
+    assert.equal(row1.grossProfit.amount, '8000');
+    assert.equal(row1.returnedAmount.amount, '0');
+    assert.equal(row1.laterReturnedAmount.amount, '18000');
+    assert.equal(row1.items[0].returnableQuantity, '0');
+
+    const dataAfter = (await env.api(`/api/data?storeId=${env.storeId}`)).json;
+    const dashRow1 = dataAfter.sales.find((r) => r.id === s1.json.id);
+    assert.equal(dashRow1.netTotal.amount, '18000');
+    assert.equal(dashRow1.grossProfit.amount, '8000');
+    assert.equal(dashRow1.laterReturnedAmount.amount, '18000');
+    assert.equal(dashRow1.items[0].returnableQuantity, '0');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('Audit follow-up Item 2 (P2): employeeDateLabel formats timestamps in tenant timezone (Africa/Cairo) and date-only strings in UTC', async () => {
+  const appJs = await readFile(join(WEB_DIR, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes("timeZone: includeTime ? businessTimeZone() : 'UTC'"));
+  // Verify 2026-11-30T22:30:00.000Z (= 2026-12-01 00:30 Cairo) formats as Dec 1 (12:30 ص) in Africa/Cairo and NOT Nov 30 (10:30 م)
+  const cairoFormatted = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Africa/Cairo',
+  }).format(new Date('2026-11-30T22:30:00.000Z'));
+  const utcFormatted = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(new Date('2026-11-30T22:30:00.000Z'));
+  assert.ok(cairoFormatted.includes('12:30') && !cairoFormatted.includes('10:30') && !cairoFormatted.includes('11'), cairoFormatted);
+  assert.ok(utcFormatted.includes('10:30') && utcFormatted.includes('11'), utcFormatted);
+});
+
+test('Audit follow-up Item 3 (P2): Opening supplier debt is excluded from financial map totalPurchasesBilled and /api/data totalPurchased / purchaseCount', async () => {
+  const env = await startIsolatedApp('retailos-af-3-');
+  try {
+    const cat = await env.api('/api/categories', { method: 'POST', body: { name: 'ملابس' } });
+    const sup = await env.api('/api/suppliers', { method: 'POST', body: { name: 'تاجر التوريد' } });
+    const pur = await env.api('/api/purchases', {
+      method: 'POST',
+      body: {
+        supplierId: sup.json.id,
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        invoiceNumber: 'P-AF-3',
+        totalAmount: '150000',
+        paidAmount: '0',
+        paymentMethod: 'CASH',
+        items: [],
+        newProducts: [{
+          name: 'قميص',
+          sku: 'SH-AF-3',
+          categoryId: cat.json.id,
+          options: [{ key: 'option_1', name: 'المقاس', values: ['L'] }],
+          variants: [{ sku: 'SH-AF-3-L', attributes: { option_1: 'L' }, quantity: '15', unitCost: '10000', retailPrice: '20000', reorderPoint: '1' }],
+        }],
+      },
+    });
+    assert.equal(pur.status, 201);
+    const debt = await env.api('/api/suppliers/opening-debt', {
+      method: 'POST',
+      body: { supplierId: sup.json.id, storeId: env.storeId, amount: '20000', idempotencyKey: randomUUID(), notes: 'رصيد سابق' },
+    });
+    assert.equal(debt.status, 201);
+
+    const today = todayInCairo();
+    const fm = (await env.api(`/api/reports/financial-map?storeId=${env.storeId}&from=${today}&to=${today}`)).json;
+    assert.equal(fm.summary.totalPurchasesBilled, '150000');
+    assert.equal(fm.summary.openingDebts, '20000');
+
+    const data = (await env.api(`/api/data?storeId=${env.storeId}`)).json;
+    const s = data.suppliers.find((x) => x.id === sup.json.id);
+    assert.equal(s.totalPurchased, '150000');
+    assert.equal(s.purchaseCount, 1);
+    assert.equal(s.openingDebts, '20000');
+    assert.equal(s.balanceDue, '170000');
+  } finally {
+    await env.cleanup();
+  }
+});

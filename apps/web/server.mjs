@@ -1742,8 +1742,10 @@ function supplierPurchaseAggregates(filter) {
   const rawDb = database.getRawDatabase();
   const rows = rawDb.prepare(`
     SELECT p.supplier_id AS supplierId,
-      COUNT(*) AS purchaseCount,
-      COALESCE(SUM(p.total_amount), 0) AS totalAmount,
+      COUNT(*) AS totalRowCount,
+      SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT' THEN 1 ELSE 0 END) AS purchaseCount,
+      COALESCE(SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT' THEN p.total_amount ELSE 0 END), 0) AS totalAmount,
+      COALESCE(SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') = 'OPENING_DEBT' THEN p.total_amount ELSE 0 END), 0) AS openingDebtTotal,
       COALESCE(SUM(${unrepresentedInitialPaidSql('p')}), 0) AS initialPaid,
       COALESCE(SUM(COALESCE(sp_agg.paid_sum, 0)), 0) AS laterPaid,
       COALESCE(SUM(COALESCE(sr_agg.ret_sum, 0)), 0) AS returnedCredit
@@ -1785,21 +1787,31 @@ function supplierPurchaseAggregates(filter) {
   const map = new Map();
   for (const row of rows) {
     const total = BigInt(row.totalAmount ?? 0);
+    const openingDebts = BigInt(row.openingDebtTotal ?? 0);
     const paid = BigInt(row.initialPaid ?? 0) + BigInt(row.laterPaid ?? 0);
     const returned = BigInt(row.returnedCredit ?? 0);
     const refundedToStore = refundedBySupplier.get(row.supplierId) ?? 0n;
-    map.set(row.supplierId, { purchaseCount: Number(row.purchaseCount ?? 0), total, paid, returned, refundedToStore, due: total - paid - returned + refundedToStore });
+    map.set(row.supplierId, {
+      totalRowCount: Number(row.totalRowCount ?? 0),
+      purchaseCount: Number(row.purchaseCount ?? 0),
+      total,
+      openingDebts,
+      paid,
+      returned,
+      refundedToStore,
+      due: total + openingDebts - paid - returned + refundedToStore,
+    });
   }
   for (const [supplierId, refundedToStore] of refundedBySupplier.entries()) {
     if (!map.has(supplierId)) {
-      map.set(supplierId, { purchaseCount: 0, total: 0n, paid: 0n, returned: 0n, refundedToStore, due: refundedToStore });
+      map.set(supplierId, { totalRowCount: 0, purchaseCount: 0, total: 0n, openingDebts: 0n, paid: 0n, returned: 0n, refundedToStore, due: refundedToStore });
     }
   }
   return map;
 }
 
 function serializeSupplierSummary(supplier, totals, currency, purchases, supplierRefunds = []) {
-  const t = totals ?? { purchaseCount: 0, total: 0n, paid: 0n, returned: 0n, refundedToStore: 0n, due: 0n };
+  const t = totals ?? { totalRowCount: 0, purchaseCount: 0, total: 0n, openingDebts: 0n, paid: 0n, returned: 0n, refundedToStore: 0n, due: 0n };
   const creditFromSupplier = t.due < 0n ? (-t.due).toString() : '0';
   const amountOwed = t.due > 0n ? t.due.toString() : '0';
   return {
@@ -1811,8 +1823,9 @@ function serializeSupplierSummary(supplier, totals, currency, purchases, supplie
     purchases,
     supplierRefunds,
     purchaseCount: t.purchaseCount,
-    purchasesComplete: purchases.length >= t.purchaseCount,
+    purchasesComplete: purchases.length >= (t.totalRowCount ?? t.purchaseCount),
     totalPurchased: t.total.toString(),
+    openingDebts: (t.openingDebts ?? 0n).toString(),
     totalPaid: t.paid.toString(),
     returnedCredit: t.returned.toString(),
     refundedToStore: (t.refundedToStore ?? 0n).toString(),
@@ -2302,7 +2315,7 @@ function saleJson(sale) {
   };
 }
 
-function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
+function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds, returnBounds = null) {
   const map = new Map();
   if (!saleIds || !saleIds.length) return map;
   const uniqueIds = [...new Set(saleIds)];
@@ -2312,12 +2325,33 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     FROM sale_items
     WHERE tenant_id = ? AND store_id = ? AND sale_id IN (${placeholders})
   `).all(tenantId, storeId, ...uniqueIds);
+
+  const hasStart = Boolean(returnBounds?.startIso);
+  const hasEnd = Boolean(returnBounds?.endExclusiveIso);
+  const retHeaderConds = ['tenant_id = ?', 'store_id = ?', `original_sale_id IN (${placeholders})`];
+  const retHeaderArgs = [tenantId, storeId, ...uniqueIds];
+  if (hasStart) { retHeaderConds.push('created_at >= ?'); retHeaderArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retHeaderConds.push('created_at < ?'); retHeaderArgs.push(returnBounds.endExclusiveIso); }
+
   const returnHeaderRows = rawDb.prepare(`
     SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS refund_total
     FROM customer_returns
-    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders})
+    WHERE ${retHeaderConds.join(' AND ')}
     GROUP BY original_sale_id
-  `).all(tenantId, storeId, ...uniqueIds);
+  `).all(...retHeaderArgs);
+
+  const laterReturnHeaderRows = hasEnd ? rawDb.prepare(`
+    SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS later_refund_total
+    FROM customer_returns
+    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders}) AND created_at >= ?
+    GROUP BY original_sale_id
+  `).all(tenantId, storeId, ...uniqueIds, returnBounds.endExclusiveIso) : [];
+
+  const retItemConds = ['cri.tenant_id = ?', 'cr.store_id = ?', `cr.original_sale_id IN (${placeholders})`];
+  const retItemArgs = [tenantId, storeId, ...uniqueIds];
+  if (hasStart) { retItemConds.push('cr.created_at >= ?'); retItemArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retItemConds.push('cr.created_at < ?'); retItemArgs.push(returnBounds.endExclusiveIso); }
+
   const returnItemRows = rawDb.prepare(`
     SELECT cr.original_sale_id, cri.original_sale_item_id,
       COALESCE(SUM(cri.quantity), 0) AS returned_qty,
@@ -2325,19 +2359,30 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
       COALESCE(SUM(cri.cost_amount), 0) AS returned_cost
     FROM customer_return_items cri
     INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+    WHERE ${retItemConds.join(' AND ')}
+    GROUP BY cr.original_sale_id, cri.original_sale_item_id
+  `).all(...retItemArgs);
+
+  const allTimeReturnItemRows = (hasStart || hasEnd) ? rawDb.prepare(`
+    SELECT cr.original_sale_id, cri.original_sale_item_id,
+      COALESCE(SUM(cri.quantity), 0) AS returned_qty
+    FROM customer_return_items cri
+    INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
     WHERE cri.tenant_id = ? AND cr.store_id = ? AND cr.original_sale_id IN (${placeholders})
     GROUP BY cr.original_sale_id, cri.original_sale_item_id
-  `).all(tenantId, storeId, ...uniqueIds);
+  `).all(tenantId, storeId, ...uniqueIds) : returnItemRows;
 
   for (const id of uniqueIds) {
     map.set(id, {
       soldQty: 0n,
       grossCogs: 0n,
       returnedAmount: 0n,
+      laterReturnedAmount: 0n,
       returnedQty: 0n,
       returnedCost: 0n,
       itemMap: new Map(),
       returnedByItemId: new Map(),
+      allTimeReturnedQtyByItemId: new Map(),
     });
   }
   for (const row of saleItemRows) {
@@ -2352,6 +2397,10 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     const entry = map.get(row.original_sale_id);
     if (entry) entry.returnedAmount += BigInt(row.refund_total ?? 0);
   }
+  for (const row of laterReturnHeaderRows) {
+    const entry = map.get(row.original_sale_id);
+    if (entry) entry.laterReturnedAmount += BigInt(row.later_refund_total ?? 0);
+  }
   for (const row of returnItemRows) {
     const entry = map.get(row.original_sale_id);
     if (!entry) continue;
@@ -2362,6 +2411,11 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     entry.returnedCost += rCost;
     entry.returnedByItemId.set(row.original_sale_item_id, { qty: rQty, refund: rRefund, cost: rCost });
   }
+  for (const row of allTimeReturnItemRows) {
+    const entry = map.get(row.original_sale_id);
+    if (!entry) continue;
+    entry.allTimeReturnedQtyByItemId.set(row.original_sale_item_id, BigInt(row.returned_qty ?? 0));
+  }
   return map;
 }
 
@@ -2370,10 +2424,12 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     soldQty: sale.items.reduce((s, i) => s + BigInt(i.quantity ?? 0), 0n),
     grossCogs: 0n,
     returnedAmount: 0n,
+    laterReturnedAmount: 0n,
     returnedQty: 0n,
     returnedCost: 0n,
     itemMap: new Map(),
     returnedByItemId: new Map(),
+    allTimeReturnedQtyByItemId: new Map(),
   };
   const grossTotal = BigInt(sale.total.amount);
   const netTotal = grossTotal > m.returnedAmount ? grossTotal - m.returnedAmount : 0n;
@@ -2388,6 +2444,7 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     ...sale,
     originalTotal: sale.total,
     returnedAmount: toMoney(m.returnedAmount),
+    laterReturnedAmount: toMoney(m.laterReturnedAmount ?? 0n),
     netTotal: toMoney(netTotal),
     soldQuantity: m.soldQty.toString(),
     returnedQuantity: m.returnedQty.toString(),
@@ -2397,9 +2454,10 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     grossProfit: canViewCogs ? toMoney(grossProfit) : null,
     items: sale.items.map((item) => {
       const ret = m.returnedByItemId.get(item.id) ?? { qty: 0n, refund: 0n, cost: 0n };
+      const allTimeRetQty = m.allTimeReturnedQtyByItemId?.get(item.id) ?? ret.qty;
       const origItemCogs = m.itemMap.get(item.id)?.cogs ?? 0n;
       const itemQty = BigInt(item.quantity ?? 0);
-      const returnableQty = item.type === 'SALE' ? (itemQty > ret.qty ? itemQty - ret.qty : 0n) : 0n;
+      const returnableQty = item.type === 'SALE' ? (itemQty > allTimeRetQty ? itemQty - allTimeRetQty : 0n) : 0n;
       const netItemRevenue = BigInt(item.netRevenue.amount) - ret.refund;
       const netItemCogs = origItemCogs - ret.cost;
       return {
@@ -4194,6 +4252,7 @@ async function financialMapReport(ctx, url) {
       timestamp: toIsoTimestamp(b.created_at),
       sortOrder: 2,
       type: 'SUPPLIER_PURCHASE',
+      isOpeningDebt,
       category: isOpeningDebt ? 'مديونية افتتاحية لتاجر' : 'فاتورة شراء',
       title: isOpeningDebt ? `مديونية افتتاحية #${invRef} بقيمة ${formattedBill}` : `فاتورة بضاعة #${invRef} بقيمة ${formattedBill}`,
       reference: b.invoice_number,
@@ -4474,6 +4533,7 @@ async function financialMapReport(ctx, url) {
   let totalSalesMinor = 0n;
   let grossCogsOfSalesMinor = 0n;
   let totalPurchasesBilledMinor = 0n;
+  let totalOpeningDebtMinor = 0n;
   let totalSupplierPaidMinor = 0n;
   let totalSupplierRefundedMinor = 0n;
   let totalOpeningCashMinor = 0n;
@@ -4495,7 +4555,11 @@ async function financialMapReport(ctx, url) {
       totalSalesMinor += inAmt;
       grossCogsOfSalesMinor += BigInt(item.cogsAmount ?? 0);
     } else if (item.type === 'SUPPLIER_PURCHASE') {
-      totalPurchasesBilledMinor += BigInt(item.billAmount ?? 0);
+      if (item.isOpeningDebt) {
+        totalOpeningDebtMinor += BigInt(item.billAmount ?? 0);
+      } else {
+        totalPurchasesBilledMinor += BigInt(item.billAmount ?? 0);
+      }
     } else if (item.type === 'SUPPLIER_PAYMENT') {
       totalSupplierPaidMinor += outAmt - inAmt;
     } else if (item.type === 'SUPPLIER_REFUND') {
@@ -4548,6 +4612,7 @@ async function financialMapReport(ctx, url) {
       totalCogs: totalCogsMinor.toString(),
       totalGrossProfit: netGrossProfitMinor.toString(),
       totalPurchasesBilled: totalPurchasesBilledMinor.toString(),
+      openingDebts: totalOpeningDebtMinor.toString(),
       totalSupplierPaid: totalSupplierPaidMinor.toString(),
       totalSupplierRefunded: totalSupplierRefundedMinor.toString(),
       openingCashIn: totalOpeningCashMinor.toString(),
@@ -5162,7 +5227,8 @@ async function currentData(ctx, url) {
   const inventoryLedgerBalanceMinor = canViewCogs
     ? computeInventoryLedgerBalanceMinor(rawDbData, ctx.tenantId, storeId)
     : null;
-  const dataSaleMetrics = canViewSales ? loadSaleReturnsAndCogs(rawDbData, ctx.tenantId, storeId, rawSalesList.map((s) => s.id)) : new Map();
+  const todayBounds = localDayUtcBounds(Date.now(), null, companyConfig.timezone);
+  const dataSaleMetrics = canViewSales ? loadSaleReturnsAndCogs(rawDbData, ctx.tenantId, storeId, rawSalesList.map((s) => s.id), { endExclusiveIso: todayBounds.endIso }) : new Map();
   const sales = canViewSales ? rawSalesList.map((s) => ({
     ...enrichSerializedSale(saleJson(s), dataSaleMetrics, tenant.currency, canViewCogs),
     cashierName: userMap.get(s.cashierUserId) || 'كاشير',
@@ -5262,7 +5328,6 @@ async function currentData(ctx, url) {
         remainingAmount: moneyJson(Money.fromMinor(amount - paid, actual.currency)), status: actual.status,
         payments: payments.map((item) => ({ id: item.id, amount: moneyJson(Money.fromMinor(BigInt(item.amount), item.currency)), method: item.payment_method, referenceNumber: item.reference_number, paidAt: item.expense_date })) } : null };
   });
-  const todayBounds = localDayUtcBounds(Date.now(), null, companyConfig.timezone);
   const todaySalesRow = canViewSales ? rawDbData.prepare(`
     SELECT COUNT(id) AS cnt,
       COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS gross
@@ -5644,31 +5709,14 @@ async function handleApi(req, res, url) {
     const sales = (await Promise.all(matches.map((row) => saleRepo.findById(ctx, row.id)))).filter(Boolean);
     const total = Number(count?.total ?? 0);
     const ids = sales.map((sale) => sale.id);
-    const saleMetricsMap = loadSaleReturnsAndCogs(rawDatabase, ctx.tenantId, storeId, ids);
-    const laterReturnBySaleId = new Map();
-    if (bounds && ids.length) {
-      const ph = ids.map(() => '?').join(',');
-      const laterRows = rawDatabase.prepare(`
-        SELECT original_sale_id AS saleId, COALESCE(SUM(refund_amount), 0) AS laterRefund
-        FROM customer_returns
-        WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${ph}) AND created_at >= ?
-        GROUP BY original_sale_id
-      `).all(ctx.tenantId, storeId, ...ids, bounds.endExclusiveIso);
-      for (const lr of laterRows) {
-        laterReturnBySaleId.set(lr.saleId, BigInt(lr.laterRefund ?? 0));
-      }
-    }
+    const saleMetricsMap = loadSaleReturnsAndCogs(rawDatabase, ctx.tenantId, storeId, ids, !search && bounds ? bounds : null);
     const cashierIds = [...new Set(sales.map((s) => s.cashierUserId))];
     const cashierRows = cashierIds.length ? await db.selectFrom('users').select(['id', 'full_name as fullName', 'username']).where('tenant_id', '=', ctx.tenantId).where('id', 'in', cashierIds).execute() : [];
     const cashierNameMap = new Map(cashierRows.map((u) => [u.id, u.fullName || u.username]));
-    const rows = sales.map((sale) => {
-      const laterRetMinor = laterReturnBySaleId.get(sale.id) ?? 0n;
-      return {
-        ...enrichSerializedSale(saleJson(sale), saleMetricsMap, currency, canViewCogs),
-        laterReturnedAmount: moneyJson(Money.fromMinor(laterRetMinor, currency)),
-        cashierName: cashierNameMap.get(sale.cashierUserId) || 'كاشير',
-      };
-    });
+    const rows = sales.map((sale) => ({
+      ...enrichSerializedSale(saleJson(sale), saleMetricsMap, currency, canViewCogs),
+      cashierName: cashierNameMap.get(sale.cashierUserId) || 'كاشير',
+    }));
 
     const aggSales = rawDatabase.prepare(`
       SELECT

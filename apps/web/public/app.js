@@ -1918,7 +1918,11 @@ function employeeDateLabel(value, includeTime = false) {
   if (!value) return 'غير مسجل';
   const date = new Date(includeTime ? value : `${value}T00:00:00.000Z`);
   if (Number.isNaN(date.valueOf())) return 'غير مسجل';
-  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', ...(includeTime ? { timeStyle: 'short' } : {}), timeZone: 'UTC' }).format(date);
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    dateStyle: 'medium',
+    ...(includeTime ? { timeStyle: 'short' } : {}),
+    timeZone: includeTime ? businessTimeZone() : 'UTC',
+  }).format(date);
 }
 
 function employeeTenure(value) {
