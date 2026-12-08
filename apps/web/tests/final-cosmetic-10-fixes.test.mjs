@@ -749,3 +749,192 @@ test('Post-dc382da Item 1 & Item 2: Sales net column header updated and naive SQ
     await env.cleanup();
   }
 });
+
+test('Migration 039 / ISO UTC source fix: 00:30 Cairo & 00:00:00.000 Cairo purchase, payment, and refund land on Cairo day without changing trial balance, cash, or supplier balances', async () => {
+  const clockRef = { ms: Date.parse('2026-12-06T22:00:00.000Z') }; // 2026-12-07 00:00:00.000 Africa/Cairo
+  const env = await startIsolatedApp('retailos-m039-', { clockRef });
+  try {
+    const cat = await env.api('/api/categories', { method: 'POST', body: { name: 'ملابس' } });
+    const sup = await env.api('/api/suppliers', { method: 'POST', body: { name: 'تاجر منتصف الليل' } });
+    assert.equal(sup.status, 201);
+
+    // 1. Purchase at exact midnight 00:00:00.000 Cairo (2026-12-06T22:00:00.000Z): 200.00 EGP paid in full
+    const pur0000 = await env.api('/api/purchases', {
+      method: 'POST',
+      body: {
+        supplierId: sup.json.id,
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        invoiceNumber: 'P-0000',
+        totalAmount: '20000',
+        paidAmount: '20000',
+        paymentMethod: 'CASH',
+        items: [],
+        newProducts: [{
+          name: 'كاب منتصف الليل',
+          sku: 'CP-0000',
+          categoryId: cat.json.id,
+          options: [{ key: 'option_1', name: 'المقاس', values: ['ONE'] }],
+          variants: [{ sku: 'CP-0000-ONE', attributes: { option_1: 'ONE' }, quantity: '2', unitCost: '10000', retailPrice: '15000', reorderPoint: '1' }],
+        }],
+      },
+    });
+    assert.equal(pur0000.status, 201);
+
+    // Advance clock forward to 00:30 Cairo (2026-12-06T22:30:00.000Z)
+    clockRef.ms = Date.parse('2026-12-06T22:30:00.000Z');
+
+    // 2. Purchase at 00:30 Cairo: 500.00 EGP, 100.00 paid initially
+    const pur0030 = await env.api('/api/purchases', {
+      method: 'POST',
+      body: {
+        supplierId: sup.json.id,
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        invoiceNumber: 'P-0030',
+        totalAmount: '50000',
+        paidAmount: '10000',
+        paymentMethod: 'CASH',
+        items: [],
+        newProducts: [{
+          name: 'جاكيت',
+          sku: 'JK-0030',
+          categoryId: cat.json.id,
+          options: [{ key: 'option_1', name: 'المقاس', values: ['L'] }],
+          variants: [{ sku: 'JK-0030-L', attributes: { option_1: 'L' }, quantity: '5', unitCost: '10000', retailPrice: '20000', reorderPoint: '1' }],
+        }],
+      },
+    });
+    assert.equal(pur0030.status, 201);
+
+    // 3. Supplier payment at 00:30 Cairo: 400.00 EGP (pays P-0030 in full)
+    const pay0030 = await env.api(`/api/purchases/${pur0030.json.id}/payments`, {
+      method: 'POST',
+      body: {
+        storeId: env.storeId,
+        amount: '40000',
+        paymentMethod: 'CASH',
+        idempotencyKey: randomUUID(),
+      },
+    });
+    assert.equal(pay0030.status, 201);
+
+    // 4. Supplier return (1 unit = 100.00 EGP credit) + supplier refund at 00:30 Cairo (100.00 EGP cash back)
+    const purList = (await env.api(`/api/purchases?storeId=${env.storeId}`)).json.payload.purchases;
+    const pRow = purList.find((p) => p.id === pur0030.json.id);
+    const supRet = await env.api(`/api/purchases/${pur0030.json.id}/returns`, {
+      method: 'POST',
+      body: {
+        storeId: env.storeId,
+        idempotencyKey: randomUUID(),
+        items: [{ purchaseItemId: pRow.items[0].id, quantity: '1' }],
+      },
+    });
+    assert.equal(supRet.status, 201);
+
+    const supRef = await env.api(`/api/suppliers/${sup.json.id}/refunds`, {
+      method: 'POST',
+      body: {
+        storeId: env.storeId,
+        amount: '10000',
+        paymentMethod: 'CASH',
+        idempotencyKey: randomUUID(),
+        notes: 'استرداد 00:30 القاهرة',
+      },
+    });
+    assert.equal(supRef.status, 201);
+
+    // Verify every newly written created_at is ISO-8601 UTC with trailing Z (no naive space format)
+    await withRawDb(env.dbPath, (raw) => {
+      const isoZ = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+      for (const tbl of ['suppliers', 'supplier_purchases', 'supplier_purchase_items', 'supplier_payments', 'supplier_refunds']) {
+        const rows = raw.prepare(`SELECT created_at FROM ${tbl}`).all();
+        assert.ok(rows.length > 0, `${tbl} must have rows`);
+        for (const r of rows) {
+          assert.match(r.created_at, isoZ, `${tbl}.created_at should be ISO UTC with Z, got ${r.created_at}`);
+        }
+      }
+    });
+
+    // Capture baseline accounting & supplier totals before setting midnight/00:30 Cairo timestamps
+    const tbBefore = (await env.api(`/api/reports/trial-balance?storeId=${env.storeId}`)).json;
+    const dataBefore = (await env.api(`/api/data?storeId=${env.storeId}`)).json;
+    const traderBefore = dataBefore.suppliers.find((s) => s.id === sup.json.id);
+
+    // Stamp exact midnight 00:00:00.000 Cairo (2026-12-06T22:00:00.000Z) on P-0000
+    // and 00:30:00.000 Cairo (2026-12-06T22:30:00.000Z) on P-0030, its payment, return, and refund
+    await withRawDb(env.dbPath, (raw) => {
+      raw.exec('DROP TRIGGER IF EXISTS trg_supplier_purchases_locked_financials');
+      raw.exec('DROP TRIGGER IF EXISTS trg_supplier_payments_locked_identity');
+      raw.exec('DROP TRIGGER IF EXISTS trg_supplier_returns_immutable_update');
+      raw.exec('DROP TRIGGER IF EXISTS trg_supplier_refunds_no_update');
+      raw.exec('DROP TRIGGER IF EXISTS trg_journal_entries_immutable_update');
+      raw.prepare("UPDATE supplier_purchases SET purchased_at = '2026-12-06T22:00:00.000Z', created_at = '2026-12-06T22:00:00.000Z' WHERE id = ?").run(pur0000.json.id);
+      raw.prepare("UPDATE supplier_payments SET paid_at = '2026-12-06T22:00:00.000Z', created_at = '2026-12-06T22:00:00.000Z' WHERE purchase_id = ?").run(pur0000.json.id);
+      raw.prepare("UPDATE supplier_purchases SET purchased_at = '2026-12-06T22:30:00.000Z', created_at = '2026-12-06T22:30:00.000Z' WHERE id = ?").run(pur0030.json.id);
+      raw.prepare("UPDATE supplier_payments SET paid_at = '2026-12-06T22:30:00.000Z', created_at = '2026-12-06T22:30:00.000Z' WHERE purchase_id = ?").run(pur0030.json.id);
+      raw.prepare("UPDATE supplier_returns SET created_at = '2026-12-06T22:30:00.000Z' WHERE purchase_id = ?").run(pur0030.json.id);
+      raw.prepare("UPDATE supplier_refunds SET refunded_at = '2026-12-06T22:30:00.000Z', created_at = '2026-12-06T22:30:00.000Z' WHERE supplier_id = ?").run(sup.json.id);
+      raw.prepare("UPDATE journal_entries SET entry_date = '2026-12-07', created_at = '2026-12-06T22:30:00.000Z' WHERE tenant_id = ? AND store_id = ?").run(env.tenantId, env.storeId);
+    });
+
+    // Purchase report: all rows appear on 2026-12-07 and NONE on 2026-12-06
+    const rep07 = (await env.api(`/api/reports/purchases?storeId=${env.storeId}&from=2026-12-07&to=2026-12-07`)).json;
+    const rep06 = (await env.api(`/api/reports/purchases?storeId=${env.storeId}&from=2026-12-06&to=2026-12-06`)).json;
+    assert.equal(rep07.suppliers.length, 1);
+    assert.equal(rep07.suppliers[0].invoiceCount, '2');
+    assert.equal(rep07.suppliers[0].totalAmount.amount, '70000');
+    assert.equal(rep07.suppliers[0].paidAmount.amount, '70000');
+    assert.equal(rep07.suppliers[0].refundedToStore.amount, '10000');
+    assert.equal(rep07.suppliers[0].balanceDue.amount, '0');
+    assert.equal(rep06.suppliers.length, 0);
+
+    // Financial map: all rows appear on 2026-12-07 and NONE on 2026-12-06
+    const fm07 = (await env.api(`/api/reports/financial-map?storeId=${env.storeId}&from=2026-12-07&to=2026-12-07`)).json;
+    const fm06 = (await env.api(`/api/reports/financial-map?storeId=${env.storeId}&from=2026-12-06&to=2026-12-06`)).json;
+    assert.equal(fm07.summary.totalPurchasesBilled, '70000');
+    assert.equal(fm07.summary.totalSupplierPaid, '70000');
+    assert.equal(fm07.summary.totalSupplierRefunded, '10000');
+    assert.equal(fm06.summary.totalPurchasesBilled, '0');
+    assert.equal(fm06.summary.totalSupplierPaid, '0');
+    assert.equal(fm06.summary.totalSupplierRefunded, '0');
+
+    // Traders screen (/api/purchases date filter + /api/data): rows on 2026-12-07, none on 2026-12-06, totals unchanged
+    const traders07 = (await env.api(`/api/purchases?storeId=${env.storeId}&from=2026-12-07&to=2026-12-07`)).json.payload;
+    const traders06 = (await env.api(`/api/purchases?storeId=${env.storeId}&from=2026-12-06&to=2026-12-06`)).json.payload;
+    assert.equal(traders07.purchases.length, 2);
+    assert.equal(traders07.summary.totalPurchased.amount, '70000');
+    assert.equal(traders07.summary.refundedToStore.amount, '10000');
+    assert.equal(traders06.purchases.length, 0);
+    assert.equal(traders06.summary.totalPurchased.amount, '0');
+    assert.equal(traders06.summary.refundedToStore.amount, '0');
+
+    const dataAfter = (await env.api(`/api/data?storeId=${env.storeId}`)).json;
+    const trader = dataAfter.suppliers.find((s) => s.id === sup.json.id);
+    assert.equal(trader.totalPurchased, traderBefore.totalPurchased);
+    assert.equal(trader.totalPaid, traderBefore.totalPaid);
+    assert.equal(trader.refundedToStore, traderBefore.refundedToStore);
+    assert.equal(trader.balanceDue, traderBefore.balanceDue);
+    assert.equal(trader.totalPurchased, '70000');
+    assert.equal(trader.totalPaid, '70000');
+    assert.equal(trader.refundedToStore, '10000');
+    assert.equal(trader.balanceDue, '0');
+
+    // Trial balance, cash (1010), and supplier payable (2010) are unchanged and balanced
+    const tb = (await env.api(`/api/reports/trial-balance?storeId=${env.storeId}`)).json;
+    assert.equal(tb.totals?.isBalanced ?? tb.isBalanced, true);
+    const acc1010Before = tbBefore.accounts.find((a) => a.accountCode === '1010');
+    const acc2010Before = tbBefore.accounts.find((a) => a.accountCode === '2010');
+    const acc1010 = tb.accounts.find((a) => a.accountCode === '1010');
+    const acc2010 = tb.accounts.find((a) => a.accountCode === '2010');
+    assert.equal(acc1010.creditBalance.amount, acc1010Before.creditBalance.amount);
+    assert.equal(acc1010.debitBalance.amount, acc1010Before.debitBalance.amount);
+    assert.equal(acc2010.creditBalance.amount, acc2010Before.creditBalance.amount);
+    assert.equal(acc2010.debitBalance.amount, acc2010Before.debitBalance.amount);
+    assert.equal(acc1010.creditBalance.amount, '60000'); // -700.00 paid + 100.00 refund
+    assert.equal(acc2010.creditBalance.amount, '0'); // 0.00 settled payable
+    assert.equal(acc2010.debitBalance.amount, '0');
+  } finally {
+    await env.cleanup();
+  }
+});

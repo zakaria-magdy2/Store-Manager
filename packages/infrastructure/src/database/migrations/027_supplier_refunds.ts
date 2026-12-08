@@ -22,7 +22,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       journal_entry_id TEXT NOT NULL REFERENCES journal_entries(id),
       refunded_at TEXT NOT NULL,
       created_by_user_id TEXT NOT NULL REFERENCES users(id),
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
       UNIQUE (tenant_id, idempotency_key)
     );
   `.execute(db);

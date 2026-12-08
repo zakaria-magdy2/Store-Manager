@@ -8083,7 +8083,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
     ctx.assertPermission(Permissions.CATALOG_MANAGE);
     const body = validate(SupplierSchema, await readJson(req));
     const id = randomUUID();
-    await db.insertInto('suppliers').values({ id, tenant_id: ctx.tenantId, name: body.name, phone: body.phone ?? null, notes: body.notes ?? null }).execute();
+    await db.insertInto('suppliers').values({ id, tenant_id: ctx.tenantId, name: body.name, phone: body.phone ?? null, notes: body.notes ?? null, created_at: new Date().toISOString() }).execute();
     return json(res, 201, { id });
   }
 
@@ -8814,6 +8814,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         journal_entry_id: journalEntry.id,
         refunded_at: now.toISOString(),
         created_by_user_id: ctx.userId,
+        created_at: now.toISOString(),
       }).execute();
 
       await recordAuditInTrx(trx, ctx, {
