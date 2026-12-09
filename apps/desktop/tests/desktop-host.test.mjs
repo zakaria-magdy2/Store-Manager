@@ -233,29 +233,47 @@ test('resolveDesktopDataPaths and buildServerProcessEnv isolate AppData SQLite a
 
   const env = buildServerProcessEnv({}, paths, 3210, {
     runAsNode: true,
-    desktopVersion: '0.1.0',
+    desktopVersion: '1.0.0',
   });
   assert.equal(env.PORT, '3210');
   assert.equal(env.RETAILOS_DATA_DIR, paths.dataDir);
   assert.equal(env.RETAILOS_DB_PATH, paths.databasePath);
   assert.equal(env.RETAILOS_BACKUP_DIR, paths.backupDir);
   assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
-  assert.equal(env.RETAILOS_DESKTOP_VERSION, '0.1.0');
+  assert.equal(env.RETAILOS_DESKTOP_VERSION, '1.0.0');
 });
 
 test('Beta preview uses a separate application identity from the production installation', () => {
-  assert.equal(resolveDesktopApplicationName(true), 'RetailOS Beta');
-  assert.equal(resolveDesktopApplicationName(false), 'RetailOS');
+  assert.equal(resolveDesktopApplicationName(true), 'Raff Beta');
+  assert.equal(resolveDesktopApplicationName(false), 'Raff');
 });
 
 test('Beta installer output and app identity cannot overwrite or share the production install', async () => {
   const betaConfig = JSON.parse(await readFile(new URL('../electron-builder.beta.json', import.meta.url), 'utf8'));
   const releaseConfig = JSON.parse(await readFile(new URL('../electron-builder.json', import.meta.url), 'utf8'));
+  const desktopPackage = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(betaConfig.directories.output, 'release-beta');
   assert.notEqual(betaConfig.appId, releaseConfig.appId);
   assert.equal(betaConfig.productName, 'Raff Beta');
   assert.equal(releaseConfig.productName, 'Raff');
   assert.equal(releaseConfig.directories.output, 'release');
+  assert.equal(desktopPackage.version, '1.0.0');
+  assert.equal(desktopPackage.author, 'Raff');
+  assert.equal(releaseConfig.win.signExecutable, false);
+  assert.equal(releaseConfig.win.icon, 'build/icon.ico');
+  assert.equal(releaseConfig.nsis.installerIcon, 'build/icon.ico');
+  assert.equal(releaseConfig.nsis.uninstallerIcon, 'build/icon.ico');
+  assert.equal(releaseConfig.nsis.installerHeaderIcon, 'build/icon.ico');
+
+  const ico = await readFile(new URL('../build/icon.ico', import.meta.url));
+  assert.equal(ico.readUInt16LE(2), 1, 'icon directory has the ICO type');
+  const entryCount = ico.readUInt16LE(4);
+  const dimensions = new Set();
+  for (let index = 0; index < entryCount; index += 1) {
+    const entryOffset = 6 + index * 16;
+    dimensions.add(ico[entryOffset] || 256);
+  }
+  assert.deepEqual([...dimensions].sort((a, b) => a - b), [16, 24, 32, 48, 64, 128, 256]);
 });
 
 test('resolveAvailableLoopbackPort falls back dynamically when preferred port is occupied', async () => {
@@ -373,7 +391,7 @@ test('resolveOrCreateDesktopWatermarkSecret persists DPAPI-sealed secret and bui
       },
       paths,
       3210,
-      { runAsNode: true, desktopVersion: '0.1.0' },
+      { runAsNode: true, desktopVersion: '1.0.0' },
     );
     assert.equal(childEnv.RETAILOS_WATERMARK_SECRET, undefined);
     assert.equal(childEnv.RETAILOS_DAILY_BACKUP_KEY, undefined);
@@ -388,7 +406,7 @@ test('resolveOrCreateDesktopWatermarkSecret persists DPAPI-sealed secret and bui
           userDataDir: tempUserData,
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
     await assert.rejects(
       () =>
@@ -396,7 +414,7 @@ test('resolveOrCreateDesktopWatermarkSecret persists DPAPI-sealed secret and bui
           userDataDir: tempUserData,
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
 
     // External DPAPI monotonic clock file: monotonic write, reject rewind, detect corruption
@@ -601,7 +619,7 @@ test('verifyStagedRuntimeIntegrity validates Ed25519 manifest including @retailo
     await rm(manifestPath, { force: true });
     await assert.rejects(
       () => verifyStagedRuntimeIntegrity({ webDir: tempWebDir, publicKeyPem, requireManifest: true }),
-      /integrity-manifest\.json/,
+      /ملف التحقق من سلامة البرنامج مفقود/,
     );
   } finally {
     await rm(tempWebDir, { recursive: true, force: true }).catch(() => undefined);
@@ -626,7 +644,7 @@ test('updateDesktopDailyBackupSecret preserves historical keys in DPAPI keyring 
           safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => '' },
           requireDpapi: true,
         }),
-      /DPAPI/,
+      /حماية التشفير/,
     );
 
     const initialSecret = await resolveOrCreateDesktopDailyBackupSecret({
@@ -1091,7 +1109,7 @@ test('startManagedServerChild Request/ACK protocol: child REQ → onDailyBackupS
       watermarkSecret: 'd'.repeat(64),
       dailyBackupSecret: rotatedKey,
       onDailyBackupSecretUpdate: async () => {
-        throw new Error('Simulated DPAPI encryption failure');
+        throw new Error('EACCES: permission denied, rename C:\\Users\\secret\\daily-backup-key.bin');
       },
     });
 
@@ -1101,7 +1119,13 @@ test('startManagedServerChild Request/ACK protocol: child REQ → onDailyBackupS
     assert.ok(ackLine2, 'Child must receive a NACK response on DPAPI failure');
     const ackPayload2 = JSON.parse(ackLine2.slice('ACK_RESULT:'.length));
     assert.equal(ackPayload2.ok, false, 'NACK must indicate failure');
-    assert.ok(ackPayload2.error?.length > 0, 'NACK must include an error message');
+    assert.equal(
+      ackPayload2.error,
+      'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.',
+      'NACK must return fixed Arabic error message without raw host exception details',
+    );
+    assert.ok(!ackPayload2.error.includes('EACCES') && !ackPayload2.error.includes('C:\\'));
+    assert.ok(logs2.includes('EACCES: permission denied'), 'Detailed error must be logged internally');
 
     // Key must NOT have been changed after DPAPI failure
     const stillRotated = await resolveOrCreateDesktopDailyBackupSecret({

@@ -6,6 +6,7 @@ import {
   businessDateInTimeZone,
   ensureOpenAccountingPeriod,
   postJournalEntry,
+  resolveValidTimeZone,
 } from './accounting-journal.executor.js';
 
 const names = { RENT: 'إيجار المحل', UTILITIES: 'مرافق وفواتير', TRANSPORT: 'نقل ومواصلات', MAINTENANCE: 'صيانة', SUPPLIES: 'مستلزمات تشغيل', OTHER: 'التزامات أخرى' } as const;
@@ -40,8 +41,11 @@ export class SqliteRecurringExpenseRepository {
 
   public async confirmActual(ctx: ExecutionContext, input: { obligationId: string; year: number; month: number; amount: bigint; confirmedAt: Date }): Promise<{ id: string; amount: bigint }> {
     if (!Number.isInteger(input.year) || input.year < 2000 || input.year > 9999 || !Number.isInteger(input.month) || input.month < 1 || input.month > 12 || input.amount <= 0n || input.amount > 999_999_999_999_999n) throw badRequest('الشهر أو المبلغ الفعلي غير صالح');
-    if (input.year > input.confirmedAt.getUTCFullYear() || (input.year === input.confirmedAt.getUTCFullYear() && input.month > input.confirmedAt.getUTCMonth() + 1)) throw badRequest('لا يمكن تأكيد مصروف لشهر لم يبدأ بعد');
     return this.db.transaction().execute(async (trx) => {
+      const tenant = await trx.selectFrom('tenants').select(['timezone']).where('id', '=', ctx.tenantId).executeTakeFirst();
+      const tz = resolveValidTimeZone(tenant?.timezone);
+      const [nowYear, nowMonth] = businessDateInTimeZone(input.confirmedAt, tz).split('-').map(Number);
+      if (input.year > nowYear! || (input.year === nowYear! && input.month > nowMonth!)) throw badRequest('لا يمكن تأكيد مصروف لشهر لم يبدأ بعد');
       const obligation = await trx.selectFrom('recurring_expense_obligations').selectAll().where('id', '=', input.obligationId).where('tenant_id', '=', ctx.tenantId).where('is_active', '=', 1).executeTakeFirst();
       if (!obligation || (ctx.storeId && ctx.storeId !== obligation.store_id)) throw Object.assign(new Error('الالتزام الشهري غير متاح'), { status: 404 });
       const existing = await trx.selectFrom('monthly_expense_actuals').selectAll().where('tenant_id', '=', ctx.tenantId).where('obligation_id', '=', obligation.id).where('year', '=', input.year).where('month', '=', input.month).executeTakeFirst();

@@ -3,6 +3,7 @@ import { Money, ProductVariant, parseAttributes, serializeAttributes } from '@re
 import type { ExecutionContext, ProductVariantRepository } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
 import { toBigInt } from '../values.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteProductVariantRepository implements ProductVariantRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -129,7 +130,7 @@ export class SqliteProductVariantRepository implements ProductVariantRepository 
       retailPrice: Money.fromMinor(toBigInt(row.retail_price), row.currency),
       reorderPoint: toBigInt(row.reorder_point),
       isActive: Boolean(row.is_active),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 }

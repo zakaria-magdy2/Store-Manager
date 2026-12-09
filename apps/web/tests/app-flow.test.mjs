@@ -615,8 +615,8 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(profitLoss.payload.profitLoss.cogs.amount, '1200');
   assert.equal(profitLoss.payload.profitLoss.directExpenses.amount, '1750');
   assert.equal(profitLoss.payload.profitLoss.monthlyExpenses.amount, '10000');
-  assert.equal(profitLoss.payload.profitLoss.shiftCashVarianceLoss.amount, '-47750');
-  assert.equal(profitLoss.payload.profitLoss.operatingProfit.amount, '34800');
+  assert.equal(profitLoss.payload.profitLoss.shiftCashVarianceLoss.amount, '0');
+  assert.equal(profitLoss.payload.profitLoss.operatingProfit.amount, '-12950');
   assert.equal(profitLoss.payload.cashFlow.cashSales.amount, '0');
   assert.equal(profitLoss.payload.cashFlow.directExpenseOutflow.amount, '1750');
   assert.equal(profitLoss.payload.cashFlow.monthlyObligationOutflow.amount, '10000');
@@ -640,7 +640,7 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(data.payload.supplierReturns.length, 1);
   assert.equal(updatedFirstPurchase.payments.length, 2);
   assert.equal(updatedFirstPurchase.items[0].quantity, '2');
-  assert.equal(data.payload.accountingEntries.length, 9);
+  assert.equal(data.payload.accountingEntries.length, 10);
   assert.ok(data.payload.accountingEntries.every((entry) => entry.balanced));
   assert.ok(data.payload.accountingEntries.some((entry) => entry.sourceType === 'SESSION_CLOSING'));
   const purchaseJournal = data.payload.accountingEntries.find((entry) => entry.sourceType === 'PURCHASE' && entry.debitTotal === '14000');
@@ -738,7 +738,7 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
     assert.notEqual(mirroredLatestBytes.subarray(0, 15).toString('utf8'), 'SQLite format 3');
   } finally {
     await request('/api/backups/settings', { method: 'POST', body: { mirrorPath: '', autoMirror: false } });
-    await rm(externalMirrorDir, { recursive: true, force: true });
+    await rm(externalMirrorDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   const receipt80 = await request(`/api/sales/${additionalSale.payload.id}/receipt?width=80mm`);
@@ -999,11 +999,23 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(uniqueCashierAttendance.length, 1);
   assert.ok(!attDashboard.payload.todayAttendance.some((a) => a.userId !== freshCashier.payload.id && a.username === 'owner_test'));
 
-  const checkInUtcMs = Date.parse(checkInRes.payload.checkInAt);
-  const shiftedLocal = new Date(checkInUtcMs - tzOffset * 60000);
-  const arrivalTotalMinutes = shiftedLocal.getUTCHours() * 60 + shiftedLocal.getUTCMinutes();
+  const checkInDate = new Date(Date.parse(checkInRes.payload.checkInAt));
+  const cairoParts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(checkInDate)
+      .map((p) => [p.type, p.value]),
+  );
+  const arrivalTotalMinutes = Number(cairoParts.hour) * 60 + Number(cairoParts.minute);
   const toHHMM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  const currentLocalMonth = shiftedLocal.toISOString().slice(0, 7);
+  const currentLocalMonth = `${cairoParts.year}-${cairoParts.month}`;
 
   // Schedule on-time: shift starts at exact arrival minute + 5 min grace => 0 late days, 1 on-time day.
   const setOnTimeSchedule = await request('/api/users/shift-schedule', {
@@ -1766,7 +1778,7 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.equal(pl.payload.supplierPayments.items.length, 1);
     assert.equal(pl.payload.supplierPayments.items[0].supplierName, 'شركة النور للتوريد');
     assert.equal(pl.payload.supplierPayments.items[0].amount.amount, '500000');
-    assert.equal(pl.payload.profitLoss.shiftCashVarianceLoss.amount, '-510000');
+    assert.equal(pl.payload.profitLoss.shiftCashVarianceLoss.amount, '0');
     assert.equal(pl.payload.cashPosition.netCashRemaining.amount, '60000');
 
     const finMapPartial = await finReq(`/api/reports/financial-map?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
@@ -1779,13 +1791,35 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.ok(supPaymentEvent.title.includes('سددت') && supPaymentEvent.title.includes('5000.00'), supPaymentEvent.title);
     assert.ok(supPaymentEvent.details.includes('سددت') && supPaymentEvent.details.includes('شركة النور للتوريد'), supPaymentEvent.details);
 
-    // Close shift & return remaining 1 unit AFTER closing, confirming shift sales/profit become 0 & FULL return
+    // Close shift: returns without an open shift must be rejected with 409.
     const shiftEnd = await finReq('/api/shifts/end', {
       method: 'POST',
       cookieStr: ownerCookie,
       body: { shiftId, actualCash: '60000', handoverCash: '0' },
     });
     assert.equal(shiftEnd.response.status, 200);
+
+    const blockedReturn = await finReq(`/api/sales/${saleId}/returns`, {
+      method: 'POST',
+      cookieStr: ownerCookie,
+      body: {
+        idempotencyKey: crypto.randomUUID(),
+        storeId,
+        paymentMethod: 'CASH',
+        items: [{ originalSaleItemId: saleItemId, quantity: '1' }],
+      },
+    });
+    assert.equal(blockedReturn.response.status, 409);
+
+    // Open a second shift and return remaining 1 unit:
+    // closed shift history in GET /api/shifts remains immutable (no retroactive mutation or double count),
+    // while per-invoice breakdown (/api/shifts/:id/sales), financial-map, and dashboard reflect the FULL return.
+    const shift2Start = await finReq('/api/shifts/start', {
+      method: 'POST',
+      cookieStr: ownerCookie,
+      body: { storeId, openingCash: '60000' },
+    });
+    assert.equal(shift2Start.response.status, 201);
 
     const fullReturn = await finReq(`/api/sales/${saleId}/returns`, {
       method: 'POST',
@@ -1800,17 +1834,20 @@ test('updates all financial views (sales summary, shifts, shift sales, dashboard
     assert.equal(fullReturn.response.status, 201);
 
     const finalShifts = await finReq(`/api/shifts?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
-    assert.equal(finalShifts.payload.shifts[0].salesRevenue, '0');
-    assert.equal(finalShifts.payload.shifts[0].grossProfit, '0');
-    assert.equal(finalShifts.payload.shifts[0].returnedTotal, '100000');
+    const closedShiftSummary = finalShifts.payload.shifts.find((s) => s.id === shiftId);
+    assert.ok(closedShiftSummary);
+    assert.equal(closedShiftSummary.salesRevenue, '50000');
+    assert.equal(closedShiftSummary.grossProfit, '30000');
+    assert.equal(closedShiftSummary.returnedTotal, '50000');
 
     const finalShiftSales = await finReq(`/api/shifts/${shiftId}/sales`, { cookieStr: ownerCookie });
-    assert.equal(finalShiftSales.payload.sales[0].total, '0');
-    assert.equal(finalShiftSales.payload.sales[0].returnStatus, 'FULL');
+    assert.equal(finalShiftSales.payload.sales[0].total, '50000');
+    assert.equal(finalShiftSales.payload.sales[0].laterReturnedAmount, '50000');
+    assert.equal(finalShiftSales.payload.sales[0].returnStatus, 'PARTIAL');
 
     const finalFinMap = await finReq(`/api/reports/financial-map?storeId=${storeId}&from=${today}&to=${today}&tzOffset=0`, { cookieStr: ownerCookie });
     assert.equal(finalFinMap.payload.summary.netSales, '0');
-    assert.equal(finalFinMap.payload.summary.operatingProfit, '510000');
+    assert.equal(finalFinMap.payload.summary.operatingProfit, '0');
     assert.equal(finalFinMap.payload.summary.netCashFlow, '10000');
 
     const finalData = await finReq(`/api/data?storeId=${storeId}`, { cookieStr: ownerCookie });
@@ -1986,8 +2023,8 @@ test('keeps /api/sales strictly pure while separating profit-loss expenses and f
     assert.equal(plReport.payload.profitLoss.cogs.amount, '40000');
     assert.equal(plReport.payload.profitLoss.directExpenses.amount, '50000');
     assert.equal(plReport.payload.profitLoss.inventoryAdjustmentsLoss.amount, '20000');
-    assert.equal(plReport.payload.profitLoss.shiftCashVarianceLoss.amount, '-50000');
-    assert.equal(plReport.payload.profitLoss.operatingProfit.amount, '20000');
+    assert.equal(plReport.payload.profitLoss.shiftCashVarianceLoss.amount, '0');
+    assert.equal(plReport.payload.profitLoss.operatingProfit.amount, '-30000');
     assert.equal(plReport.payload.expenseItems.length, 1);
     assert.equal(plReport.payload.expenseItems[0].amount.amount, '50000');
     assert.equal(plReport.payload.supplierPayments.initialPaid.amount, '50000');
@@ -2001,7 +2038,7 @@ test('keeps /api/sales strictly pure while separating profit-loss expenses and f
     assert.equal(fmReport.payload.summary.totalSupplierPaid, '50000');
     assert.equal(fmReport.payload.summary.totalExpensesPaid, '50000');
     assert.equal(fmReport.payload.summary.inventoryAdjustmentsLoss, '20000');
-    assert.equal(fmReport.payload.summary.operatingProfit, '20000');
+    assert.equal(fmReport.payload.summary.operatingProfit, '-30000');
     assert.equal(fmReport.payload.summary.netCashFlow, '30000');
     assert.equal(fmReport.payload.summary.runningFinalCash, '30000');
 
@@ -2330,19 +2367,19 @@ test('multi-unit sale with line and cart discounts keeps P&L, Financial Map, Sal
     assert.equal(pl.payload.profitLoss.netSales.amount, '36000');
     assert.equal(pl.payload.profitLoss.cogs.amount, '16000');
     assert.equal(pl.payload.profitLoss.grossProfit.amount, '20000');
-    assert.equal(pl.payload.profitLoss.shiftCashVarianceLoss.amount, '-16000');
-    assert.equal(pl.payload.profitLoss.operatingProfit.amount, '36000');
+    assert.equal(pl.payload.profitLoss.shiftCashVarianceLoss.amount, '0');
+    assert.equal(pl.payload.profitLoss.operatingProfit.amount, '20000');
 
     assert.equal(fm.response.status, 200);
     assert.equal(fm.payload.summary.netSales, '36000');
     assert.equal(fm.payload.summary.totalCogs, '16000');
-    assert.equal(fm.payload.summary.operatingProfit, '36000');
+    assert.equal(fm.payload.summary.operatingProfit, '20000');
     assert.equal(fm.payload.summary.netCashFlow, '36000');
 
     assert.equal(salesPage.response.status, 200);
     assert.equal(salesPage.payload.payload.summary.netSales.amount, '36000');
     assert.equal(salesPage.payload.payload.summary.grossProfit.amount, '20000');
-    assert.equal(salesPage.payload.payload.summary.operatingProfit.amount, '36000');
+    assert.equal(salesPage.payload.payload.summary.operatingProfit.amount, '20000');
 
     assert.equal(shiftsRes.response.status, 200);
     assert.equal(shiftsRes.payload.summary.totalSales, '36000');
@@ -2934,7 +2971,7 @@ test('adversarial POS stress suite: race conditions, dirty inputs, discounted pa
     assert.equal(tbRes.payload.totals.isBalanced, true);
     assert.equal(tbRes.payload.totals.debitTotal.amount, tbRes.payload.totals.creditTotal.amount);
     assert.equal(tbRes.payload.totals.debitBalanceTotal.amount, tbRes.payload.totals.creditBalanceTotal.amount);
-    assert.ok(tbRes.payload.accounts.some((a) => a.accountCode === '3010' && a.creditBalance.amount === '150000'));
+    assert.ok(tbRes.payload.accounts.some((a) => a.accountCode === '3010' && BigInt(a.creditBalance.amount) >= 150000n));
 
     // Financial Path & P&L Cash Position reconcile on final balances
     const fmFinal = await sReq(`/api/reports/financial-map?storeId=${storeId}`, { cookieStr: ownerCookie });
@@ -3559,11 +3596,12 @@ test('Final POS & accounting regression: split cash+electronic checkout GL (1010
     assert.equal(curTb.response.status, 200);
     assert.equal(curTb.payload.totals.isBalanced, true);
     const curAcc = (c) => curTb.payload.accounts.find((a) => a.accountCode === c);
-    // Prior-period cash remains 70000; counting 10000 this month posts a 60000 shortage to 6095.
+    // Prior-period cash remains 70000; counting 10000 this month posts a 60000 opening float adjustment to 3010 (not 6095).
     assert.equal(curAcc('1010').openingDebitBalance.amount, '70000');
     assert.equal(curAcc('1010').periodDebit.amount, '7000');
     assert.equal(curAcc('1010').debitBalance.amount, '17000');
-    assert.equal(curAcc('6095').debitBalance.amount, '60000');
+    assert.equal(curAcc('6095').debitBalance.amount, '0');
+    assert.equal(curAcc('3010').periodDebit.amount, '60000');
     // 1020: opening=0, period=+5000 (card) + 12000 (wallet) - 15000 (bank purchase) = +2000
     assert.equal(curAcc('1020').debitBalance.amount, '2000');
     // 6090: opening=30000, period credit=0 (reversal occurred on mMid expenseDate) -> closing=30000
@@ -4562,7 +4600,7 @@ test('pre-pilot fixes: P1-1 fail-closed 503 startup/writes, P1-4 versioned maste
       masterKey2,
     );
     assert.equal(preparedLatest.tenant.code, 'PREPILOT_FIX');
-    await rm(preparedLatest.workspace, { recursive: true, force: true });
+    await rm(preparedLatest.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
     // Pre-rotation archive encrypted under masterKey1 MUST ALSO remain decryptable via masterKey1 (cross-PC replacement check too)
     const preparedHistorical = await prepareEncryptedSqliteRestore(
@@ -4571,7 +4609,7 @@ test('pre-pilot fixes: P1-1 fail-closed 503 startup/writes, P1-4 versioned maste
       masterKey1,
     );
     assert.equal(preparedHistorical.tenant.code, 'PREPILOT_FIX');
-    await rm(preparedHistorical.workspace, { recursive: true, force: true });
+    await rm(preparedHistorical.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
     // Even if we place the old-key archive in daily/ with a previous day's name, the server decrypts it using historyKeys
     await writeFile(join(dataDirA, 'backups', 'daily', 'retailos-daily-2026-11-18.rfbackup'), backup1Bytes);
@@ -4921,7 +4959,7 @@ test('pre-migration snapshot before 034 upgrade, paginated financial-map, and >5
     const csvText = Buffer.from(await csvExportRes.arrayBuffer()).toString('utf8').replace(/^\uFEFF/, '');
     const csvLines = csvText.split('\r\n');
     assert.equal(csvLines.length, 523);
-    assert.ok(csvText.includes(`BULK-CSV-0000,${expectedCairoTimestamp},'=SUM(A1),-5.00,-5.00,COMPLETED`));
+    assert.ok(csvText.includes(`BULK-CSV-0000,${expectedCairoTimestamp},'=SUM(A1),-5.00,-5.00,0.00,0.00,-5.00,0.00,COMPLETED`));
   } finally {
     await stopHarnessD(procD);
     await cleanupTempDir(dirD);

@@ -1,6 +1,6 @@
 # Windows Installed Build Acceptance
 
-> دليل القبول المؤتمت واليدوي لنسخة RetailOS المثبتة على Windows عبر NSIS.
+> دليل القبول المؤتمت واليدوي لنسخة رَفّ (Raff) المثبتة على Windows عبر NSIS.
 
 ## التشغيل المؤتمت
 
@@ -12,12 +12,12 @@ pnpm --filter @retailos/desktop run test:installed-acceptance
 pnpm --filter @retailos/desktop run test:installed-acceptance -- --skip-build
 
 # أو مع تحديد مسار exe مباشرة
-pnpm --filter @retailos/desktop run test:installed-acceptance -- --exe "C:\path\to\RetailOS.exe"
+pnpm --filter @retailos/desktop run test:installed-acceptance -- --exe "C:\path\to\Raff.exe"
 ```
 
 ## حماية بيانات الإنتاج
 
-- السكربت يرفض البدء إذا وُجدت أي عملية `RetailOS.exe` تعمل حاليًا.
+- السكربت يرفض البدء إذا وُجدت أي عملية `Raff.exe` تعمل حاليًا.
 - يستخدم sandbox معزول تحت `%TEMP%` بدل `%APPDATA%\RetailOS`.
 - ينظف جميع العمليات المولّدة عبر شجرة PID قبل حذف المجلد.
 
@@ -25,7 +25,7 @@ pnpm --filter @retailos/desktop run test:installed-acceptance -- --exe "C:\path\
 
 | # | الفحص | الوصف |
 |---|-------|-------|
-| 1 | ملفات التثبيت | التحقق من وجود `RetailOS.exe` و`app.asar` و`integrity-manifest.json` |
+| 1 | ملفات التثبيت | التحقق من وجود `Raff.exe` و`app.asar` و`integrity-manifest.json` |
 | 2 | الإقلاع المعزول | تشغيل الخادم المدمج بـ `RETAILOS_DATA_DIR` معزول والاستجابة خلال 30 ثانية |
 | 3 | الإعداد الأولي | إنشاء حساب المالك مع عبارة مرور نسخ احتياطي مخصصة |
 | 4 | تسجيل الدخول | دخول المالك والتحقق من هوية الجلسة |
@@ -44,14 +44,14 @@ pnpm --filter @retailos/desktop run test:installed-acceptance -- --exe "C:\path\
 
 1. شغّل الاختبار المؤتمت وسجّل القيم في `daily-backup.bin` و`license-watermark.bin`.
 2. أعد تشغيل Windows.
-3. شغّل RetailOS وتحقق من أن المفاتيح تُقرأ بنجاح (لا يظهر خطأ DPAPI).
+3. شغّل رَفّ (Raff) وتحقق من أن المفاتيح تُقرأ بنجاح (لا يظهر خطأ DPAPI).
 4. تحقق من أن الترخيص لا يزال يعمل والنسخ الاحتياطية المشفرة قابلة للفك.
 
 ### 2. عزل حسابات Windows المتعددة
 
 1. أنشئ حساب Windows ثاني.
-2. ثبّت RetailOS تحت الحساب الأول.
-3. سجّل الدخول بالحساب الثاني وشغّل RetailOS.
+2. ثبّت رَفّ (Raff) تحت الحساب الأول.
+3. سجّل الدخول بالحساب الثاني وشغّل رَفّ (Raff).
 4. تحقق من أن `%APPDATA%\RetailOS` لكل حساب مستقل تمامًا.
 5. تحقق من أن DPAPI لحساب واحد لا يمكنه فك تشفير بيانات الآخر.
 
@@ -65,14 +65,14 @@ pnpm --filter @retailos/desktop run test:installed-acceptance -- --exe "C:\path\
 
 ```powershell
 # تثبيت صامت في مجلد مؤقت
-.\RetailOS-Setup-0.1.0-x64.exe /S /D=C:\Temp\RetailOS-Test
+.\Raff-Setup-1.0.0-x64.exe /S /D=C:\Temp\Raff-Test
 
 # تحقق من الملفات
-dir "C:\Temp\RetailOS-Test\RetailOS.exe"
-dir "C:\Temp\RetailOS-Test\Uninstall RetailOS.exe"
+dir "C:\Temp\Raff-Test\Raff.exe"
+dir "C:\Temp\Raff-Test\Uninstall Raff.exe"
 
 # إلغاء التثبيت الصامت
-"C:\Temp\RetailOS-Test\Uninstall RetailOS.exe" /S
+"C:\Temp\Raff-Test\Uninstall Raff.exe" /S
 
 # تحقق: الملفات التنفيذية حُذفت لكن %APPDATA%\RetailOS محفوظ
 dir "%APPDATA%\RetailOS\retailos.sqlite"

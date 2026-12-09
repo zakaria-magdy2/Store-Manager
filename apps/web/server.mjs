@@ -67,7 +67,6 @@ import {
   UpdateProductSchema,
 } from '@retailos/shared';
 import { z } from 'zod';
-import { isPreviewResetConfiguration, resetDevelopmentOperationalData } from './dev-data-reset.mjs';
 import { resolveSupportWhatsappConfig } from './public/support-config.mjs';
 import {
   generateOpeningInventoryTemplateXlsx,
@@ -206,6 +205,9 @@ async function resolveHostStartupSecrets(options = {}) {
           }
         };
 
+        const DAILY_KEY_PERSIST_FAILED_AR =
+          'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.';
+
         const processControlBuffer = () => {
           let nlIndex = controlBuffer.indexOf('\n');
           while (nlIndex !== -1) {
@@ -224,9 +226,10 @@ async function resolveHostStartupSecrets(options = {}) {
                         historyCount: typeof ack.historyCount === 'number' ? ack.historyCount : undefined,
                       });
                     } else {
+                      console.error('[RetailOS Backup] Daily key persist NACK:', ack.error || 'unknown');
                       pending.reject(
                         Object.assign(
-                          new Error(ack.error || 'فشل تأكيد حفظ مفتاح النسخ الاحتياطي داخل مخزن النظام الآمن (DPAPI)'),
+                          new Error(DAILY_KEY_PERSIST_FAILED_AR),
                           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true },
                         ),
                       );
@@ -249,7 +252,7 @@ async function resolveHostStartupSecrets(options = {}) {
             if (channelClosed || !hostChannel.connected) {
               return Promise.reject(
                 Object.assign(
-                  new Error('انقطع اتصال حفظ مفتاح التشفير مع نافذة التطبيق الرئيسية — لم يتم تعديل المفتاح أو النسخة'),
+                  new Error('انقطع الاتصال أثناء حفظ المفتاح. أعد تشغيل البرنامج وحاول مرة أخرى.'),
                   { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
                 ),
               );
@@ -257,7 +260,7 @@ async function resolveHostStartupSecrets(options = {}) {
             if (!hostChannel.supportsKeyPersistAck) {
               return Promise.reject(
                 Object.assign(
-                  new Error('نافذة التطبيق الرئيسية لا تدعم بروتوكول تأكيد حفظ مفتاح التشفير'),
+                  new Error('تعذر حفظ مفتاح النسخ الاحتياطي. حدّث البرنامج وأعد المحاولة.'),
                   { status: 503, code: 'BACKUP_KEY_PERSIST_UNSUPPORTED', exposeMessage: true },
                 ),
               );
@@ -269,7 +272,7 @@ async function resolveHostStartupSecrets(options = {}) {
                 pendingDailyKeyAcks.delete(requestId);
                 rejectAck(
                   Object.assign(
-                    new Error('انتهت مهلة تأكيد حفظ مفتاح النسخ الاحتياطي داخل نظام الحماية (DPAPI) — لم يتم تعديل المفتاح أو النسخة'),
+                    new Error('استغرق حفظ المفتاح وقتًا طويلًا ولم يتغير شيء. حاول مرة أخرى.'),
                     { status: 504, code: 'BACKUP_KEY_PERSIST_TIMEOUT', exposeMessage: true },
                   ),
                 );
@@ -289,7 +292,7 @@ async function resolveHostStartupSecrets(options = {}) {
                 pendingDailyKeyAcks.delete(requestId);
                 rejectAck(
                   Object.assign(
-                    new Error('تعذر إرسال طلب حفظ مفتاح التشفير إلى التطبيق الرئيسي'),
+                    new Error('تعذر حفظ المفتاح. أعد تشغيل البرنامج وحاول مرة أخرى.'),
                     { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true, cause: writeErr },
                   ),
                 );
@@ -302,7 +305,7 @@ async function resolveHostStartupSecrets(options = {}) {
             hostChannel.connected = false;
             rejectAllPendingAcks(
               Object.assign(
-                new Error('أُغلق اتصال التطبيق الرئيسي قبل تأكيد حفظ مفتاح النسخ الاحتياطي'),
+                new Error('أُغلق البرنامج قبل اكتمال الحفظ. افتحه وحاول مرة أخرى.'),
                 { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
               ),
             );
@@ -397,12 +400,16 @@ const port = Number.parseInt(process.env.PORT ?? '4173', 10);
 const origin = `http://127.0.0.1:${port}`;
 const databasePath = process.env.RETAILOS_DB_PATH ? resolve(process.env.RETAILOS_DB_PATH) : join(dataDir, 'retailos.sqlite');
 const previewMarkerPath = join(appDir, 'preview-reset-mode.js');
-const developmentResetEnabled = isPreviewResetConfiguration({
-  previewMarkerExists: existsSync(previewMarkerPath) || Boolean(options.betaTrialConfig?.enabled),
+const previewResetModuleRequired = existsSync(previewMarkerPath) || Boolean(options.betaTrialConfig?.enabled);
+const previewResetModule = previewResetModuleRequired
+  ? await import('./dev-data-reset.mjs')
+  : null;
+const developmentResetEnabled = previewResetModule?.isPreviewResetConfiguration({
+  previewMarkerExists: previewResetModuleRequired,
   dataDir: options.betaTrialConfig?.enabled ? dataDir : process.env.RETAILOS_DATA_DIR,
   databasePath,
   electronRuntime: process.argv.includes('--electron-stdio-secret') || Boolean(options.betaTrialConfig?.enabled),
-});
+}) ?? false;
 let betaTrialConfig = options.betaTrialConfig?.enabled ? options.betaTrialConfig : null;
 if (!betaTrialConfig && developmentResetEnabled && existsSync(previewMarkerPath)) {
   try {
@@ -550,7 +557,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
     if (process.argv.includes('--electron-stdio-secret')) {
       if (!hostSecrets.hostChannel?.connected || !hostSecrets.hostChannel?.supportsKeyPersistAck) {
         throw Object.assign(
-          new Error('تعذر تأكيد حفظ مفتاح النسخ الاحتياطي عبر التطبيق الرئيسي — أعد تشغيل البرنامج ثم حاول مجددًا'),
+          new Error('تعذر حفظ مفتاح النسخ الاحتياطي. أعد تشغيل البرنامج وحاول مرة أخرى.'),
           { status: 503, code: 'BACKUP_KEY_PERSIST_DISCONNECTED', exposeMessage: true },
         );
       }
@@ -564,7 +571,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
             timeoutHandle = setTimeout(() => {
               rejectPromise(
                 Object.assign(
-                  new Error('انتهت مهلة تأكيد حفظ مفتاح النسخ الاحتياطي — لم يتم تعديل المفتاح أو النسخة'),
+                  new Error('استغرق حفظ المفتاح وقتًا طويلًا ولم يتغير شيء. حاول مرة أخرى.'),
                   { status: 504, code: 'BACKUP_KEY_PERSIST_TIMEOUT', exposeMessage: true },
                 ),
               );
@@ -573,16 +580,15 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
           }),
         ]);
       } catch (persistErr) {
-        if (persistErr && typeof persistErr === 'object' && 'status' in persistErr) {
-          persistErr.exposeMessage = true;
+        if (persistErr && typeof persistErr === 'object' && 'status' in persistErr && Boolean(persistErr.exposeMessage)) {
           throw persistErr;
         }
+        console.error(
+          '[RetailOS Backup] Daily key persist failed:',
+          persistErr instanceof Error ? persistErr.message : String(persistErr),
+        );
         throw Object.assign(
-          new Error(
-            persistErr instanceof Error && persistErr.message
-              ? persistErr.message
-              : 'فشل تأكيد حفظ مفتاح النسخ الاحتياطي داخل مخزن النظام الآمن',
-          ),
+          new Error('تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.'),
           { status: 503, code: 'BACKUP_KEY_PERSIST_FAILED', exposeMessage: true, cause: persistErr },
         );
       } finally {
@@ -590,7 +596,7 @@ async function persistDailyBackupMasterPassphrase(nextPassphrase) {
       }
     } else if (process.env.NODE_ENV !== 'test') {
       throw Object.assign(
-        new Error('لا يمكن حفظ مفتاح النسخ الاحتياطي الرئيسي بدون قناة حفظ آمنة مع التطبيق الرئيسي'),
+        new Error('تعذر حفظ المفتاح بأمان. افتح البرنامج من تطبيق سطح المكتب وحاول مرة أخرى.'),
         { status: 503, code: 'BACKUP_KEY_PERSIST_UNAVAILABLE', exposeMessage: true },
       );
     }
@@ -1456,6 +1462,8 @@ function paymentMethodArabicLabel(method) {
       return 'الخزينة';
     case 'BANK_TRANSFER':
       return 'تحويل بنكي / إنستاباي';
+    case 'ELECTRONIC':
+      return 'تحويل بنكي / إلكتروني';
     case 'CARD':
       return 'بطاقة بنكية';
     case 'MOBILE':
@@ -1471,15 +1479,41 @@ function parseShiftStartMinutes(shiftStartTime) {
   return hh * 60 + mm;
 }
 
-function evaluateAttendanceTimestamp(createdAtIso, shiftStartTime, lateGraceMinutes, tzOffsetMinutes) {
+function evaluateAttendanceTimestamp(createdAtIso, shiftStartTime, lateGraceMinutes, tzOffsetMinutes = null, timeZone = companyConfig.timezone) {
   const utcMs = Date.parse(createdAtIso);
   if (Number.isNaN(utcMs)) return null;
-  const shifted = new Date(utcMs - tzOffsetMinutes * 60000);
-  const year = shifted.getUTCFullYear();
-  const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(shifted.getUTCDate()).padStart(2, '0');
-  const hour = shifted.getUTCHours();
-  const minute = shifted.getUTCMinutes();
+  let year;
+  let month;
+  let day;
+  let hour;
+  let minute;
+  const explicitOffset = normalizeTzOffsetMinutes(tzOffsetMinutes);
+  if (explicitOffset !== null) {
+    const shifted = new Date(utcMs - explicitOffset * 60000);
+    year = shifted.getUTCFullYear();
+    month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    day = String(shifted.getUTCDate()).padStart(2, '0');
+    hour = shifted.getUTCHours();
+    minute = shifted.getUTCMinutes();
+  } else {
+    const safeTz = resolveValidTimeZone(timeZone);
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: safeTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(utcMs)).map((part) => [part.type, part.value]),
+    );
+    year = Number.parseInt(parts.year, 10);
+    month = parts.month;
+    day = parts.day;
+    hour = Number.parseInt(parts.hour, 10);
+    minute = Number.parseInt(parts.minute, 10);
+  }
   const dateStr = `${year}-${month}-${day}`;
   const arrivalMinutes = hour * 60 + minute;
   const arrivalTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -1536,6 +1570,17 @@ async function computeTreasuryBalancesMinor(_conn, tenantId, storeId) {
 async function computeDrawerBookBalanceMinor(conn, tenantId, storeId) {
   const { drawer } = await computeTreasuryBalancesMinor(conn, tenantId, storeId);
   return drawer;
+}
+
+function computeInventoryLedgerBalanceMinor(rawDb, tenantId, storeId) {
+  const row = rawDb.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS balance
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.tenant_id = ? AND je.store_id = ? AND a.account_code = '1300'
+  `).get(tenantId, storeId);
+  return BigInt(row?.balance ?? 0);
 }
 
 function resolveLastClosedShiftRemainingCash(rawDb, tenantId, storeId) {
@@ -1697,8 +1742,10 @@ function supplierPurchaseAggregates(filter) {
   const rawDb = database.getRawDatabase();
   const rows = rawDb.prepare(`
     SELECT p.supplier_id AS supplierId,
-      COUNT(*) AS purchaseCount,
-      COALESCE(SUM(p.total_amount), 0) AS totalAmount,
+      COUNT(*) AS totalRowCount,
+      SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT' THEN 1 ELSE 0 END) AS purchaseCount,
+      COALESCE(SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT' THEN p.total_amount ELSE 0 END), 0) AS totalAmount,
+      COALESCE(SUM(CASE WHEN COALESCE(p.entry_kind, 'PURCHASE') = 'OPENING_DEBT' THEN p.total_amount ELSE 0 END), 0) AS openingDebtTotal,
       COALESCE(SUM(${unrepresentedInitialPaidSql('p')}), 0) AS initialPaid,
       COALESCE(SUM(COALESCE(sp_agg.paid_sum, 0)), 0) AS laterPaid,
       COALESCE(SUM(COALESCE(sr_agg.ret_sum, 0)), 0) AS returnedCredit
@@ -1740,21 +1787,31 @@ function supplierPurchaseAggregates(filter) {
   const map = new Map();
   for (const row of rows) {
     const total = BigInt(row.totalAmount ?? 0);
+    const openingDebts = BigInt(row.openingDebtTotal ?? 0);
     const paid = BigInt(row.initialPaid ?? 0) + BigInt(row.laterPaid ?? 0);
     const returned = BigInt(row.returnedCredit ?? 0);
     const refundedToStore = refundedBySupplier.get(row.supplierId) ?? 0n;
-    map.set(row.supplierId, { purchaseCount: Number(row.purchaseCount ?? 0), total, paid, returned, refundedToStore, due: total - paid - returned + refundedToStore });
+    map.set(row.supplierId, {
+      totalRowCount: Number(row.totalRowCount ?? 0),
+      purchaseCount: Number(row.purchaseCount ?? 0),
+      total,
+      openingDebts,
+      paid,
+      returned,
+      refundedToStore,
+      due: total + openingDebts - paid - returned + refundedToStore,
+    });
   }
   for (const [supplierId, refundedToStore] of refundedBySupplier.entries()) {
     if (!map.has(supplierId)) {
-      map.set(supplierId, { purchaseCount: 0, total: 0n, paid: 0n, returned: 0n, refundedToStore, due: refundedToStore });
+      map.set(supplierId, { totalRowCount: 0, purchaseCount: 0, total: 0n, openingDebts: 0n, paid: 0n, returned: 0n, refundedToStore, due: refundedToStore });
     }
   }
   return map;
 }
 
 function serializeSupplierSummary(supplier, totals, currency, purchases, supplierRefunds = []) {
-  const t = totals ?? { purchaseCount: 0, total: 0n, paid: 0n, returned: 0n, refundedToStore: 0n, due: 0n };
+  const t = totals ?? { totalRowCount: 0, purchaseCount: 0, total: 0n, openingDebts: 0n, paid: 0n, returned: 0n, refundedToStore: 0n, due: 0n };
   const creditFromSupplier = t.due < 0n ? (-t.due).toString() : '0';
   const amountOwed = t.due > 0n ? t.due.toString() : '0';
   return {
@@ -1766,8 +1823,9 @@ function serializeSupplierSummary(supplier, totals, currency, purchases, supplie
     purchases,
     supplierRefunds,
     purchaseCount: t.purchaseCount,
-    purchasesComplete: purchases.length >= t.purchaseCount,
+    purchasesComplete: purchases.length >= (t.totalRowCount ?? t.purchaseCount),
     totalPurchased: t.total.toString(),
+    openingDebts: (t.openingDebts ?? 0n).toString(),
     totalPaid: t.paid.toString(),
     returnedCredit: t.returned.toString(),
     refundedToStore: (t.refundedToStore ?? 0n).toString(),
@@ -2115,7 +2173,7 @@ async function readJson(req, maxBytes = MAX_JSON_BODY_BYTES) {
   }
   const rawContentType = String(req.headers['content-type'] ?? '').trim().toLowerCase();
   if (rawContentType && !rawContentType.startsWith('application/json')) {
-    throw Object.assign(new Error('نوع البيانات غير مدعوم، يجب إرسال application/json'), { status: 415 });
+    throw Object.assign(new Error('صيغة البيانات غير صالحة. أعد المحاولة من داخل البرنامج.'), { status: 415 });
   }
   const raw = chunks.length ? Buffer.concat(chunks).toString('utf8') : '';
   try {
@@ -2257,7 +2315,7 @@ function saleJson(sale) {
   };
 }
 
-function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
+function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds, returnBounds = null) {
   const map = new Map();
   if (!saleIds || !saleIds.length) return map;
   const uniqueIds = [...new Set(saleIds)];
@@ -2267,12 +2325,33 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     FROM sale_items
     WHERE tenant_id = ? AND store_id = ? AND sale_id IN (${placeholders})
   `).all(tenantId, storeId, ...uniqueIds);
+
+  const hasStart = Boolean(returnBounds?.startIso);
+  const hasEnd = Boolean(returnBounds?.endExclusiveIso);
+  const retHeaderConds = ['tenant_id = ?', 'store_id = ?', `original_sale_id IN (${placeholders})`];
+  const retHeaderArgs = [tenantId, storeId, ...uniqueIds];
+  if (hasStart) { retHeaderConds.push("replace(created_at, ' ', 'T') >= ?"); retHeaderArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retHeaderConds.push("replace(created_at, ' ', 'T') < ?"); retHeaderArgs.push(returnBounds.endExclusiveIso); }
+
   const returnHeaderRows = rawDb.prepare(`
     SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS refund_total
     FROM customer_returns
-    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders})
+    WHERE ${retHeaderConds.join(' AND ')}
     GROUP BY original_sale_id
-  `).all(tenantId, storeId, ...uniqueIds);
+  `).all(...retHeaderArgs);
+
+  const laterReturnHeaderRows = hasEnd ? rawDb.prepare(`
+    SELECT original_sale_id, COALESCE(SUM(refund_amount), 0) AS later_refund_total
+    FROM customer_returns
+    WHERE tenant_id = ? AND store_id = ? AND original_sale_id IN (${placeholders}) AND replace(created_at, ' ', 'T') >= ?
+    GROUP BY original_sale_id
+  `).all(tenantId, storeId, ...uniqueIds, returnBounds.endExclusiveIso) : [];
+
+  const retItemConds = ['cri.tenant_id = ?', 'cr.store_id = ?', `cr.original_sale_id IN (${placeholders})`];
+  const retItemArgs = [tenantId, storeId, ...uniqueIds];
+  if (hasStart) { retItemConds.push("replace(cr.created_at, ' ', 'T') >= ?"); retItemArgs.push(returnBounds.startIso); }
+  if (hasEnd) { retItemConds.push("replace(cr.created_at, ' ', 'T') < ?"); retItemArgs.push(returnBounds.endExclusiveIso); }
+
   const returnItemRows = rawDb.prepare(`
     SELECT cr.original_sale_id, cri.original_sale_item_id,
       COALESCE(SUM(cri.quantity), 0) AS returned_qty,
@@ -2280,19 +2359,30 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
       COALESCE(SUM(cri.cost_amount), 0) AS returned_cost
     FROM customer_return_items cri
     INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+    WHERE ${retItemConds.join(' AND ')}
+    GROUP BY cr.original_sale_id, cri.original_sale_item_id
+  `).all(...retItemArgs);
+
+  const allTimeReturnItemRows = (hasStart || hasEnd) ? rawDb.prepare(`
+    SELECT cr.original_sale_id, cri.original_sale_item_id,
+      COALESCE(SUM(cri.quantity), 0) AS returned_qty
+    FROM customer_return_items cri
+    INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
     WHERE cri.tenant_id = ? AND cr.store_id = ? AND cr.original_sale_id IN (${placeholders})
     GROUP BY cr.original_sale_id, cri.original_sale_item_id
-  `).all(tenantId, storeId, ...uniqueIds);
+  `).all(tenantId, storeId, ...uniqueIds) : returnItemRows;
 
   for (const id of uniqueIds) {
     map.set(id, {
       soldQty: 0n,
       grossCogs: 0n,
       returnedAmount: 0n,
+      laterReturnedAmount: 0n,
       returnedQty: 0n,
       returnedCost: 0n,
       itemMap: new Map(),
       returnedByItemId: new Map(),
+      allTimeReturnedQtyByItemId: new Map(),
     });
   }
   for (const row of saleItemRows) {
@@ -2307,6 +2397,10 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     const entry = map.get(row.original_sale_id);
     if (entry) entry.returnedAmount += BigInt(row.refund_total ?? 0);
   }
+  for (const row of laterReturnHeaderRows) {
+    const entry = map.get(row.original_sale_id);
+    if (entry) entry.laterReturnedAmount += BigInt(row.later_refund_total ?? 0);
+  }
   for (const row of returnItemRows) {
     const entry = map.get(row.original_sale_id);
     if (!entry) continue;
@@ -2317,6 +2411,11 @@ function loadSaleReturnsAndCogs(rawDb, tenantId, storeId, saleIds) {
     entry.returnedCost += rCost;
     entry.returnedByItemId.set(row.original_sale_item_id, { qty: rQty, refund: rRefund, cost: rCost });
   }
+  for (const row of allTimeReturnItemRows) {
+    const entry = map.get(row.original_sale_id);
+    if (!entry) continue;
+    entry.allTimeReturnedQtyByItemId.set(row.original_sale_item_id, BigInt(row.returned_qty ?? 0));
+  }
   return map;
 }
 
@@ -2325,10 +2424,12 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     soldQty: sale.items.reduce((s, i) => s + BigInt(i.quantity ?? 0), 0n),
     grossCogs: 0n,
     returnedAmount: 0n,
+    laterReturnedAmount: 0n,
     returnedQty: 0n,
     returnedCost: 0n,
     itemMap: new Map(),
     returnedByItemId: new Map(),
+    allTimeReturnedQtyByItemId: new Map(),
   };
   const grossTotal = BigInt(sale.total.amount);
   const netTotal = grossTotal > m.returnedAmount ? grossTotal - m.returnedAmount : 0n;
@@ -2343,6 +2444,7 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     ...sale,
     originalTotal: sale.total,
     returnedAmount: toMoney(m.returnedAmount),
+    laterReturnedAmount: toMoney(m.laterReturnedAmount ?? 0n),
     netTotal: toMoney(netTotal),
     soldQuantity: m.soldQty.toString(),
     returnedQuantity: m.returnedQty.toString(),
@@ -2352,9 +2454,10 @@ function enrichSerializedSale(sale, metricsMap, currency, canViewCogs) {
     grossProfit: canViewCogs ? toMoney(grossProfit) : null,
     items: sale.items.map((item) => {
       const ret = m.returnedByItemId.get(item.id) ?? { qty: 0n, refund: 0n, cost: 0n };
+      const allTimeRetQty = m.allTimeReturnedQtyByItemId?.get(item.id) ?? ret.qty;
       const origItemCogs = m.itemMap.get(item.id)?.cogs ?? 0n;
       const itemQty = BigInt(item.quantity ?? 0);
-      const returnableQty = item.type === 'SALE' ? (itemQty > ret.qty ? itemQty - ret.qty : 0n) : 0n;
+      const returnableQty = item.type === 'SALE' ? (itemQty > allTimeRetQty ? itemQty - allTimeRetQty : 0n) : 0n;
       const netItemRevenue = BigInt(item.netRevenue.amount) - ret.refund;
       const netItemCogs = origItemCogs - ret.cost;
       return {
@@ -2553,6 +2656,7 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
 
   const totalLines = lineRows.length;
   let countedLines = 0;
+  let skippedLines = 0;
   let matchedLines = 0;
   let discrepancyLines = 0;
   let surplusLines = 0;
@@ -2586,9 +2690,16 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
     let varianceRetailMinor = 0n;
 
     if (isCommitted) {
-      varianceQty = line.committed_variance_qty === null || line.committed_variance_qty === undefined ? 0 : Number(line.committed_variance_qty);
-      varianceCostMinor = BigInt(line.committed_variance_cost ?? 0);
-      varianceRetailMinor = BigInt(varianceQty) * BigInt(line.retail_price ?? 0);
+      if (countedQty === null) {
+        skippedLines += 1;
+        varianceQty = null;
+        varianceCostMinor = 0n;
+        varianceRetailMinor = 0n;
+      } else {
+        varianceQty = line.committed_variance_qty === null || line.committed_variance_qty === undefined ? 0 : Number(line.committed_variance_qty);
+        varianceCostMinor = BigInt(line.committed_variance_cost ?? 0);
+        varianceRetailMinor = BigInt(varianceQty) * BigInt(line.retail_price ?? 0);
+      }
     } else if (countedQty !== null) {
       varianceQty = countedQty - effectiveExpectedQty;
       const costUnit = varianceQty > 0 ? effectiveSurplusWacMinor : liveWacMinor;
@@ -2658,6 +2769,7 @@ function loadStocktakeSessionDetail(ctx, sessionId, { includeBlindReview = false
       totalLines,
       countedLines,
       uncountedLines: totalLines - countedLines,
+      skippedLines: hideBlind ? null : skippedLines,
       matchedLines: hideBlind ? null : matchedLines,
       discrepancyLines: hideBlind ? null : discrepancyLines,
       surplusLines: hideBlind ? null : surplusLines,
@@ -2820,6 +2932,7 @@ async function profitLossReport(ctx, url) {
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ? AND je.source_type = 'SESSION_CLOSING'
+      AND COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'
       AND je.created_at >= ? AND je.created_at < ? AND a.account_code IN ('6095', '6090', '4010')
   `).get(ctx.tenantId, storeId, start, endExclusive);
   const expAggRows = rawDb.prepare(`
@@ -2884,9 +2997,16 @@ async function profitLossReport(ctx, url) {
     - BigInt(returnsAgg?.nonCashRefunds ?? 0);
   const directCashOutflow = directExpenseTotal;
   const monthlyCashOutflow = monthlyExpenseTotal;
-  const unpaid = await db.selectFrom('monthly_expense_actuals').select(['amount', 'paid_amount as paidAmount'])
-    .where('tenant_id', '=', ctx.tenantId).where('store_id', '=', storeId)
-    .where((eb) => eb.or([eb('year', '<', to.getUTCFullYear()), eb.and([eb('year', '=', to.getUTCFullYear()), eb('month', '<=', to.getUTCMonth() + 1)])])).execute();
+  const [fromYear, fromMonth] = fromStr.split('-').map(Number);
+  const [toYear, toMonth] = toStr.split('-').map(Number);
+  const fromYm = fromYear * 12 + fromMonth;
+  const toYm = toYear * 12 + toMonth;
+  const unpaid = rawDb.prepare(`
+    SELECT amount, paid_amount AS paidAmount
+    FROM monthly_expense_actuals
+    WHERE tenant_id = ? AND store_id = ?
+      AND (year * 12 + month) >= ? AND (year * 12 + month) <= ?
+  `).all(ctx.tenantId, storeId, fromYm, toYm);
   const pendingDue = unpaid.reduce((sum, item) => sum + BigInt(item.amount) - BigInt(item.paidAmount), 0n);
   const userRowsPl = rawDb.prepare('SELECT id, full_name, username FROM users WHERE tenant_id = ?').all(ctx.tenantId);
   const userMapPl = new Map(userRowsPl.map((u) => [u.id, u.full_name || u.username]));
@@ -2949,6 +3069,7 @@ async function profitLossReport(ctx, url) {
       expenseDate: row.expense_date,
       recordedAt: row.recorded_at,
       type: isMonthly ? 'MONTHLY' : 'DAILY',
+      obligationType: isMonthly ? (row.category_name || 'التزام شهري') : null,
       categoryName: isMonthly ? row.obligation_name : row.category_name,
       paymentMethod: row.payment_method,
       notes: row.notes || row.reference_number || '',
@@ -2996,29 +3117,53 @@ async function profitLossReport(ctx, url) {
       AND replace(COALESCE(refunded_at, created_at), ' ', 'T') < ?
   `).get(ctx.tenantId, storeId, start, endExclusive);
   const totalSupplierRefunded = BigInt(supRefundRow?.total_refunded ?? 0);
+  const priorCashRow = rawDb.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS cash_before
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.tenant_id = ? AND je.store_id = ?
+      AND a.account_code IN ('1010', '1015', '1020')
+      AND (
+        (je.idempotency_key LIKE 'opening-balance:%' AND je.entry_date < ?)
+        OR (COALESCE(je.idempotency_key, '') NOT LIKE 'opening-balance:%' AND je.created_at < ?)
+      )
+  `).get(ctx.tenantId, storeId, fromStr, start);
   const openingCashRow = rawDb.prepare(`
     SELECT COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS cash_in
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
     WHERE je.tenant_id = ? AND je.store_id = ?
-      AND je.idempotency_key LIKE 'opening-balance:%'
+      AND (
+        (je.idempotency_key LIKE 'opening-balance:%' AND je.entry_date >= ? AND je.entry_date <= ?)
+        OR (je.idempotency_key LIKE 'shift-open:%' AND je.created_at >= ? AND je.created_at < ?)
+      )
       AND a.account_code IN ('1010', '1015', '1020')
-      AND je.entry_date >= ? AND je.entry_date <= ?
-  `).get(ctx.tenantId, storeId, fromStr, toStr);
-  const openingCashIn = BigInt(openingCashRow?.cash_in ?? 0);
+  `).get(ctx.tenantId, storeId, fromStr, toStr, start, endExclusive);
+  const openingCashIn = BigInt(priorCashRow?.cash_before ?? 0) + BigInt(openingCashRow?.cash_in ?? 0);
   const netCollections = cashSales + electronicSales;
   const totalCashOutflows = directCashOutflow + monthlyCashOutflow + totalSupplierPaid;
   const netCashRemaining = netCollections + totalSupplierRefunded + openingCashIn - totalCashOutflows - shiftCashVarianceLoss;
 
-  const offsetParam = Number.parseInt(url.searchParams.get('offset') ?? '0', 10);
-  const limitParam = Number.parseInt(url.searchParams.get('limit') ?? '100', 10);
-  const offset = Number.isFinite(offsetParam) && offsetParam > 0 ? Math.min(offsetParam, 100_000_000) : 0;
-  const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : 100;
+  const parseNonNegOffset = (raw) => {
+    const n = Number.parseInt(raw ?? '0', 10);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 100_000_000) : 0;
+  };
+  const parsePageLimit = (raw) => {
+    const n = Number.parseInt(raw ?? '100', 10);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 100;
+  };
+  const legacyOffset = parseNonNegOffset(url.searchParams.get('offset'));
+  const legacyLimit = parsePageLimit(url.searchParams.get('limit'));
+  const expenseOffset = url.searchParams.has('expenseOffset') ? parseNonNegOffset(url.searchParams.get('expenseOffset')) : legacyOffset;
+  const expenseLimit = url.searchParams.has('expenseLimit') ? parsePageLimit(url.searchParams.get('expenseLimit')) : legacyLimit;
+  const supplierOffset = url.searchParams.has('supplierOffset') ? parseNonNegOffset(url.searchParams.get('supplierOffset')) : legacyOffset;
+  const supplierLimit = url.searchParams.has('supplierLimit') ? parsePageLimit(url.searchParams.get('supplierLimit')) : legacyLimit;
   const expenseItemsTotal = expenseItems.length;
   const supplierPaymentsTotal = supplierPaymentItems.length;
-  const pagedExpenseItems = expenseItems.slice(offset, offset + limit);
-  const pagedSupplierPaymentItems = supplierPaymentItems.slice(offset, offset + limit);
+  const pagedExpenseItems = expenseItems.slice(expenseOffset, expenseOffset + expenseLimit);
+  const pagedSupplierPaymentItems = supplierPaymentItems.slice(supplierOffset, supplierOffset + supplierLimit);
 
   return { storeId, from: fromStr, to: toStr, currency: tenant.currency, missingMonthlyActuals,
     profitLoss: {
@@ -3047,12 +3192,16 @@ async function profitLossReport(ctx, url) {
       items: pagedSupplierPaymentItems,
     },
     pagination: {
-      offset,
-      limit,
+      offset: expenseOffset,
+      limit: expenseLimit,
+      expenseOffset,
+      expenseLimit,
+      supplierOffset,
+      supplierLimit,
       expenseItemsTotal,
       supplierPaymentsTotal,
-      hasMoreExpenses: offset + limit < expenseItemsTotal,
-      hasMoreSupplierPayments: offset + limit < supplierPaymentsTotal,
+      hasMoreExpenses: expenseOffset + expenseLimit < expenseItemsTotal,
+      hasMoreSupplierPayments: supplierOffset + supplierLimit < supplierPaymentsTotal,
     },
     cashPosition: {
       totalCollections: money(netCollections),
@@ -3254,6 +3403,26 @@ async function copyFileAtomic(sourcePath, destinationPath) {
   }
 }
 
+function formatMirrorSyncErrorAr(error) {
+  const code = typeof error?.code === 'string' ? error.code.toUpperCase() : '';
+  if (code === 'EACCES' || code === 'EPERM') {
+    return 'لا توجد صلاحية للكتابة في المجلد الخارجي. اختر مجلدًا آخر وحاول مرة أخرى.';
+  }
+  if (code === 'ENOSPC') {
+    return 'لا توجد مساحة كافية في القرص الخارجي. أفرغ مساحة وحاول مرة أخرى.';
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EEXIST') {
+    return 'المجلد الخارجي غير صالح أو غير متصل. تأكد من المسار وحاول مرة أخرى.';
+  }
+  if (code === 'EROFS') {
+    return 'القرص الخارجي للقراءة فقط. اختر قرصًا أو مجلدًا آخر.';
+  }
+  if (code === 'EBUSY' || code === 'EMFILE') {
+    return 'المجلد الخارجي مشغول حاليًا. انتظر لحظة وحاول مرة أخرى.';
+  }
+  return 'تعذر النسخ إلى المجلد الخارجي. تأكد من توصيل القرص والمساحة المتاحة وحاول مرة أخرى.';
+}
+
 async function syncDailyBackupToMirror(sourceDailyPath, dailyFilename, currentSettings = null) {
   const settings = currentSettings ?? await readBackupSettings();
   const mirrorDir = settings.mirrorPath?.trim();
@@ -3297,10 +3466,11 @@ async function syncDailyBackupToMirror(sourceDailyPath, dailyFilename, currentSe
     await writeBackupSettings(next).catch(() => undefined);
     return { status: 'OK', lastMirrorAt: next.lastMirrorAt, lastMirrorError: null, connected: true };
   } catch (error) {
+    console.error('[RetailOS Backup] Mirror sync failed:', error instanceof Error ? error.message : String(error));
     const next = {
       ...settings,
       lastMirrorStatus: 'ERROR',
-      lastMirrorError: error instanceof Error ? error.message : 'تعذر النسخ إلى المجلد الخارجي',
+      lastMirrorError: formatMirrorSyncErrorAr(error),
     };
     await writeBackupSettings(next).catch(() => undefined);
     return { status: 'ERROR', lastMirrorAt: next.lastMirrorAt, lastMirrorError: next.lastMirrorError, connected: false };
@@ -3502,20 +3672,23 @@ async function topProductsReport(ctx, url) {
     INNER JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id AND s.store_id = si.store_id
     INNER JOIN products p ON p.id = si.product_id AND p.tenant_id = si.tenant_id
     LEFT JOIN (
-      SELECT original_sale_item_id,
-        SUM(quantity) AS ret_qty,
-        SUM(refund_amount) AS ret_amt,
-        SUM(cost_amount) AS ret_cost
-      FROM customer_return_items
-      WHERE tenant_id = ?
-      GROUP BY original_sale_item_id
+      SELECT cri.original_sale_item_id,
+        SUM(cri.quantity) AS ret_qty,
+        SUM(cri.refund_amount) AS ret_amt,
+        SUM(cri.cost_amount) AS ret_cost
+      FROM customer_return_items cri
+      INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+      WHERE cri.tenant_id = ? AND cr.store_id = ?
+        AND (? IS NULL OR cr.created_at >= ?)
+        AND (? IS NULL OR cr.created_at < ?)
+      GROUP BY cri.original_sale_item_id
     ) ri ON ri.original_sale_item_id = si.id
     WHERE si.tenant_id = ? AND si.store_id = ? AND s.status = 'COMPLETED'
       AND (? IS NULL OR s.created_at >= ?)
       AND (? IS NULL OR s.created_at < ?)
     GROUP BY p.id, p.name, p.sku
     HAVING unitsSold > 0
-  `).all(ctx.tenantId, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const products = result.map((row) => {
     const revMinor = BigInt(row.netRevenue ?? 0);
     const cogsMinor = BigInt(row.netCogs ?? 0);
@@ -3557,7 +3730,14 @@ async function topProductsReport(ctx, url) {
            COALESCE(p.name, spi.product_name) AS productName,
            COALESCE(p.sku, spi.sku) AS productSku,
            SUM(spi.quantity) AS unitsOrdered,
-           SUM(COALESCE((SELECT SUM(sri.quantity) FROM supplier_return_items sri WHERE sri.tenant_id = spi.tenant_id AND sri.purchase_item_id = spi.id), 0)) AS returnedToSupplier,
+           SUM(COALESCE((
+             SELECT SUM(sri.quantity)
+             FROM supplier_return_items sri
+             INNER JOIN supplier_returns sr ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id
+             WHERE sri.tenant_id = spi.tenant_id AND sri.purchase_item_id = spi.id
+               AND (? IS NULL OR sr.created_at >= ?)
+               AND (? IS NULL OR sr.created_at < ?)
+           ), 0)) AS returnedToSupplier,
            SUM(spi.quantity * spi.unit_cost) AS totalPurchaseCost,
            COUNT(DISTINCT sp.id) AS purchaseInvoiceCount
     FROM supplier_purchase_items spi
@@ -3565,11 +3745,12 @@ async function topProductsReport(ctx, url) {
     LEFT JOIN product_variants pv ON pv.id = spi.variant_id AND pv.tenant_id = spi.tenant_id
     LEFT JOIN products p ON p.id = pv.product_id AND p.tenant_id = spi.tenant_id
     WHERE spi.tenant_id = ? AND spi.store_id = ?
+      AND COALESCE(sp.entry_kind, 'PURCHASE') != 'OPENING_DEBT'
       AND (? IS NULL OR replace(COALESCE(sp.purchased_at, sp.created_at), ' ', 'T') >= ?)
       AND (? IS NULL OR replace(COALESCE(sp.purchased_at, sp.created_at), ' ', 'T') < ?)
     GROUP BY COALESCE(p.id, spi.variant_id), COALESCE(p.name, spi.product_name), COALESCE(p.sku, spi.sku)
     HAVING unitsOrdered > 0
-  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const mostPurchasedProducts = purchasedRows.map((row) => {
     const ordered = BigInt(row.unitsOrdered ?? 0);
     const returned = BigInt(row.returnedToSupplier ?? 0);
@@ -3592,26 +3773,29 @@ async function topProductsReport(ctx, url) {
 
   // Variant / Size / Color breakdown
   const variantRows = rawDb.prepare(`
-    SELECT si.variant_id AS variantId, si.product_name AS itemLabel, si.sku AS sku, si.variant_attributes_json AS attrsJson, p.name AS productName, p.options_json AS optionsJson,
+    SELECT si.variant_id AS variantId, MAX(si.product_name) AS itemLabel, MAX(si.sku) AS sku, MAX(si.variant_attributes_json) AS attrsJson, MAX(p.name) AS productName, MAX(p.options_json) AS optionsJson,
       SUM(si.quantity - COALESCE(ri.ret_qty, 0)) AS unitsSold,
       SUM(si.net_revenue - COALESCE(ri.ret_amt, 0)) AS netRevenue
     FROM sale_items si
     INNER JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id AND s.store_id = si.store_id
     INNER JOIN products p ON p.id = si.product_id AND p.tenant_id = si.tenant_id
     LEFT JOIN (
-      SELECT original_sale_item_id,
-        SUM(quantity) AS ret_qty,
-        SUM(refund_amount) AS ret_amt
-      FROM customer_return_items
-      WHERE tenant_id = ?
-      GROUP BY original_sale_item_id
+      SELECT cri.original_sale_item_id,
+        SUM(cri.quantity) AS ret_qty,
+        SUM(cri.refund_amount) AS ret_amt
+      FROM customer_return_items cri
+      INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id
+      WHERE cri.tenant_id = ? AND cr.store_id = ?
+        AND (? IS NULL OR cr.created_at >= ?)
+        AND (? IS NULL OR cr.created_at < ?)
+      GROUP BY cri.original_sale_item_id
     ) ri ON ri.original_sale_item_id = si.id
     WHERE si.tenant_id = ? AND si.store_id = ? AND s.status = 'COMPLETED'
       AND (? IS NULL OR s.created_at >= ?)
       AND (? IS NULL OR s.created_at < ?)
-    GROUP BY si.variant_id, si.product_name, si.sku, si.variant_attributes_json, p.name, p.options_json
+    GROUP BY si.variant_id
     HAVING unitsSold > 0
-  `).all(ctx.tenantId, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
+  `).all(ctx.tenantId, storeId, start, start, endExclusive, endExclusive, ctx.tenantId, storeId, start, start, endExclusive, endExclusive);
   const sizeCounter = new Map();
   const colorCounter = new Map();
   let totalVariantUnits = 0n;
@@ -3640,7 +3824,9 @@ async function topProductsReport(ctx, url) {
       unitsSold: qty.toString(),
       netRevenue: moneyJson(Money.fromMinor(BigInt(row.netRevenue ?? 0), tenant.currency)),
     };
-  }).sort((a, b) => BigInt(b.unitsSold) > BigInt(a.unitsSold) ? 1 : -1).slice(0, 15);
+  }).sort((a, b) => BigInt(b.unitsSold) > BigInt(a.unitsSold) ? 1 : -1);
+  const totalVariantsCount = topVariants.length;
+  const slicedTopVariants = topVariants.slice(0, 15);
 
   const topSizes = [...sizeCounter.entries()]
     .map(([size, count]) => ({ size, unitsSold: count.toString(), sharePercent: totalVariantUnits > 0n ? Number((count * 100n) / totalVariantUnits) : 0 }))
@@ -3655,9 +3841,13 @@ async function topProductsReport(ctx, url) {
     topByRevenue: byRevenue[0] ?? null,
     topByProfit: byProfit[0] ?? null,
     products: byUnits.slice(0, 20),
+    soldProductIds: byUnits.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id),
+    totalSoldProductsCount: byUnits.length,
     mostPurchasedProducts: mostPurchasedProducts.slice(0, 20),
+    totalPurchasedProductsCount: mostPurchasedProducts.length,
     topPurchasedByUnits: mostPurchasedProducts[0] ?? null,
-    topVariants,
+    topVariants: slicedTopVariants,
+    totalVariantsCount,
     topSizes,
     topColors,
   };
@@ -3678,14 +3868,34 @@ async function purchaseSupplierReport(ctx, url) {
   if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 });
   const rows = database.getRawDatabase().prepare(`
     SELECT s.id AS supplierId, s.name AS supplierName, COUNT(p.id) AS invoiceCount, SUM(p.total_amount) AS totalAmount,
-      SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((SELECT SUM(pay.amount) FROM supplier_payments pay WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL), 0)) AS paidAmount,
-      SUM(COALESCE((SELECT SUM(sr.credit_amount) FROM supplier_returns sr WHERE sr.tenant_id = p.tenant_id AND sr.purchase_id = p.id), 0)) AS returnedCredit,
+      SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((
+        SELECT SUM(pay.amount)
+        FROM supplier_payments pay
+        WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL
+          AND replace(COALESCE(pay.paid_at, pay.created_at), ' ', 'T') >= ?
+          AND replace(COALESCE(pay.paid_at, pay.created_at), ' ', 'T') < ?
+      ), 0)) AS paidAmount,
+      SUM(COALESCE((
+        SELECT SUM(sr.credit_amount)
+        FROM supplier_returns sr
+        WHERE sr.tenant_id = p.tenant_id AND sr.purchase_id = p.id
+          AND replace(sr.created_at, ' ', 'T') >= ?
+          AND replace(sr.created_at, ' ', 'T') < ?
+      ), 0)) AS returnedCredit,
       SUM(COALESCE((SELECT SUM(spi.quantity) FROM supplier_purchase_items spi WHERE spi.tenant_id = p.tenant_id AND spi.purchase_id = p.id), 0)) AS unitsOrdered
     FROM supplier_purchases p
     INNER JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
-    WHERE p.tenant_id = ? AND p.store_id = ? AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') >= ? AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') < ?
+    WHERE p.tenant_id = ? AND p.store_id = ?
+      AND COALESCE(p.entry_kind, 'PURCHASE') != 'OPENING_DEBT'
+      AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') >= ?
+      AND replace(COALESCE(p.purchased_at, p.created_at), ' ', 'T') < ?
     GROUP BY s.id, s.name
-  `).all(ctx.tenantId, storeId, bounds.startIso, bounds.endExclusiveIso);
+  `).all(
+    bounds.startIso, bounds.endExclusiveIso,
+    bounds.startIso, bounds.endExclusiveIso,
+    ctx.tenantId, storeId,
+    bounds.startIso, bounds.endExclusiveIso,
+  );
   const refundRows = database.getRawDatabase().prepare(`
     SELECT supplier_id AS supplierId, COALESCE(SUM(amount), 0) AS refundedAmount
     FROM supplier_refunds
@@ -3695,12 +3905,42 @@ async function purchaseSupplierReport(ctx, url) {
     GROUP BY supplier_id
   `).all(ctx.tenantId, storeId, bounds.startIso, bounds.endExclusiveIso);
   const refundedMap = new Map(refundRows.map((r) => [r.supplierId, BigInt(r.refundedAmount ?? 0)]));
+  const openingDebtRows = database.getRawDatabase().prepare(`
+    SELECT s.id AS supplierId, s.name AS supplierName,
+      COALESCE(SUM(p.total_amount), 0) AS totalDebt,
+      COALESCE(SUM(${unrepresentedInitialPaidSql('p')} + COALESCE((
+        SELECT SUM(pay.amount)
+        FROM supplier_payments pay
+        WHERE pay.tenant_id = p.tenant_id AND pay.purchase_id = p.id AND pay.deleted_at IS NULL
+      ), 0)), 0) AS paidDebt
+    FROM supplier_purchases p
+    INNER JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+    WHERE p.tenant_id = ? AND p.store_id = ?
+      AND COALESCE(p.entry_kind, 'PURCHASE') = 'OPENING_DEBT'
+    GROUP BY s.id, s.name
+  `).all(ctx.tenantId, storeId);
+  const openingDebtMap = new Map();
+  const openingDebtItems = [];
+  let totalOpeningDebtMinor = 0n;
+  for (const od of openingDebtRows) {
+    const remainingDebt = BigInt(od.totalDebt ?? 0) - BigInt(od.paidDebt ?? 0);
+    if (remainingDebt <= 0n) continue;
+    openingDebtMap.set(od.supplierId, remainingDebt);
+    totalOpeningDebtMinor += remainingDebt;
+    openingDebtItems.push({
+      id: od.supplierId,
+      name: od.supplierName,
+      remainingAmount: moneyJson(Money.fromMinor(remainingDebt, tenant.currency)),
+    });
+  }
   const suppliers = rows.map((row) => {
     const totalMinor = BigInt(row.totalAmount ?? 0);
     const paidMinor = BigInt(row.paidAmount ?? 0);
     const creditMinor = BigInt(row.returnedCredit ?? 0);
     const refundedMinor = refundedMap.get(row.supplierId) ?? 0n;
+    const openingDebtMinor = openingDebtMap.get(row.supplierId) ?? 0n;
     const remainingMinor = totalMinor - paidMinor - creditMinor + refundedMinor;
+    const totalBalanceWithOpeningDebtMinor = remainingMinor + openingDebtMinor;
     return {
       id: row.supplierId,
       name: row.supplierName,
@@ -3710,13 +3950,24 @@ async function purchaseSupplierReport(ctx, url) {
       paidAmount: moneyJson(Money.fromMinor(paidMinor, tenant.currency)),
       returnedCredit: moneyJson(Money.fromMinor(creditMinor, tenant.currency)),
       refundedToStore: moneyJson(Money.fromMinor(refundedMinor, tenant.currency)),
+      openingDebt: moneyJson(Money.fromMinor(openingDebtMinor, tenant.currency)),
       creditFromSupplier: moneyJson(Money.fromMinor(remainingMinor < 0n ? -remainingMinor : 0n, tenant.currency)),
       balanceDue: moneyJson(Money.fromMinor(remainingMinor, tenant.currency)),
+      totalBalanceDue: moneyJson(Money.fromMinor(totalBalanceWithOpeningDebtMinor, tenant.currency)),
     };
   });
   const bySpend = [...suppliers].sort((a, b) => BigInt(a.totalAmount.amount) === BigInt(b.totalAmount.amount) ? a.name.localeCompare(b.name) : BigInt(a.totalAmount.amount) > BigInt(b.totalAmount.amount) ? -1 : 1);
   const byInvoices = [...suppliers].sort((a, b) => Number(b.invoiceCount) - Number(a.invoiceCount) || a.name.localeCompare(b.name));
-  return { range: { from: fromValue, to: toValue }, topBySpend: bySpend[0] ?? null, topByInvoices: byInvoices[0] ?? null, suppliers: bySpend };
+  return {
+    range: { from: fromValue, to: toValue },
+    topBySpend: bySpend[0] ?? null,
+    topByInvoices: byInvoices[0] ?? null,
+    suppliers: bySpend,
+    openingDebts: {
+      total: moneyJson(Money.fromMinor(totalOpeningDebtMinor, tenant.currency)),
+      suppliers: openingDebtItems,
+    },
+  };
 }
 
 async function financialMapReport(ctx, url) {
@@ -3788,7 +4039,7 @@ async function financialMapReport(ctx, url) {
     WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
   `;
   const salesParams = [ctx.tenantId, storeId, ctx.tenantId, ctx.tenantId, storeId];
-  if (bounds) { salesSql += ` AND s.created_at >= ? AND s.created_at < ?`; salesParams.push(bounds.startIso, bounds.endExclusiveIso); }
+  if (bounds) { salesSql += ` AND replace(s.created_at, ' ', 'T') >= ? AND replace(s.created_at, ' ', 'T') < ?`; salesParams.push(bounds.startIso, bounds.endExclusiveIso); }
   salesSql += ` ORDER BY s.created_at ASC`;
   const salesRows = rawDb.prepare(salesSql).all(...salesParams);
 
@@ -3909,9 +4160,9 @@ async function financialMapReport(ctx, url) {
   invAdjSql += ` GROUP BY je.id ORDER BY je.created_at ASC`;
   const invAdjRows = rawDb.prepare(invAdjSql).all(...invAdjParams);
 
-  // 8. Drawer Shift-Close Adjustments (Account 1010 / source_type='SESSION_CLOSING')
+  // 8. Drawer Shift-Close & Shift-Open Adjustments (Account 1010 / source_type='SESSION_CLOSING')
   let shiftCloseSql = `
-    SELECT je.id, je.entry_number, je.created_at, je.created_by_user_id, MAX(jl.memo) AS memo,
+    SELECT je.id, je.entry_number, je.idempotency_key, je.created_at, je.created_by_user_id, MAX(jl.memo) AS memo,
       SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END) AS cash_delta
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
@@ -3958,7 +4209,9 @@ async function financialMapReport(ctx, url) {
     FROM journal_entries je
     INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
     INNER JOIN accounts a ON a.id = jl.account_id
-    WHERE je.tenant_id = ? AND je.store_id = ? AND je.idempotency_key LIKE 'opening-balance:%'
+    WHERE je.tenant_id = ? AND je.store_id = ?
+      AND (je.idempotency_key LIKE 'opening-balance:%'
+        OR (je.idempotency_key LIKE 'shift-open:%' AND je.source_type = 'OPENING_BALANCE'))
   `;
   const openingParams = [ctx.tenantId, storeId];
   if (from && to) { openingSql += ` AND je.entry_date >= ? AND je.entry_date <= ?`; openingParams.push(from, to); }
@@ -3999,6 +4252,7 @@ async function financialMapReport(ctx, url) {
       timestamp: toIsoTimestamp(b.created_at),
       sortOrder: 2,
       type: 'SUPPLIER_PURCHASE',
+      isOpeningDebt,
       category: isOpeningDebt ? 'مديونية افتتاحية لتاجر' : 'فاتورة شراء',
       title: isOpeningDebt ? `مديونية افتتاحية #${invRef} بقيمة ${formattedBill}` : `فاتورة بضاعة #${invRef} بقيمة ${formattedBill}`,
       reference: b.invoice_number,
@@ -4047,10 +4301,29 @@ async function financialMapReport(ctx, url) {
     });
   }
 
+  let supRetVarPerIdSql = `
+    SELECT je.source_id AS sourceId,
+      COALESCE(SUM(CASE WHEN jl.entry_type = 'DEBIT' THEN jl.amount ELSE -jl.amount END), 0) AS netMinor
+    FROM journal_entries je
+    INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    INNER JOIN accounts a ON a.id = jl.account_id
+    WHERE je.tenant_id = ? AND je.store_id = ? AND je.source_type = 'SUPPLIER_RETURN' AND a.account_code = '5090'
+  `;
+  const supRetVarPerIdParams = [ctx.tenantId, storeId];
+  if (bounds) { supRetVarPerIdSql += ` AND je.created_at >= ? AND je.created_at < ?`; supRetVarPerIdParams.push(bounds.startIso, bounds.endExclusiveIso); }
+  supRetVarPerIdSql += ` GROUP BY je.source_id`;
+  const supRetVarById = new Map(
+    rawDb.prepare(supRetVarPerIdSql).all(...supRetVarPerIdParams).map((r) => [r.sourceId, BigInt(r.netMinor ?? 0)]),
+  );
+  let attributedSupRetVarMinor = 0n;
+
   for (const sr of supRetRows) {
     const creditAmt = BigInt(sr.credit_amount ?? 0);
     const formattedCredit = `${Money.fromMinor(creditAmt, currency).toDecimalString()} ${currency}`;
     const invRef = sr.invoice_number || '';
+    const varLoss = supRetVarById.get(sr.id) ?? 0n;
+    attributedSupRetVarMinor += varLoss;
+    const profitImpactMinor = -varLoss;
     timeline.push({
       id: sr.id,
       timestamp: toIsoTimestamp(sr.created_at),
@@ -4063,8 +4336,26 @@ async function financialMapReport(ctx, url) {
       actor: userMap.get(sr.created_by_user_id) || 'المسؤول',
       amountIn: '0',
       amountOut: '0',
-      profitImpact: '0',
+      profitImpact: profitImpactMinor.toString(),
       details: `تخفيض حساب التاجر عن فاتورة #${invRef} بقيمة ${formattedCredit} (إشعار خصم حساب غير نقدي)`,
+    });
+  }
+  const unattributedSupRetVarMinor = supplierReturnVarianceMinor - attributedSupRetVarMinor;
+  if (unattributedSupRetVarMinor !== 0n) {
+    timeline.push({
+      id: `sup-ret-var-residual:${from || 'all'}:${to || 'all'}`,
+      timestamp: bounds ? bounds.startIso : new Date().toISOString(),
+      sortOrder: 4,
+      type: 'SUPPLIER_RETURN',
+      category: 'فروق تكلفة مرتجع مورد',
+      title: 'تسوية فرق تكلفة مرتجع مورد (5090)',
+      reference: '5090',
+      party: 'المخزون',
+      actor: 'النظام',
+      amountIn: '0',
+      amountOut: '0',
+      profitImpact: (-unattributedSupRetVarMinor).toString(),
+      details: 'فرق التقييم المحاسبي لمرتجعات الموردين خلال الفترة',
     });
   }
 
@@ -4146,22 +4437,26 @@ async function financialMapReport(ctx, url) {
     const delta = BigInt(sc.cash_delta ?? 0);
     if (delta === 0n) continue;
     const isSurplus = delta > 0n;
+    const isOpeningFloatAdjustment = String(sc.idempotency_key ?? '').startsWith('shift-open:');
     const absAmt = isSurplus ? delta : -delta;
-    const label = String(sc.memo ?? '').split(' — ')[0] || (isSurplus ? 'فائض درج النقدية' : 'عجز درج النقدية');
+    const label = String(sc.memo ?? '').split(' — ')[0] || (isOpeningFloatAdjustment ? 'تسوية عهدة فتح شيفت' : (isSurplus ? 'فائض درج النقدية' : 'عجز درج النقدية'));
     timeline.push({
       id: sc.id,
       timestamp: toIsoTimestamp(sc.created_at),
       sortOrder: 8,
       type: 'SHIFT_CASH_ADJUSTMENT',
-      category: isSurplus ? 'فائض درج' : 'عجز درج',
+      isOpeningFloatAdjustment,
+      category: isOpeningFloatAdjustment ? 'تعديل عهدة فتح شيفت' : (isSurplus ? 'فائض درج' : 'عجز درج'),
       title: label,
       reference: sc.entry_number,
-      party: 'درج النقدية',
+      party: isOpeningFloatAdjustment ? 'رأس المال / الدرج' : 'درج النقدية',
       actor: userMap.get(sc.created_by_user_id) || 'المسؤول',
       amountIn: isSurplus ? absAmt.toString() : '0',
       amountOut: isSurplus ? '0' : absAmt.toString(),
-      profitImpact: delta.toString(),
-      details: `تسوية درج النقدية عند التقفيل (${isSurplus ? 'فائض نقدي +' : 'عجز نقدي -'} ${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency})`,
+      profitImpact: isOpeningFloatAdjustment ? '0' : delta.toString(),
+      details: isOpeningFloatAdjustment
+        ? `تسوية رصيد افتتاحي للدرج مقابل رأس المال (${isSurplus ? '+' : '-'}${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency} — لا يؤثر على الأرباح)`
+        : `تسوية درج النقدية عند التقفيل (${isSurplus ? 'فائض نقدي +' : 'عجز نقدي -'} ${Money.fromMinor(absAmt, currency).toDecimalString()} ${currency})`,
     });
   }
 
@@ -4190,7 +4485,9 @@ async function financialMapReport(ctx, url) {
     if (cashIn === 0n) continue;
     timeline.push({
       id: ob.id,
-      timestamp: `${ob.entry_date}T00:00:00.000Z`,
+      timestamp: /^\d{4}-\d{2}-\d{2}$/.test(String(ob.entry_date ?? ''))
+        ? new Date(timeZoneStartOfDayUtcMs(ob.entry_date, fmTz)).toISOString()
+        : toIsoTimestamp(ob.created_at),
       sortOrder: 0,
       type: 'OPENING_BALANCE',
       category: 'رصيد افتتاحي',
@@ -4236,6 +4533,7 @@ async function financialMapReport(ctx, url) {
   let totalSalesMinor = 0n;
   let grossCogsOfSalesMinor = 0n;
   let totalPurchasesBilledMinor = 0n;
+  let totalOpeningDebtMinor = 0n;
   let totalSupplierPaidMinor = 0n;
   let totalSupplierRefundedMinor = 0n;
   let totalOpeningCashMinor = 0n;
@@ -4257,7 +4555,11 @@ async function financialMapReport(ctx, url) {
       totalSalesMinor += inAmt;
       grossCogsOfSalesMinor += BigInt(item.cogsAmount ?? 0);
     } else if (item.type === 'SUPPLIER_PURCHASE') {
-      totalPurchasesBilledMinor += BigInt(item.billAmount ?? 0);
+      if (item.isOpeningDebt) {
+        totalOpeningDebtMinor += BigInt(item.billAmount ?? 0);
+      } else {
+        totalPurchasesBilledMinor += BigInt(item.billAmount ?? 0);
+      }
     } else if (item.type === 'SUPPLIER_PAYMENT') {
       totalSupplierPaidMinor += outAmt - inAmt;
     } else if (item.type === 'SUPPLIER_REFUND') {
@@ -4272,7 +4574,11 @@ async function financialMapReport(ctx, url) {
     } else if (item.type === 'INVENTORY_EVENT') {
       totalInvAdjustmentLossMinor += BigInt(item.nonCashCostImpact ?? 0);
     } else if (item.type === 'SHIFT_CASH_ADJUSTMENT') {
-      totalShiftCashVarianceMinor += inAmt - outAmt;
+      if (item.isOpeningFloatAdjustment) {
+        totalOpeningCashMinor += inAmt - outAmt;
+      } else {
+        totalShiftCashVarianceMinor += inAmt - outAmt;
+      }
     }
 
     item.runningCash = runningCashMinor.toString();
@@ -4306,6 +4612,7 @@ async function financialMapReport(ctx, url) {
       totalCogs: totalCogsMinor.toString(),
       totalGrossProfit: netGrossProfitMinor.toString(),
       totalPurchasesBilled: totalPurchasesBilledMinor.toString(),
+      openingDebts: totalOpeningDebtMinor.toString(),
       totalSupplierPaid: totalSupplierPaidMinor.toString(),
       totalSupplierRefunded: totalSupplierRefundedMinor.toString(),
       openingCashIn: totalOpeningCashMinor.toString(),
@@ -4476,9 +4783,10 @@ async function growthForecastReport(ctx, url) {
   const currency = tenant.currency;
 
   const rawDb = database.getRawDatabase();
+  const safeTz = resolveValidTimeZone(companyConfig.timezone);
   const now = new Date();
-  const realCurrentYear = now.getUTCFullYear();
-  const realCurrentMonth = now.getUTCMonth() + 1;
+  const todayTzStr = businessDateInTimeZone(now, safeTz);
+  const [realCurrentYear, realCurrentMonth, realCurrentDay] = todayTzStr.split('-').map(Number);
 
   const paramYear = Number.parseInt(url.searchParams.get('year') ?? '', 10);
   const paramMonth = Number.parseInt(url.searchParams.get('month') ?? '', 10);
@@ -4486,41 +4794,94 @@ async function growthForecastReport(ctx, url) {
   const currentMonth = (!Number.isNaN(paramMonth) && paramMonth >= 1 && paramMonth <= 12) ? paramMonth : realCurrentMonth;
 
   const isRealCurrentMonth = (currentYear === realCurrentYear && currentMonth === realCurrentMonth);
-  const currentDay = isRealCurrentMonth ? now.getUTCDate() : new Date(currentYear, currentMonth, 0).getDate();
-  const daysInCurrentMonth = new Date(currentYear, currentMonth, 0).getDate();
+  const daysInCurrentMonth = new Date(Date.UTC(currentYear, currentMonth, 0)).getUTCDate();
+  const currentDay = isRealCurrentMonth ? realCurrentDay : daysInCurrentMonth;
 
-  const prevMonthDate = new Date(Date.UTC(currentYear, currentMonth - 2, 1));
-  const prevYear = prevMonthDate.getUTCFullYear();
-  const prevMonth = prevMonthDate.getUTCMonth() + 1;
-  const daysInPrevMonth = new Date(prevYear, prevMonth, 0).getDate();
+  const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
+  const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
+  const daysInPrevMonth = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
 
   const curPrefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}`;
   const prevPrefix = `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
+
+  const monthIsoBounds = (year, month) => {
+    const startStr = `${year}-${String(month).padStart(2, '0')}-01`;
+    const nextY = month === 12 ? year + 1 : year;
+    const nextM = month === 12 ? 1 : month + 1;
+    const endStr = `${nextY}-${String(nextM).padStart(2, '0')}-01`;
+    return {
+      startIso: new Date(timeZoneStartOfDayUtcMs(startStr, safeTz)).toISOString(),
+      endExclusiveIso: new Date(timeZoneStartOfDayUtcMs(endStr, safeTz)).toISOString(),
+    };
+  };
+  const curMonthBounds = monthIsoBounds(currentYear, currentMonth);
+  const prevMonthBounds = monthIsoBounds(prevYear, prevMonth);
 
   const curSalesRow = rawDb.prepare(`
     SELECT COUNT(s.id) as salesCount,
       COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as revenue,
       COALESCE(SUM((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as profit
     FROM sales s
-    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED' AND substr(s.created_at, 1, 7) = ?
-  `).get(ctx.tenantId, storeId, curPrefix);
+    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED' AND s.created_at >= ? AND s.created_at < ?
+  `).get(ctx.tenantId, storeId, curMonthBounds.startIso, curMonthBounds.endExclusiveIso);
 
   const prevSalesRow = rawDb.prepare(`
     SELECT COUNT(s.id) as salesCount,
       COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as revenue,
       COALESCE(SUM((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as profit
     FROM sales s
-    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED' AND substr(s.created_at, 1, 7) = ?
-  `).get(ctx.tenantId, storeId, prevPrefix);
+    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED' AND s.created_at >= ? AND s.created_at < ?
+  `).get(ctx.tenantId, storeId, prevMonthBounds.startIso, prevMonthBounds.endExclusiveIso);
+
+  // Build tenant-timezone month buckets covering all recorded sales/returns + recent 6 months + selected/previous months
+  const salesRangeRow = rawDb.prepare(`
+    SELECT MIN(created_at) AS minAt, MAX(created_at) AS maxAt
+    FROM sales
+    WHERE tenant_id = ? AND store_id = ? AND status = 'COMPLETED'
+  `).get(ctx.tenantId, storeId);
+  const returnsRangeRow = rawDb.prepare(`
+    SELECT MIN(created_at) AS minAt, MAX(created_at) AS maxAt
+    FROM customer_returns
+    WHERE tenant_id = ? AND store_id = ?
+  `).get(ctx.tenantId, storeId);
+
+  const monthKeysSet = new Set([curPrefix, prevPrefix]);
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(realCurrentYear, realCurrentMonth - 1 - i, 1));
+    monthKeysSet.add(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  const rangeTimestamps = [salesRangeRow?.minAt, salesRangeRow?.maxAt, returnsRangeRow?.minAt, returnsRangeRow?.maxAt].filter(Boolean);
+  if (rangeTimestamps.length > 0) {
+    const yms = rangeTimestamps.map((ts) => businessDateInTimeZone(new Date(ts), safeTz).slice(0, 7)).sort();
+    const [minY, minM] = yms[0].split('-').map(Number);
+    const [maxY, maxM] = yms[yms.length - 1].split('-').map(Number);
+    let y = minY;
+    let m = minM;
+    while (y < maxY || (y === maxY && m <= maxM)) {
+      monthKeysSet.add(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+  }
+  const monthBoundsList = Array.from(monthKeysSet).sort().map((ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const b = monthIsoBounds(y, m);
+    return { ym, startIso: b.startIso, endExclusiveIso: b.endExclusiveIso };
+  });
+  const ctePlaceholders = monthBoundsList.map(() => '(?, ?, ?)').join(', ');
+  const cteArgs = monthBoundsList.flatMap((b) => [b.ym, b.startIso, b.endExclusiveIso]);
 
   const returnsMonthsRows = rawDb.prepare(`
-    SELECT substr(cr.created_at, 1, 7) AS yearMonth,
+    WITH months(ym, start_iso, end_iso) AS (VALUES ${ctePlaceholders})
+    SELECT m.ym AS yearMonth,
       COALESCE(SUM(cr.refund_amount), 0) AS refunds,
       COALESCE(SUM((SELECT SUM(cri.cost_amount) FROM customer_return_items cri WHERE cri.tenant_id = cr.tenant_id AND cri.return_id = cr.id)), 0) AS returnedCost
-    FROM customer_returns cr
-    WHERE cr.tenant_id = ? AND cr.store_id = ?
-    GROUP BY substr(cr.created_at, 1, 7)
-  `).all(ctx.tenantId, storeId);
+    FROM months m
+    INNER JOIN customer_returns cr
+      ON cr.tenant_id = ? AND cr.store_id = ?
+      AND cr.created_at >= m.start_iso AND cr.created_at < m.end_iso
+    GROUP BY m.ym
+  `).all(...cteArgs, ctx.tenantId, storeId);
   const returnsByYm = new Map();
   for (const r of returnsMonthsRows) {
     if (!r.yearMonth) continue;
@@ -4542,9 +4903,10 @@ async function growthForecastReport(ctx, url) {
 
   const daysElapsed = isRealCurrentMonth ? Math.max(1, currentDay) : daysInCurrentMonth;
   const dailyRunRateMinor = daysElapsed > 0 ? (curRevenue / BigInt(daysElapsed)) : 0n;
-  const projectedMonthEndRevenueMinor = isRealCurrentMonth
+  const rawProjectedMonthEndMinor = isRealCurrentMonth
     ? dailyRunRateMinor * BigInt(daysInCurrentMonth)
     : curRevenue;
+  const projectedMonthEndRevenueMinor = rawProjectedMonthEndMinor < 0n ? 0n : rawProjectedMonthEndMinor;
 
   let growthBps = 0n;
   if (prevRevenue > 0n) {
@@ -4557,9 +4919,10 @@ async function growthForecastReport(ctx, url) {
   const rawTrendBps = growthBps / 2n;
   const clampedTrendBps = rawTrendBps < -2000n ? -2000n : rawTrendBps > 4000n ? 4000n : rawTrendBps;
   const numerator = projectedMonthEndRevenueMinor * (10000n + clampedTrendBps);
-  const projectedNextMonthMinor = numerator >= 0n
+  const rawProjectedNextMonthMinor = numerator >= 0n
     ? (numerator + 5000n) / 10000n
     : (numerator - 5000n) / 10000n;
+  const projectedNextMonthMinor = rawProjectedNextMonthMinor < 0n ? 0n : rawProjectedNextMonthMinor;
   const roundedTenths = clampedTrendBps >= 0n
     ? (clampedTrendBps + 5n) / 10n
     : (clampedTrendBps - 5n) / 10n;
@@ -4571,18 +4934,23 @@ async function growthForecastReport(ctx, url) {
   const nextMonthIdx = currentMonth % 12;
   const nextMonthYear = currentMonth === 12 ? currentYear + 1 : currentYear;
   const nextMonthName = `${arMonths[nextMonthIdx]} ${nextMonthYear}`;
+  const daysInNextMonth = new Date(Date.UTC(nextMonthYear, nextMonthIdx + 1, 0)).getUTCDate();
 
-  // Monthly archive query: all months with sales recorded in the tenant
+  // Monthly archive query: SQL GROUP BY on tenant-timezone month bounds
   const salesMonthsRows = rawDb.prepare(`
-    SELECT substr(s.created_at, 1, 7) as yearMonth,
-      COUNT(s.id) as salesCount,
-      COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as revenue,
-      COALESCE(SUM((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) as profit
-    FROM sales s
-    WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
-    GROUP BY substr(s.created_at, 1, 7)
-    ORDER BY yearMonth DESC
-  `).all(ctx.tenantId, storeId);
+    WITH months(ym, start_iso, end_iso) AS (VALUES ${ctePlaceholders})
+    SELECT m.ym AS yearMonth,
+      COUNT(s.id) AS salesCount,
+      COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) AS revenue,
+      COALESCE(SUM((SELECT SUM(si.net_revenue - si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id)), 0) AS profit
+    FROM months m
+    INNER JOIN sales s
+      ON s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
+      AND s.created_at >= m.start_iso AND s.created_at < m.end_iso
+    GROUP BY m.ym
+    ORDER BY m.ym DESC
+  `).all(...cteArgs, ctx.tenantId, storeId);
+  const salesByYm = new Set(salesMonthsRows.map((r) => r.yearMonth));
 
   const monthMap = new Map();
   // Ensure recent 6 months are always represented
@@ -4615,7 +4983,7 @@ async function growthForecastReport(ctx, url) {
     });
   }
   for (const [ym, ret] of returnsByYm.entries()) {
-    if (salesMonthsRows.some((r) => r.yearMonth === ym)) continue;
+    if (salesByYm.has(ym)) continue;
     const [yStr, mStr] = ym.split('-');
     const existing = monthMap.get(ym);
     const baseRev = existing ? BigInt(existing.revenue || 0) : 0n;
@@ -4648,20 +5016,24 @@ async function growthForecastReport(ctx, url) {
     const ym = sortedMonthsKeys[idx];
     const data = monthMap.get(ym);
     const mRev = BigInt(data.revenue);
-    const mDays = new Date(data.year, data.month, 0).getDate();
+    const mDays = new Date(Date.UTC(data.year, data.month, 0)).getUTCDate();
     let mGrowth = 0;
-    if (idx > 0) {
-      const prevYm = sortedMonthsKeys[idx - 1];
-      const prevData = monthMap.get(prevYm);
+    const calPrevY = data.month === 1 ? data.year - 1 : data.year;
+    const calPrevM = data.month === 1 ? 12 : data.month - 1;
+    const calPrevYm = `${calPrevY}-${String(calPrevM).padStart(2, '0')}`;
+    const prevData = monthMap.get(calPrevYm);
+    if (prevData) {
       const prevRev = BigInt(prevData.revenue);
       if (prevRev > 0n) {
         mGrowth = Number((mRev - prevRev) * 10000n / prevRev) / 100;
       } else if (mRev > 0n) {
         mGrowth = 100;
       }
+    } else if (idx > 0 && mRev > 0n) {
+      mGrowth = 100;
     }
     const isCur = (data.year === realCurrentYear && data.month === realCurrentMonth);
-    const elapsed = isCur ? Math.max(1, now.getUTCDate()) : mDays;
+    const elapsed = isCur ? Math.max(1, realCurrentDay) : mDays;
     const dailyAvg = elapsed > 0 ? (mRev / BigInt(elapsed)).toString() : '0';
 
     monthlyHistory.push({
@@ -4720,7 +5092,7 @@ async function growthForecastReport(ctx, url) {
       nextMonthName,
       projectedRevenue: projectedNextMonthMinor.toString(),
       forecastGrowthPercent: nextMonthGrowthPercent,
-      dailyExpectedPace: (projectedNextMonthMinor / 30n).toString(),
+      dailyExpectedPace: (projectedNextMonthMinor / BigInt(daysInNextMonth)).toString(),
       statusText: growthPercent >= 15 ? 'أداء نمو تصاعدي قوي' : growthPercent >= 0 ? 'أداء مستقر وإيجابي' : 'يحتاج إلى تنشيط للمبيعات',
     },
     monthlyHistory,
@@ -4852,7 +5224,11 @@ async function currentData(ctx, url) {
   const userMap = new Map(allTenantUsers.map((u) => [u.id, u.fullName || u.username]));
   const rawSalesList = canViewSales ? await saleRepo.listByStore(ctx, storeId, 100) : [];
   const rawDbData = database.getRawDatabase();
-  const dataSaleMetrics = canViewSales ? loadSaleReturnsAndCogs(rawDbData, ctx.tenantId, storeId, rawSalesList.map((s) => s.id)) : new Map();
+  const inventoryLedgerBalanceMinor = canViewCogs
+    ? computeInventoryLedgerBalanceMinor(rawDbData, ctx.tenantId, storeId)
+    : null;
+  const todayBounds = localDayUtcBounds(Date.now(), null, companyConfig.timezone);
+  const dataSaleMetrics = canViewSales ? loadSaleReturnsAndCogs(rawDbData, ctx.tenantId, storeId, rawSalesList.map((s) => s.id), { endExclusiveIso: todayBounds.endIso }) : new Map();
   const sales = canViewSales ? rawSalesList.map((s) => ({
     ...enrichSerializedSale(saleJson(s), dataSaleMetrics, tenant.currency, canViewCogs),
     cashierName: userMap.get(s.cashierUserId) || 'كاشير',
@@ -4872,11 +5248,12 @@ async function currentData(ctx, url) {
     : 0;
   const accountingEntries = await serializeJournalEntries(journalHeaders);
   const monthlyNow = new Date();
+  const [monthlyTzYear, monthlyTzMonth] = businessDateInTimeZone(monthlyNow, resolveValidTimeZone(companyConfig.timezone)).split('-').map(Number);
   const reqYear = Number(url.searchParams.get('year'));
   const reqMonth = Number(url.searchParams.get('month'));
   const hasExplicitMonth = (reqYear >= 2020 && reqYear <= 2040) && (reqMonth >= 1 && reqMonth <= 12);
-  const monthlyYear = hasExplicitMonth ? reqYear : monthlyNow.getUTCFullYear();
-  const monthlyMonth = hasExplicitMonth ? reqMonth : (monthlyNow.getUTCMonth() + 1);
+  const monthlyYear = hasExplicitMonth ? reqYear : monthlyTzYear;
+  const monthlyMonth = hasExplicitMonth ? reqMonth : monthlyTzMonth;
   const monthPrefix = `${monthlyYear}-${String(monthlyMonth).padStart(2, '0')}`;
   const canViewExpenses = ctx.hasPermission(Permissions.EXPENSES_DIRECT_CREATE) || canViewAccounting;
   let expenseQuery = canViewExpenses ? db.selectFrom('operating_expense_records').innerJoin('expense_categories', 'expense_categories.id', 'operating_expense_records.category_id')
@@ -4951,8 +5328,6 @@ async function currentData(ctx, url) {
         remainingAmount: moneyJson(Money.fromMinor(amount - paid, actual.currency)), status: actual.status,
         payments: payments.map((item) => ({ id: item.id, amount: moneyJson(Money.fromMinor(BigInt(item.amount), item.currency)), method: item.payment_method, referenceNumber: item.reference_number, paidAt: item.expense_date })) } : null };
   });
-  const tzOffsetMinutes = normalizeTzOffsetMinutes(url.searchParams.get('tzOffset'));
-  const todayBounds = localDayUtcBounds(Date.now(), tzOffsetMinutes);
   const todaySalesRow = canViewSales ? rawDbData.prepare(`
     SELECT COUNT(id) AS cnt,
       COALESCE(SUM((SELECT SUM(si.net_revenue) FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.sale_id = sales.id)), 0) AS gross
@@ -5015,7 +5390,8 @@ async function currentData(ctx, url) {
       r.createdAt,
       targetUser?.shiftStartTime ?? null,
       targetUser?.lateGraceMinutes ?? 0,
-      tzOffsetMinutes,
+      null,
+      companyConfig.timezone,
     );
     todayAttendanceMap.set(r.userId, {
       userId: r.userId,
@@ -5096,6 +5472,7 @@ async function currentData(ctx, url) {
     customerReturnsTotal,
     accountingPeriods: accountingPeriods.map((period) => ({ id: period.id, name: period.name, startDate: period.start_date, endDate: period.end_date, status: period.status, closedAt: period.closed_at })),
     drawerBookBalance: drawerBookBalanceMinor !== null ? moneyJson(Money.fromMinor(drawerBookBalanceMinor, tenant.currency)) : null,
+    inventoryBookValue: inventoryLedgerBalanceMinor !== null ? moneyJson(Money.fromMinor(inventoryLedgerBalanceMinor, tenant.currency)) : null,
     treasuryBalances: treasuryMinor ? {
       drawer: moneyJson(Money.fromMinor(treasuryMinor.drawer, tenant.currency)),
       safe: moneyJson(Money.fromMinor(treasuryMinor.safe, tenant.currency)),
@@ -5314,9 +5691,9 @@ async function handleApi(req, res, url) {
       if (from > to) throw Object.assign(new Error('تاريخ البداية يجب أن يسبق تاريخ النهاية'), { status: 400 });
       bounds = queryRangeBounds(from, to, url);
     }
-    const conditions = ["tenant_id = ?", "store_id = ?"];
+    const conditions = ["tenant_id = ?", "store_id = ?", "status = 'COMPLETED'"];
     const args = [ctx.tenantId, storeId];
-    if (bounds) { conditions.push("created_at >= ?", "created_at < ?"); args.push(bounds.startIso, bounds.endExclusiveIso); }
+    if (bounds) { conditions.push("replace(created_at, ' ', 'T') >= ?", "replace(created_at, ' ', 'T') < ?"); args.push(bounds.startIso, bounds.endExclusiveIso); }
     if (search) {
       conditions.push("(instr(lower(sale_number), lower(?)) > 0 OR instr(lower(coalesce(customer_name, '')), lower(?)) > 0 OR EXISTS (SELECT 1 FROM sale_items si WHERE si.tenant_id = sales.tenant_id AND si.store_id = sales.store_id AND si.sale_id = sales.id AND (instr(lower(si.product_name), lower(?)) > 0 OR instr(lower(si.sku), lower(?)) > 0)))");
       args.push(search, search, search, search);
@@ -5332,7 +5709,7 @@ async function handleApi(req, res, url) {
     const sales = (await Promise.all(matches.map((row) => saleRepo.findById(ctx, row.id)))).filter(Boolean);
     const total = Number(count?.total ?? 0);
     const ids = sales.map((sale) => sale.id);
-    const saleMetricsMap = loadSaleReturnsAndCogs(rawDatabase, ctx.tenantId, storeId, ids);
+    const saleMetricsMap = loadSaleReturnsAndCogs(rawDatabase, ctx.tenantId, storeId, ids, !search && bounds ? bounds : null);
     const cashierIds = [...new Set(sales.map((s) => s.cashierUserId))];
     const cashierRows = cashierIds.length ? await db.selectFrom('users').select(['id', 'full_name as fullName', 'username']).where('tenant_id', '=', ctx.tenantId).where('id', 'in', cashierIds).execute() : [];
     const cashierNameMap = new Map(cashierRows.map((u) => [u.id, u.fullName || u.username]));
@@ -5371,7 +5748,7 @@ async function handleApi(req, res, url) {
       const retConds = ['cr.tenant_id = ?', 'cr.store_id = ?'];
       const retArgs = [ctx.tenantId, storeId];
       if (bounds) {
-        retConds.push('cr.created_at >= ?', 'cr.created_at < ?');
+        retConds.push("replace(cr.created_at, ' ', 'T') >= ?", "replace(cr.created_at, ' ', 'T') < ?");
         retArgs.push(bounds.startIso, bounds.endExclusiveIso);
       }
       const retAgg = rawDatabase.prepare(`
@@ -5396,7 +5773,12 @@ async function handleApi(req, res, url) {
     let invAdjLossMinor = 0n;
     let shiftVarLossMinor = 0n;
     if (!search && (canViewCogs || canViewAccounting)) {
-      const jeConds = ['je.tenant_id = ?', 'je.store_id = ?', "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')"];
+      const jeConds = [
+        'je.tenant_id = ?',
+        'je.store_id = ?',
+        "je.source_type IN ('SUPPLIER_RETURN', 'ADJUSTMENT', 'SESSION_CLOSING')",
+        "COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'",
+      ];
       const jeArgs = [ctx.tenantId, storeId];
       if (bounds) {
         jeConds.push('je.created_at >= ?', 'je.created_at < ?');
@@ -5415,14 +5797,14 @@ async function handleApi(req, res, url) {
       for (const jr of jeAggRows) {
         const net = BigInt(jr.netMinor ?? 0);
         if (jr.sourceType === 'SUPPLIER_RETURN' && jr.code === '5090') supplierRetVarianceMinor += net;
-        else if (jr.sourceType === 'ADJUSTMENT' && jr.code === '5090') invAdjLossMinor += net;
-        else if (jr.sourceType === 'SESSION_CLOSING') {
+        else if (!search && jr.sourceType === 'ADJUSTMENT' && jr.code === '5090') invAdjLossMinor += net;
+        else if (!search && jr.sourceType === 'SESSION_CLOSING') {
           if (jr.code === '6095' || jr.code === '6090') shiftVarLossMinor += net;
           else if (jr.code === '4010') shiftVarLossMinor += net;
         }
       }
     }
-    const cogsMinor = BigInt(aggSales?.gross_cogs ?? 0) - summaryReturnedCost + (!search ? supplierRetVarianceMinor : 0n);
+    const cogsMinor = BigInt(aggSales?.gross_cogs ?? 0) - summaryReturnedCost + supplierRetVarianceMinor;
     const grossProfitMinor = netSalesMinor - cogsMinor;
 
     let directExpMinor = 0n;
@@ -5587,11 +5969,11 @@ async function handleApi(req, res, url) {
     const { where, args } = customerReturnFilterSql({ tenantId: ctx.tenantId, storeId, bounds, search });
     const rawDatabase = database.getRawDatabase();
     const agg = rawDatabase.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(cr.refund_amount), 0) AS refunds FROM customer_returns cr INNER JOIN sales s ON s.id = cr.original_sale_id AND s.tenant_id = cr.tenant_id WHERE ${where}`).get(...args);
-    const rows = rawDatabase.prepare(`SELECT cr.id AS id, cr.return_number AS returnNumber, cr.created_at AS createdAt, cr.refund_amount AS refundAmount, cr.currency AS currency, cr.payment_method AS paymentMethod, s.sale_number AS saleNumber FROM customer_returns cr INNER JOIN sales s ON s.id = cr.original_sale_id AND s.tenant_id = cr.tenant_id WHERE ${where} ORDER BY cr.created_at DESC, cr.id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+    const rows = rawDatabase.prepare(`SELECT cr.id AS id, cr.return_number AS returnNumber, cr.created_at AS createdAt, cr.refund_amount AS refundAmount, cr.currency AS currency, cr.payment_method AS paymentMethod, COALESCE(cr.is_exchange, 0) AS isExchange, s.sale_number AS saleNumber FROM customer_returns cr INNER JOIN sales s ON s.id = cr.original_sale_id AND s.tenant_id = cr.tenant_id WHERE ${where} ORDER BY cr.created_at DESC, cr.id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
     const currency = await tenantCurrencyCode(ctx.tenantId);
     return json(res, 200, {
       payload: {
-        returns: rows.map((item) => ({ ...item, refundAmount: moneyJson(Money.fromMinor(BigInt(item.refundAmount), item.currency)) })),
+        returns: rows.map((item) => ({ ...item, isExchange: Boolean(item.isExchange), refundAmount: moneyJson(Money.fromMinor(BigInt(item.refundAmount), item.currency)) })),
         total: Number(agg?.total ?? 0),
         totalRefunds: moneyJson(Money.fromMinor(BigInt(agg?.refunds ?? 0), currency)),
         offset,
@@ -5687,8 +6069,13 @@ async function handleApi(req, res, url) {
           returnedQuantity: item.returnedQuantity,
           netQuantity: item.netQuantity,
           unitPrice: item.unitPrice,
+          lineSubtotal: moneyJson(Money.fromMinor(BigInt(item.quantity) * BigInt(item.unitPrice.amount), currency)),
+          lineDiscount: item.lineDiscount,
+          cartDiscountShare: item.cartDiscountShare,
           lineTotal: item.netRevenue,
         })),
+        subtotal: moneyJson(sale.subtotal),
+        discountTotal: moneyJson(sale.discountTotal),
         total: moneyJson(sale.total),
         returnedAmount: enrichedReceiptSale.returnedAmount,
         netTotal: enrichedReceiptSale.netTotal,
@@ -5754,7 +6141,7 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && path === '/api/login') {
     const loginContentType = String(req.headers['content-type'] ?? '').trim().toLowerCase();
     if (!loginContentType.startsWith('application/json')) {
-      throw Object.assign(new Error('نوع البيانات غير مدعوم، يجب إرسال application/json'), { status: 415 });
+      throw Object.assign(new Error('صيغة البيانات غير صالحة. أعد المحاولة من داخل البرنامج.'), { status: 415 });
     }
     const body = await readJson(req);
     if (typeof body.username !== 'string' || typeof body.password !== 'string' || body.username.length > 30 || body.password.length > 128) {
@@ -5963,25 +6350,47 @@ async function handleApi(req, res, url) {
 
     if (exportType === 'sales') {
       ctx.assertPermission(Permissions.REPORTS_DAILY_VIEW);
-      headerRow = ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي', 'المدفوع', 'الحالة'];
+      headerRow = ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي', 'المُسلّم', 'الباقي', 'المرتجع', 'صافي المحصل', 'مرتجعات لاحقة بعد الفترة', 'الحالة'];
       const salesTimestampFormatter = getCachedDateTimeFormatter(exportTz);
-      const sqlParams = [ctx.tenantId, storeId];
-      let salesSql = 'SELECT sale_number, created_at, customer_name, currency, total, paid_total, status FROM sales WHERE tenant_id = ? AND store_id = ?';
+      const sqlParams = [];
+      let retSubSql = 'SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id';
       if (bounds) {
-        salesSql += ' AND created_at >= ? AND created_at < ?';
+        retSubSql += ' AND cr.created_at >= ? AND cr.created_at < ?';
         sqlParams.push(bounds.startIso, bounds.endExclusiveIso);
       }
-      salesSql += ' ORDER BY created_at DESC LIMIT ?';
+      let laterRetExpr = '0';
+      if (bounds) {
+        laterRetExpr = 'COALESCE((SELECT SUM(cr2.refund_amount) FROM customer_returns cr2 WHERE cr2.tenant_id = s.tenant_id AND cr2.store_id = s.store_id AND cr2.original_sale_id = s.id AND cr2.created_at >= ?), 0)';
+        sqlParams.push(bounds.endExclusiveIso);
+      }
+      sqlParams.push(ctx.tenantId, storeId);
+      let salesSql = `SELECT s.sale_number, s.created_at, s.customer_name, s.currency, s.total, s.paid_total, s.change_given, s.status, COALESCE((${retSubSql}), 0) AS returned_amount, ${laterRetExpr} AS later_returned_amount FROM sales s WHERE s.tenant_id = ? AND s.store_id = ?`;
+      if (bounds) {
+        salesSql += ' AND s.created_at >= ? AND s.created_at < ?';
+        sqlParams.push(bounds.startIso, bounds.endExclusiveIso);
+      }
+      salesSql += ' ORDER BY s.created_at DESC LIMIT ?';
       sqlParams.push(MAX_CSV_EXPORT_ROWS + 1);
       rawRows = rawDb.prepare(salesSql).all(...sqlParams);
-      formatRow = (s) => [
-        s.sale_number,
-        formatTimestampInTimeZoneWithFormatter(s.created_at, salesTimestampFormatter, exportTz),
-        s.customer_name ?? 'عميل نقدي',
-        Money.fromMinor(BigInt(s.total ?? 0), s.currency).toDecimalString(),
-        Money.fromMinor(BigInt(s.paid_total ?? 0), s.currency).toDecimalString(),
-        s.status,
-      ];
+      formatRow = (s) => {
+        const tendered = BigInt(s.paid_total ?? 0);
+        const change = BigInt(s.change_given ?? 0);
+        const refunded = BigInt(s.returned_amount ?? 0);
+        const laterRefunded = BigInt(s.later_returned_amount ?? 0);
+        const netCollected = tendered - change - refunded;
+        return [
+          s.sale_number,
+          formatTimestampInTimeZoneWithFormatter(s.created_at, salesTimestampFormatter, exportTz),
+          s.customer_name ?? 'عميل نقدي',
+          Money.fromMinor(BigInt(s.total ?? 0), s.currency).toDecimalString(),
+          Money.fromMinor(tendered, s.currency).toDecimalString(),
+          Money.fromMinor(change, s.currency).toDecimalString(),
+          Money.fromMinor(refunded, s.currency).toDecimalString(),
+          Money.fromMinor(netCollected, s.currency).toDecimalString(),
+          Money.fromMinor(laterRefunded, s.currency).toDecimalString(),
+          s.status,
+        ];
+      };
     } else if (exportType === 'inventory') {
       ctx.assertPermission(Permissions.INVENTORY_VIEW);
       const products = await catalog.listProducts(ctx);
@@ -5990,7 +6399,7 @@ async function handleApi(req, res, url) {
       const posByVar = new Map(positions.map((p) => [p.variantId, p]));
       const productById = new Map(products.map((p) => [p.id, p]));
       const canSeeWac = ctx.hasPermission(Permissions.REPORTS_COGS_VIEW);
-      headerRow = ['المنتج', 'كود النسخة (SKU)', 'الباركود', 'الكمية المتاحة', 'حد إعادة الطلب', 'سعر البيع', ...(canSeeWac ? ['متوسط التكلفة (WAC)'] : [])];
+      headerRow = ['المنتج', 'كود الصنف', 'الباركود', 'الكمية المتاحة', 'حد إعادة الطلب', 'سعر البيع', ...(canSeeWac ? ['متوسط التكلفة'] : [])];
       rawRows = variants.slice(0, MAX_CSV_EXPORT_ROWS + 1);
       formatRow = (v) => {
         const prod = productById.get(v.productId);
@@ -6020,7 +6429,7 @@ async function handleApi(req, res, url) {
       formatRow = (h) => [h.entry_number, h.entry_date, h.source_type, h.status];
     } else if (exportType === 'audit') {
       ctx.assertPermission(Permissions.AUDIT_LOG_VIEW);
-      headerRow = ['التسلسل', 'التاريخ', 'المستخدم', 'الدور', 'الإجراء', 'الملخص', 'البصمة (SHA-256)'];
+      headerRow = ['التسلسل', 'التاريخ', 'المستخدم', 'الدور', 'الإجراء', 'الملخص', 'رمز التحقق'];
       const sqlParams = [ctx.tenantId, storeId];
       let auditSql = 'SELECT sequence_no, created_at, actor_username, actor_role, action, summary, entry_hash FROM audit_logs WHERE tenant_id = ? AND (store_id = ? OR store_id IS NULL)';
       if (bounds) {
@@ -6082,9 +6491,16 @@ async function handleApi(req, res, url) {
     if (ctx.roleId === 'OWNER') {
       throw Object.assign(new Error('تسجيل الحضور مخصص للموظفين (الكاشير) فقط، ولا ينطبق على مالك المتجر.'), { status: 403 });
     }
-    const body = await readJson(req);
-    const tzOffsetMinutes = normalizeTzOffsetMinutes(body?.tzOffset);
-    const todayBounds = localDayUtcBounds(Date.now(), tzOffsetMinutes);
+    await readJson(req);
+    const attendanceTenant = await tenantRepo.findById(ctx.tenantId);
+    const attendanceTz = resolveValidTimeZone(attendanceTenant?.timezone ?? companyConfig.timezone);
+    const nowDateCheckIn = new Date();
+    const todayDateStr = businessDateInTimeZone(nowDateCheckIn, attendanceTz);
+    const tomorrowDateStr = businessDateInTimeZone(new Date(timeZoneStartOfDayUtcMs(todayDateStr, attendanceTz) + 36 * 60 * 60 * 1000), attendanceTz);
+    const todayBounds = {
+      startIso: new Date(timeZoneStartOfDayUtcMs(todayDateStr, attendanceTz)).toISOString(),
+      endIso: new Date(timeZoneStartOfDayUtcMs(tomorrowDateStr, attendanceTz)).toISOString(),
+    };
     const rawDatabase = database.getRawDatabase();
     const existing = rawDatabase.prepare(
       "SELECT id, created_at AS createdAt FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN' AND created_at >= ? AND created_at < ? ORDER BY sequence_no ASC LIMIT 1"
@@ -6118,22 +6534,25 @@ async function handleApi(req, res, url) {
     if (!targetUser || (ctx.storeId && targetUser.storeId !== ctx.storeId)) {
       throw Object.assign(new Error('الموظف غير موجود'), { status: 404 });
     }
-    const tzOffsetMinutes = normalizeTzOffsetMinutes(url.searchParams.get('tzOffset'));
     const requestedMonth = url.searchParams.get('month')?.trim() || '';
     const isMonthFilter = /^\d{4}-\d{2}$/.test(requestedMonth);
 
     const rawDatabase = database.getRawDatabase();
+    const totalRecords = Number(rawDatabase.prepare(
+      "SELECT COUNT(*) AS cnt FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN'"
+    ).get(ctx.tenantId, targetUserId)?.cnt ?? 0);
+    const attendanceLimit = 2000;
     const rows = rawDatabase.prepare(
-      "SELECT id, actor_user_id AS userId, actor_username AS username, created_at AS createdAt, summary FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN' ORDER BY sequence_no ASC LIMIT 2000"
-    ).all(ctx.tenantId, targetUserId);
+      "SELECT id, actor_user_id AS userId, actor_username AS username, created_at AS createdAt, summary FROM audit_logs WHERE tenant_id = ? AND actor_user_id = ? AND action = 'ATTENDANCE_CHECK_IN' ORDER BY sequence_no DESC LIMIT ?"
+    ).all(ctx.tenantId, targetUserId, attendanceLimit).reverse();
 
     const shiftStartTime = targetUser.shiftStartTime ?? null;
     const lateGraceMinutes = targetUser.lateGraceMinutes ?? 0;
 
-    // Deduplicate to 1 daily record (earliest check-in per local calendar day).
+    // Deduplicate to 1 daily record (earliest check-in per local calendar day in tenant timezone).
     const dailyMap = new Map();
     for (const r of rows) {
-      const evaluated = evaluateAttendanceTimestamp(r.createdAt, shiftStartTime, lateGraceMinutes, tzOffsetMinutes);
+      const evaluated = evaluateAttendanceTimestamp(r.createdAt, shiftStartTime, lateGraceMinutes, null, companyConfig.timezone);
       if (!evaluated) continue;
       const existing = dailyMap.get(evaluated.dateStr);
       if (existing) {
@@ -6183,6 +6602,9 @@ async function handleApi(req, res, url) {
       lateGraceMinutes,
       selectedMonth: isMonthFilter ? requestedMonth : 'all',
       availableMonths,
+      totalRecords,
+      loadedRecords: rows.length,
+      isTruncated: totalRecords > rows.length,
       summary: {
         totalDays: filteredDaily.length,
         onTimeDays,
@@ -6236,7 +6658,7 @@ async function handleApi(req, res, url) {
         historicalKeysCount: historicalDailyBackupKeys.length,
         previousDailyBackupKeys: [...historicalDailyBackupKeys],
         keySource: (process.env.RETAILOS_DAILY_BACKUP_KEY ?? '').trim().length >= 12 ? 'ENV' : 'DESKTOP_DPAPI',
-        restoreInstructions: 'احتفظ بهذا المفتاح في مكان آمن خارج الجهاز (وكذلك أي مفاتيح سابقة إن وُجدت لملفات أقدم). عند استعادة ملف retailos-daily-*.rfbackup على جهاز جديد، ضعه في خانة «كلمة مرور النسخة» بنموذج الاستعادة.',
+        restoreInstructions: 'احتفظ بهذا المفتاح في مكان آمن خارج الجهاز. عند استعادة نسخة يومية على جهاز جديد، اكتبه في خانة «كلمة مرور النسخة».',
       },
       { 'Cache-Control': 'no-store' },
     );
@@ -6339,7 +6761,7 @@ async function handleApi(req, res, url) {
     const backup = await ensureDailyBackup({ force: true, syncMirror: false });
     const syncResult = await syncDailyBackupToMirror(join(dailyBackupDir, backup.filename), backup.filename, settings);
     if (syncResult.status !== 'OK') {
-      throw Object.assign(new Error(syncResult.lastMirrorError || 'فشلت المزامنة مع المجلد الخارجي'), { status: 400 });
+      throw Object.assign(new Error(syncResult.lastMirrorError || 'تعذر النسخ إلى المجلد الخارجي. تأكد من توصيل القرص وحاول مرة أخرى.'), { status: 400 });
     }
     await recordAudit(ctx, {
       action: 'BACKUP_MIRROR_SYNCED',
@@ -6512,6 +6934,7 @@ function computeShiftDrawerMovements(rawDb, tenantId, storeId, startIso, endIso 
     WHERE je.tenant_id = ? AND je.store_id = ? AND a.account_code = '1010'
       AND je.source_type NOT IN ('SALE', 'RETURN', 'SESSION_CLOSING')
       AND COALESCE(je.idempotency_key, '') NOT LIKE 'opening-balance:%'
+      AND COALESCE(je.idempotency_key, '') NOT LIKE 'shift-open:%'
       AND replace(je.created_at, ' ', 'T') >= replace(?, ' ', 'T')
       ${endIso ? "AND replace(je.created_at, ' ', 'T') <= replace(?, ' ', 'T')" : ''}
     GROUP BY je.source_type, isPriorExpense
@@ -6598,13 +7021,13 @@ if (method === 'GET' && path === '/api/shifts/current') {
     let cashReturnsMinor = 0n;
     for (const r of returnsDuringShift) {
       if (r.payment_method === 'CASH') cashReturnsMinor += BigInt(r.refund_amount ?? 0);
-      else if (String(r.idempotency_key ?? '').startsWith('exchange-ret:')) electronicSalesMinor -= BigInt(r.refund_amount ?? 0);
+      else electronicSalesMinor -= BigInt(r.refund_amount ?? 0);
     }
 
     const openingCashMinor = BigInt(openShift.opening_cash ?? 0);
     const drawerMov = computeShiftDrawerMovements(rawDb, ctx.tenantId, storeId, openShift.started_at);
     const rawExpectedCashMinor = openingCashMinor + cashSalesMinor - cashReturnsMinor + drawerMov.netOtherDrawerDelta;
-    const expectedCashMinor = rawExpectedCashMinor < 0n ? 0n : rawExpectedCashMinor;
+    const expectedCashMinor = rawExpectedCashMinor;
 
     return json(res, 200, {
       currentShift: {
@@ -6782,7 +7205,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
               idempotencyKey: `shift-open:${shiftId}`,
               description: `تسوية عجز عدّ افتتاح الدرج للشيفت (${shiftNumber})`,
               lines: [
-                { accountCode: '6095', side: 'DEBIT', amount: shortageAmount, memo: 'عجز عدّ افتتاح درج النقدية' },
+                { accountCode: '3010', side: 'DEBIT', amount: shortageAmount, memo: 'تسوية عجز عدّ افتتاح درج النقدية' },
                 { accountCode: '1010', side: 'CREDIT', amount: shortageAmount, memo: 'تسوية رصيد درج النقدية عند افتتاح الشيفت' },
               ],
             });
@@ -6798,11 +7221,33 @@ if (method === 'GET' && path === '/api/shifts/current') {
               description: `تسوية فائض عدّ افتتاح الدرج للشيفت (${shiftNumber})`,
               lines: [
                 { accountCode: '1010', side: 'DEBIT', amount: openingVarianceMinor, memo: 'زيادة رصيد درج النقدية عند افتتاح الشيفت' },
-                { accountCode: '6095', side: 'CREDIT', amount: openingVarianceMinor, memo: 'فائض عدّ افتتاح درج النقدية' },
+                { accountCode: '3010', side: 'CREDIT', amount: openingVarianceMinor, memo: 'تسوية فائض عدّ افتتاح درج النقدية' },
               ],
             });
           }
         }
+      } else if (hasExplicitOpeningCash && openingCash > 0n) {
+        const tenantForOpen = await trx
+          .selectFrom('tenants')
+          .select(['currency', 'timezone'])
+          .where('id', '=', ctx.tenantId)
+          .executeTakeFirst();
+        const openCurrency = tenantForOpen?.currency ?? 'EGP';
+        const openEntryDate = businessDateInTimeZone(new Date(nowIso), resolveValidTimeZone(tenantForOpen?.timezone));
+        await postJournalEntry(trx, ctx, {
+          storeId,
+          currency: openCurrency,
+          date: new Date(nowIso),
+          entryDate: openEntryDate,
+          sourceType: 'OPENING_BALANCE',
+          sourceId: shiftId,
+          idempotencyKey: `shift-open:${shiftId}`,
+          description: `إثبات رأس المال الافتتاحي لدرج الشيفت الأول (${shiftNumber})`,
+          lines: [
+            { accountCode: '1010', side: 'DEBIT', amount: openingCash, memo: 'رصيد الدرج الافتتاحي للشيفت الأول' },
+            { accountCode: '3010', side: 'CREDIT', amount: openingCash, memo: 'رأس المال المقابل لرصيد الدرج الافتتاحي' },
+          ],
+        });
       }
 
       const tzOffsetMinutes = normalizeTzOffsetMinutes(body?.tzOffset);
@@ -6952,7 +7397,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       const openingCashMinor = BigInt(shift.opening_cash ?? 0);
       const drawerMov = computeShiftDrawerMovements(rawDb, ctx.tenantId, shift.store_id, shift.started_at, nowIso);
       const rawExpectedCashMinor = openingCashMinor + cashSalesMinor - cashReturnsMinor + drawerMov.netOtherDrawerDelta;
-      const expectedCashMinor = rawExpectedCashMinor < 0n ? 0n : rawExpectedCashMinor;
+      const expectedCashMinor = rawExpectedCashMinor;
 
       const varianceIdempotencyKey = `shift-close:${shift.id}`;
       const existingVarianceEntry = await trx
@@ -7149,32 +7594,35 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const to = url.searchParams.get('to') || '';
     const filterUser = url.searchParams.get('userId') || '';
 
-    let sql = `SELECT cs.*, u.full_name, u.username, u.role FROM cashier_shifts cs
-      LEFT JOIN users u ON u.id = cs.user_id AND u.tenant_id = cs.tenant_id
-      WHERE cs.tenant_id = ? AND cs.store_id = ?`;
+    let whereClause = `WHERE cs.tenant_id = ? AND cs.store_id = ?`;
     const params = [ctx.tenantId, storeId];
 
     if (filterUser) {
-      sql += ` AND cs.user_id = ?`;
+      whereClause += ` AND cs.user_id = ?`;
       params.push(filterUser);
     }
     if (from && to) {
       reportDay(from); reportDay(to);
       if (from > to) throw Object.assign(new Error('تاريخ البداية يجب أن يسبق تاريخ النهاية'), { status: 400 });
       const bounds = queryRangeBounds(from, to, url);
-      sql += ` AND cs.started_at >= ? AND cs.started_at < ?`;
+      whereClause += ` AND cs.started_at >= ? AND cs.started_at < ?`;
       params.push(bounds.startIso, bounds.endExclusiveIso);
     } else if (from) {
       reportDay(from);
-      sql += ` AND cs.started_at >= ?`;
+      whereClause += ` AND cs.started_at >= ?`;
       params.push(queryRangeBounds(from, from, url).startIso);
     } else if (to) {
       reportDay(to);
-      sql += ` AND cs.started_at < ?`;
+      whereClause += ` AND cs.started_at < ?`;
       params.push(queryRangeBounds(to, to, url).endExclusiveIso);
     }
 
-    sql += ` ORDER BY cs.started_at DESC LIMIT 200`;
+    const shiftLimit = 200;
+    const totalCountRow = rawDb.prepare(`SELECT COUNT(*) AS totalCount FROM cashier_shifts cs ${whereClause}`).get(...params);
+    const totalCount = Number(totalCountRow?.totalCount ?? 0);
+    const sql = `SELECT cs.*, u.full_name, u.username, u.role FROM cashier_shifts cs
+      LEFT JOIN users u ON u.id = cs.user_id AND u.tenant_id = cs.tenant_id
+      ${whereClause} ORDER BY cs.started_at DESC LIMIT ${shiftLimit}`;
     const shiftRows = rawDb.prepare(sql).all(...params);
 
     const shifts = [];
@@ -7204,19 +7652,8 @@ if (method === 'GET' && path === '/api/shifts/current') {
           COALESCE(SUM((SELECT SUM(cri.cost_amount) FROM customer_return_items cri WHERE cri.tenant_id = cr.tenant_id AND cri.return_id = cr.id)), 0) AS returnedCost
         FROM customer_returns cr
         WHERE cr.tenant_id = ? AND cr.store_id = ?
-          AND (
-            (cr.created_at >= ? AND cr.created_at <= ?)
-            OR (COALESCE(cr.is_exchange, 0) = 0 AND cr.created_at > ? AND cr.original_sale_id IN (
-              SELECT s.id FROM sales s
-              WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
-                AND s.created_at >= ? AND s.created_at <= ?
-            ))
-          )
-      `).get(
-        ctx.tenantId, row.store_id,
-        row.started_at, endTime,
-        endTime, ctx.tenantId, row.store_id, row.started_at, endTime,
-      );
+          AND cr.created_at >= ? AND cr.created_at <= ?
+      `).get(ctx.tenantId, row.store_id, row.started_at, endTime);
 
       const grossRev = BigInt(salesQuery?.totalRevenue ?? 0);
       const grossProf = BigInt(salesQuery?.grossProfit ?? 0);
@@ -7288,11 +7725,17 @@ if (method === 'GET' && path === '/api/shifts/current') {
       });
     }
 
+    const hasMore = totalCount > shifts.length;
     return json(res, 200, {
       currency,
       shifts,
+      totalCount,
+      limit: shiftLimit,
+      hasMore,
       summary: {
-        totalShifts: shifts.length,
+        totalShifts: totalCount,
+        displayedShifts: shifts.length,
+        isTruncated: hasMore,
         verifiedShiftsCount,
         unverifiedShiftsCount,
         totalSales: grandSalesMinor.toString(),
@@ -7325,14 +7768,15 @@ if (method === 'GET' && path === '/api/shifts/current') {
         COALESCE((SELECT SUM(si.cost_of_goods_sold) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS total_cogs,
         COALESCE((SELECT SUM(si.quantity) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id), 0) AS sold_qty,
         (SELECT COUNT(si.id) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id) as items_count,
-        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_amount,
-        COALESCE((SELECT SUM(cri.cost_amount) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_cost,
-        COALESCE((SELECT SUM(cri.quantity) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND (cr.created_at <= ? OR COALESCE(cr.is_exchange, 0) = 0)), 0) AS returned_qty
+        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_amount,
+        COALESCE((SELECT SUM(cri.cost_amount) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_cost,
+        COALESCE((SELECT SUM(cri.quantity) FROM customer_return_items cri INNER JOIN customer_returns cr ON cr.id = cri.return_id AND cr.tenant_id = cri.tenant_id WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at >= ? AND cr.created_at <= ?), 0) AS returned_qty,
+        COALESCE((SELECT SUM(cr.refund_amount) FROM customer_returns cr WHERE cr.tenant_id = s.tenant_id AND cr.store_id = s.store_id AND cr.original_sale_id = s.id AND cr.created_at > ?), 0) AS later_returned_amount
       FROM sales s
       WHERE s.tenant_id = ? AND s.store_id = ? AND s.status = 'COMPLETED'
         AND s.created_at >= ? AND s.created_at <= ?
       ORDER BY s.created_at DESC
-    `).all(shift.started_at, endTime, shift.started_at, endTime, shift.started_at, endTime, ctx.tenantId, shift.store_id, shift.started_at, endTime);
+    `).all(shift.started_at, endTime, shift.started_at, endTime, shift.started_at, endTime, endTime, ctx.tenantId, shift.store_id, shift.started_at, endTime);
 
     return json(res, 200, {
       currency,
@@ -7340,6 +7784,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       sales: salesRows.map((s) => {
         const origTotal = BigInt(s.total_amount ?? 0);
         const retAmt = BigInt(s.returned_amount ?? 0);
+        const laterRetAmt = BigInt(s.later_returned_amount ?? 0);
         const netTotal = origTotal > retAmt ? origTotal - retAmt : 0n;
         const origCogs = BigInt(s.total_cogs ?? 0);
         const retCost = BigInt(s.returned_cost ?? 0);
@@ -7360,6 +7805,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
           netQty: netQty.toString(),
           originalTotal: origTotal.toString(),
           returnedAmount: retAmt.toString(),
+          laterReturnedAmount: laterRetAmt.toString(),
           total: netTotal.toString(),
           returnStatus,
           grossProfit: isCashier ? null : netProfit.toString(),
@@ -7637,7 +8083,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
     ctx.assertPermission(Permissions.CATALOG_MANAGE);
     const body = validate(SupplierSchema, await readJson(req));
     const id = randomUUID();
-    await db.insertInto('suppliers').values({ id, tenant_id: ctx.tenantId, name: body.name, phone: body.phone ?? null, notes: body.notes ?? null }).execute();
+    await db.insertInto('suppliers').values({ id, tenant_id: ctx.tenantId, name: body.name, phone: body.phone ?? null, notes: body.notes ?? null, created_at: new Date().toISOString() }).execute();
     return json(res, 201, { id });
   }
 
@@ -7656,7 +8102,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
       }
     }
 
-    const resetResult = resetDevelopmentOperationalData(database.getRawDatabase());
+    const resetResult = previewResetModule.resetDevelopmentOperationalData(database.getRawDatabase());
     await recordAudit(ctx, {
       action: 'DEV_OPERATIONAL_DATA_RESET',
       entityType: 'DEVELOPMENT_DATA',
@@ -7747,10 +8193,11 @@ if (method === 'GET' && path === '/api/shifts/current') {
     const id = await recurringExpenses.create(ctx, { ...body, id: randomUUID(), currency: tenant.currency });
     if (body.initialAmount && BigInt(body.initialAmount) > 0n) {
       const now = new Date();
+      const [tzYear, tzMonth] = businessDateInTimeZone(now, resolveValidTimeZone(tenant.timezone ?? companyConfig.timezone)).split('-').map(Number);
       await recurringExpenses.confirmActual(ctx, {
         obligationId: id,
-        year: now.getUTCFullYear(),
-        month: now.getUTCMonth() + 1,
+        year: tzYear,
+        month: tzMonth,
         amount: BigInt(body.initialAmount),
         confirmedAt: now
       });
@@ -7821,6 +8268,17 @@ if (method === 'GET' && path === '/api/shifts/current') {
   if (returnMatch) {
     ctx.assertPermission(Permissions.POS_REFUND);
     const body = validate(CustomerReturnSchema, await readJson(req));
+    if (ctx.storeId && ctx.storeId !== body.storeId) {
+      throw Object.assign(new Error('الفرع غير متاح لهذا المستخدم'), { status: 403 });
+    }
+    const rawDb = database.getRawDatabase();
+    const openShift = findOpenShiftForStore(rawDb, ctx.tenantId, body.storeId, ctx.userId, false);
+    if (!openShift) {
+      throw Object.assign(new Error('يجب بدء شيفت مفتوح أولاً قبل تسجيل أي مرتجع'), { status: 409 });
+    }
+    if (openShift.store_id !== body.storeId) {
+      throw Object.assign(new Error('الشيفت المفتوح مسجل على فرع آخر'), { status: 409 });
+    }
     const result = await returns.record(ctx, {
       id: randomUUID(),
       idempotencyKey: body.idempotencyKey,
@@ -8356,6 +8814,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         journal_entry_id: journalEntry.id,
         refunded_at: now.toISOString(),
         created_by_user_id: ctx.userId,
+        created_at: now.toISOString(),
       }).execute();
 
       await recordAuditInTrx(trx, ctx, {
@@ -9007,7 +9466,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
   const decodeSpreadsheetUpload = (rawBase64) => {
     const cleaned = String(rawBase64 ?? '').replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
     if (!cleaned || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
-      throw Object.assign(new Error('صيغة الملف المرفوع غير صالحة (Base64)'), { status: 400 });
+      throw Object.assign(new Error('ملف الإكسيل غير صالح. اختر الملف مرة أخرى وحاول مجددًا.'), { status: 400 });
     }
     const buffer = Buffer.from(cleaned, 'base64');
     if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
@@ -10243,7 +10702,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         if (idempotentExisting.id === sessionId && idempotentExisting.status === 'COMMITTED') {
           return;
         }
-        throw Object.assign(new Error('مفتاح التكرار مستخدم في عملية جرد أخرى'), { status: 409 });
+        throw Object.assign(new Error('تم إرسال هذا الجرد مسبقًا. حدّث الصفحة للتحقق من حالته.'), { status: 409 });
       }
 
       const session = await trx
@@ -10399,7 +10858,21 @@ if (method === 'GET' && path === '/api/shifts/current') {
       }
 
       let journalEntryId = null;
-      if (surplusCostTotal > 0n || shortageCostTotal > 0n) {
+      const inventoryRowsAfterCount = await trx.selectFrom('inventory_items')
+        .select(['quantity_on_hand', 'wac_cost'])
+        .where('tenant_id', '=', ctx.tenantId)
+        .where('store_id', '=', session.store_id)
+        .execute();
+      const wacInventoryValueMinor = inventoryRowsAfterCount.reduce(
+        (sum, row) => sum + BigInt(row.quantity_on_hand) * BigInt(row.wac_cost),
+        0n,
+      );
+      const inventoryLedgerBeforeStocktakeEntry = computeInventoryLedgerBalanceMinor(
+        database.getRawDatabase(), ctx.tenantId, session.store_id,
+      );
+      const plannedStocktakeLedgerDelta = surplusCostTotal - shortageCostTotal;
+      const wacRoundingVariance = wacInventoryValueMinor - inventoryLedgerBeforeStocktakeEntry - plannedStocktakeLedgerDelta;
+      if (surplusCostTotal > 0n || shortageCostTotal > 0n || wacRoundingVariance !== 0n) {
         const journalLines = [];
         if (surplusCostTotal > 0n) {
           journalLines.push({ accountCode: '1300', side: 'DEBIT', amount: surplusCostTotal, memo: `زيادة مخزون جرد ${session.session_number}` });
@@ -10408,6 +10881,13 @@ if (method === 'GET' && path === '/api/shifts/current') {
         if (shortageCostTotal > 0n) {
           journalLines.push({ accountCode: '5090', side: 'DEBIT', amount: shortageCostTotal, memo: `عجز مخزون جرد ${session.session_number}` });
           journalLines.push({ accountCode: '1300', side: 'CREDIT', amount: shortageCostTotal, memo: `خصم عجز جرد ${session.session_number}` });
+        }
+        if (wacRoundingVariance > 0n) {
+          journalLines.push({ accountCode: '1300', side: 'DEBIT', amount: wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+          journalLines.push({ accountCode: '5090', side: 'CREDIT', amount: wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+        } else if (wacRoundingVariance < 0n) {
+          journalLines.push({ accountCode: '5090', side: 'DEBIT', amount: -wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
+          journalLines.push({ accountCode: '1300', side: 'CREDIT', amount: -wacRoundingVariance, memo: `تسوية فرق تقريب WAC إلى قيمة المخزون بالجرد ${session.session_number}` });
         }
         const journalKey = `stocktake-commit-${session.id}`;
         try {
@@ -10462,7 +10942,7 @@ if (method === 'GET' && path === '/api/shifts/current') {
         .executeTakeFirst();
 
       if (updateResult.numUpdatedRows !== 1n) {
-        throw Object.assign(new Error('تعذر اعتماد الجرد: تم تغييره في طلب متزامن آخر'), { status: 409 });
+        throw Object.assign(new Error('تم تعديل هذا الجرد من شاشة أخرى. حدّث الصفحة وحاول مرة أخرى.'), { status: 409 });
       }
 
       auditMeta = {
@@ -10530,11 +11010,19 @@ if (method === 'GET' && path === '/api/shifts/current') {
     return json(res, 200, loadStocktakeSessionDetail(ctx, sessionId));
   }
 
-  throw Object.assign(new Error('المسار غير موجود'), { status: 404 });
+  throw Object.assign(new Error('العملية المطلوبة غير متاحة. حدّث الصفحة وحاول مرة أخرى.'), { status: 404 });
 }
 
 function mimeType(path) {
-  return ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' })[extname(path)] ?? 'application/octet-stream';
+  return ({
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.woff2': 'font/woff2',
+  })[extname(path)] ?? 'application/octet-stream';
 }
 
 function formatClientErrorMessage(error, status, databaseConflict) {
@@ -10545,7 +11033,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     return error.message;
   }
   if (status >= 500) {
-    return 'حصل خطأ داخلي. لم يتم تنفيذ العملية.';
+    return 'حصل خطأ غير متوقع ولم تُحفظ العملية. حاول مرة أخرى.';
   }
   const rawMessage = typeof error?.message === 'string' ? error.message : '';
   if (rawMessage.startsWith('UnauthorizedError')) {
@@ -10566,7 +11054,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
       return 'الباركود مستخدم بالفعل لمنتج آخر';
     }
     if (lowerRaw.includes('.sku')) {
-      return 'الكود (SKU) مستخدم بالفعل';
+      return 'كود الصنف مستخدم بالفعل. اختر كودًا آخر.';
     }
     if (lowerRaw.includes('users') && lowerRaw.includes('username')) {
       return 'اسم المستخدم مسجل بالفعل';
@@ -10574,7 +11062,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     if (lowerRaw.includes('unique constraint')) {
       return 'هذه البيانات مسجلة بالفعل ولا يمكن تكرارها';
     }
-    return 'تعذر إتمام العملية لتعارض البيانات في قاعدة البيانات';
+    return 'تعارضت البيانات مع عملية أخرى. حدّث الصفحة وحاول مرة أخرى.';
   }
   if (error instanceof DomainError) {
     if (error.code === 'INSUFFICIENT_STOCK') {
@@ -10597,7 +11085,7 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     }
     if (error.code === 'INVALID_SALE') {
       if (/Idempotency key/i.test(rawMessage)) {
-        return 'مفتاح العملية مستخدم لفاتورة بيع مختلفة';
+        return 'تم تسجيل هذه الفاتورة مسبقًا. راجع سجل المبيعات قبل المحاولة مجددًا.';
       }
       if (/at least one payment/i.test(rawMessage)) {
         return 'يجب تحديد وسيلة دفع واحدة على الأقل';
@@ -10616,13 +11104,13 @@ function formatClientErrorMessage(error, status, databaseConflict) {
     if (/invalid|required|mismatch/i.test(rawMessage)) return 'البيانات المدخلة غير صالحة، يرجى المراجعة';
     return 'تعذر إتمام العملية، يرجى المحاولة مرة أخرى';
   }
-  return rawMessage || 'حدث خطأ غير متوقع';
+  return rawMessage || 'حصل خطأ غير متوقع. حاول مرة أخرى.';
 }
 
 const server = createServer(async (req, res) => {
   try {
     const host = req.headers.host;
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw Object.assign(new Error('استخدم عنوان التطبيق المحلي'), { status: 421 });
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw Object.assign(new Error('افتح البرنامج من أيقونته الرسمية وحاول مرة أخرى.'), { status: 421 });
     const url = new URL(req.url ?? '/', origin);
     if (url.pathname.startsWith('/api/')) {
       if (restoreMaintenanceMode) {
@@ -10638,12 +11126,12 @@ const server = createServer(async (req, res) => {
         activeApiRequestCount -= 1;
       }
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw Object.assign(new Error('الطريقة غير مسموحة'), { status: 405 });
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw Object.assign(new Error('هذا الإجراء غير متاح. حدّث الصفحة وحاول مرة أخرى.'), { status: 405 });
     let relativePath;
     try {
       relativePath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     } catch (uriError) {
-      if (uriError instanceof URIError) throw Object.assign(new Error('المسار غير صالح'), { status: 400 });
+      if (uriError instanceof URIError) throw Object.assign(new Error('العنوان غير صالح. ارجع للصفحة الرئيسية.'), { status: 400 });
       throw uriError;
     }
     let target = resolve(publicDir, `.${normalize(relativePath)}`);
@@ -10651,11 +11139,12 @@ const server = createServer(async (req, res) => {
     if (isCleanSpaRoute) {
       target = join(publicDir, 'index.html');
     } else {
-      if (!target.startsWith(`${publicDir}${sep}`) && target !== join(publicDir, 'index.html')) throw Object.assign(new Error('الملف غير موجود'), { status: 404 });
-      if (!existsSync(target)) throw Object.assign(new Error('الملف غير موجود'), { status: 404 });
+      if (!target.startsWith(`${publicDir}${sep}`) && target !== join(publicDir, 'index.html')) throw Object.assign(new Error('الصفحة أو الملف غير موجود.'), { status: 404 });
+      if (!existsSync(target)) throw Object.assign(new Error('الصفحة أو الملف غير موجود.'), { status: 404 });
     }
     const content = await readFile(target);
-    res.writeHead(200, { 'Content-Type': mimeType(target), 'Cache-Control': 'no-store', ...securityHeaders() });
+    const cacheHeader = target.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-store';
+    res.writeHead(200, { 'Content-Type': mimeType(target), 'Cache-Control': cacheHeader, ...securityHeaders() });
     res.end(content);
   } catch (error) {
     if (res.headersSent) return res.destroy();

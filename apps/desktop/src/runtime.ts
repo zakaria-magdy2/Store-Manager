@@ -16,8 +16,8 @@ import { EMBEDDED_LICENSE_PUBLIC_KEY_PEM } from './license-public-key.generated.
 
 export const DEFAULT_DESKTOP_PORT = 3210;
 
-export function resolveDesktopApplicationName(previewResetMarkerExists: boolean): 'RetailOS' | 'RetailOS Beta' {
-  return previewResetMarkerExists ? 'RetailOS Beta' : 'RetailOS';
+export function resolveDesktopApplicationName(previewResetMarkerExists: boolean): 'Raff' | 'Raff Beta' {
+  return previewResetMarkerExists ? 'Raff Beta' : 'Raff';
 }
 
 export const DESKTOP_IPC_CHANNELS = Object.freeze({
@@ -179,7 +179,7 @@ export interface SafeStorageAdapter {
 }
 
 const DPAPI_REQUIRED_ERROR_AR =
-  'تعذر تهيئة الحماية الآمنة لنظام التشغيل (Windows DPAPI غير متاح). لا يمكن تشغيل النظام بأمان دون تشفير مفاتيح التفعيل والنسخ الاحتياطي.';
+  'تعذر تشغيل حماية التشفير على هذا الجهاز. أعد تشغيل الويندوز وحاول مرة أخرى، أو تواصل مع الدعم الفني.';
 
 export const CLOCK_ADVANCE_STDOUT_PREFIX = '__RETAILOS_CLOCK_ADVANCE__:';
 export const CLOCK_RESET_STDOUT_PREFIX = '__RETAILOS_CLOCK_RESET__:';
@@ -221,7 +221,7 @@ export function formatArabicDesktopError(error: unknown, logPath?: string): stri
   const summary =
     hasArabic && !looksLikeStackOrTechnical
       ? raw.slice(0, 260)
-      : 'تعذر تشغيل خادم رَفّ المحلي. أغلق أي نافذة مفتوحة من البرنامج وحاول مرة أخرى، وإذا استمرت المشكلة تواصل مع الدعم الفني.';
+      : 'تعذر تشغيل البرنامج. أغلق أي نافذة مفتوحة من رَفّ وحاول مرة أخرى، أو تواصل مع الدعم الفني.';
   if (logPath) {
     return `${summary}\n\nملف التشخيص: ${basename(logPath)}`;
   }
@@ -645,7 +645,7 @@ export async function verifyStagedRuntimeIntegrity(options: {
   const manifestPath = join(webDir, 'integrity-manifest.json');
   if (!existsSync(manifestPath)) {
     if (options.requireManifest) {
-      throw new Error('ملف التحقق من سلامة البرنامج (integrity-manifest.json) مفقود');
+      throw new Error('ملف التحقق من سلامة البرنامج مفقود. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
     }
     return { checked: false, verifiedFiles: 0 };
   }
@@ -654,7 +654,7 @@ export async function verifyStagedRuntimeIntegrity(options: {
   try {
     parsed = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   } catch {
-    throw new Error('تعذر قراءة ملف التحقق من سلامة البرنامج (integrity-manifest.json)');
+    throw new Error('تعذر قراءة ملف التحقق من سلامة البرنامج. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
   }
 
   if (
@@ -665,20 +665,20 @@ export async function verifyStagedRuntimeIntegrity(options: {
     Array.isArray(parsed.files) ||
     typeof parsed.signature !== 'string'
   ) {
-    throw new Error('تنسيق ملف التحقق من سلامة البرنامج (integrity-manifest.json) غير صالح');
+    throw new Error('ملف التحقق من سلامة البرنامج غير صالح. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
   }
 
   const rawFiles = parsed.files as Record<string, unknown>;
   const sortedKeys = Object.keys(rawFiles).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (!sortedKeys.includes('server.mjs')) {
-    throw new Error('ملف التحقق من سلامة البرنامج يفتقد الملف الأساسي للخادم');
+    throw new Error('ملفات تشغيل البرنامج غير مكتملة. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
   }
 
   const sortedFiles: Record<string, string> = {};
   for (const key of sortedKeys) {
     const val = rawFiles[key];
     if (typeof val !== 'string' || !/^[0-9a-f]{64}$/i.test(val)) {
-      throw new Error(`قيمة البصمة الرقمية غير صالحة للملف: ${key}`);
+      throw new Error('تعذر التحقق من سلامة ملفات البرنامج. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
     }
     sortedFiles[key] = val.toLowerCase();
   }
@@ -697,30 +697,30 @@ export async function verifyStagedRuntimeIntegrity(options: {
     sigBytes,
   );
   if (!signatureOk) {
-    throw new Error('تم العبث بملفات التشغيل: التوقيع الرقمي لـ integrity-manifest.json غير مطابق');
+    throw new Error('تم تعديل ملفات البرنامج بشكل غير مصرح به. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
   }
 
   for (const relPath of sortedKeys) {
     const resolvedTarget = resolve(webDir, relPath);
     if (!resolvedTarget.startsWith(`${webDir}${sep}`) && resolvedTarget !== webDir) {
-      throw new Error(`مسار ملف غير مسموح في manifest: ${relPath}`);
+      throw new Error('مسار غير صالح في ملفات البرنامج. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
     }
     if (!existsSync(resolvedTarget)) {
-      throw new Error(`تم حذف ملف تشغيل أساسي: ${relPath}`);
+      throw new Error('أحد ملفات تشغيل البرنامج مفقود. أعد تثبيت البرنامج أو تواصل مع الدعم الفني.');
     }
     const actualHash = createHash('sha256')
       .update(await readFile(resolvedTarget))
       .digest('hex')
       .toLowerCase();
     if (actualHash !== sortedFiles[relPath]) {
-      throw new Error(`تم تعديل ملف تشغيل محمي (${relPath}) وتوقفت الحماية عن الإقلاع`);
+      throw new Error('تم تعديل ملف تشغيل محمي ولا يمكن فتح البرنامج. أعد تثبيته أو تواصل مع الدعم الفني.');
     }
   }
 
   const diskCodeFiles = await listRuntimeCodeFiles(webDir);
   for (const relFile of diskCodeFiles) {
     if (!Object.prototype.hasOwnProperty.call(sortedFiles, relFile)) {
-      throw new Error(`تم رصد ملف برمجي غير موقّع داخل حزمة التشغيل: ${relFile}`);
+      throw new Error('تم رصد ملف غير موقّع داخل البرنامج. أعد تثبيته أو تواصل مع الدعم الفني.');
     }
   }
 
@@ -1126,11 +1126,16 @@ export function startManagedServerChild(options: {
                   : {}),
               });
             } catch (persistError) {
+              const detail =
+                persistError instanceof Error
+                  ? persistError.stack ?? persistError.message
+                  : String(persistError);
+              appendLog(`[RetailOS Desktop] Daily backup key persist failed: ${detail}\n`);
               sendDailyKeyAck({
                 requestId: capturedRequestId,
                 ok: false,
                 error:
-                  persistError instanceof Error ? persistError.message : String(persistError),
+                  'تعذر حفظ مفتاح النسخ الاحتياطي. تأكد من مساحة القرص وصلاحيات المجلد وحاول مرة أخرى.',
               });
             }
           });

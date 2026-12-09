@@ -10,6 +10,7 @@ const desktopDir = dirname(scriptsDir);
 const workspaceDir = dirname(dirname(desktopDir));
 const stageRootDir = join(desktopDir, 'stage');
 const stageWebDir = join(stageRootDir, 'web');
+const isPreviewDataResetBuild = process.argv.includes('--preview-data-reset');
 
 const syncCheckResult = spawnSync(
   process.execPath,
@@ -126,6 +127,9 @@ for (const unsafeEntry of [
 ]) {
   await rm(join(stageWebDir, unsafeEntry), { recursive: true, force: true });
 }
+if (!isPreviewDataResetBuild) {
+  await rm(join(stageWebDir, 'dev-data-reset.mjs'), { force: true });
+}
 const rootEntries = await readdir(stageWebDir);
 for (const entry of rootEntries) {
   if (entry.startsWith('.test-')) {
@@ -133,7 +137,58 @@ for (const entry of rootEntries) {
   }
 }
 
-if (process.argv.includes('--preview-data-reset')) {
+// Keep test fixtures, build traces, and source maps from production dependencies out of the installer.
+const nonRuntimeDirectories = new Set([
+  '.git',
+  '.github',
+  '.turbo',
+  '__fixtures__',
+  '__tests__',
+  'coverage',
+  'fixture',
+  'fixtures',
+  'playwright-report',
+  'test',
+  'test-results',
+  'tests',
+]);
+let removedRuntimeDirectories = 0;
+let removedRuntimeFiles = 0;
+
+async function removeNonRuntimeArtifacts(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const targetPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (nonRuntimeDirectories.has(entry.name.toLowerCase())) {
+        await rm(targetPath, { recursive: true, force: true });
+        removedRuntimeDirectories += 1;
+      } else {
+        await removeNonRuntimeArtifacts(targetPath);
+      }
+      continue;
+    }
+
+    if (
+      entry.isFile()
+      && (
+        /(?:^|[._-])(?:test|spec)(?:[._-]|$)/i.test(entry.name)
+        || /(?:^|[._-])(?:fixture|fixtures|mock|mocks|sample|samples)(?:[._-]|$)/i.test(entry.name)
+        || /\.(?:map|snap|tsbuildinfo|log|sqlite(?:-wal|-shm)?|sqlite3|db)$/i.test(entry.name)
+        || /^tsconfig(?:\..+)?\.json$/i.test(entry.name)
+      )
+    ) {
+      await rm(targetPath, { force: true });
+      removedRuntimeFiles += 1;
+    }
+  }
+}
+
+await removeNonRuntimeArtifacts(stageWebDir);
+console.log(
+  `Removed ${removedRuntimeDirectories} development/test directories and ${removedRuntimeFiles} development/test files from the staged runtime.`,
+);
+
+if (isPreviewDataResetBuild) {
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
   await writeFile(
@@ -149,6 +204,20 @@ if (process.argv.includes('--preview-data-reset')) {
   );
   console.warn(
     `[stage-web-runtime] Building explicit 7-day zero-login Beta preview (expires ${expiresAt.toISOString()}) with operational-data reset enabled.`,
+  );
+}
+
+const argon2NativeDir = join(
+  stageWebDir,
+  'node_modules',
+  '@node-rs',
+  'argon2-win32-x64-msvc',
+);
+await mkdir(argon2NativeDir, { recursive: true });
+for (const runtimeDll of ['vcruntime140.dll', 'vcruntime140_1.dll']) {
+  await cp(
+    join(desktopDir, 'build', 'vcredist', runtimeDll),
+    join(argon2NativeDir, runtimeDll),
   );
 }
 
@@ -204,6 +273,15 @@ const requiredPaths = [
   join(stageWebDir, 'node_modules', '@retailos', 'shared', 'dist', 'index.js'),
   join(stageWebDir, 'node_modules', 'better-sqlite3', 'prebuilds', 'win32-x64.node'),
   join(stageWebDir, 'node_modules', '@node-rs', 'argon2', 'index.js'),
+  join(
+    stageWebDir,
+    'node_modules',
+    '@node-rs',
+    'argon2-win32-x64-msvc',
+    'argon2.win32-x64-msvc.node',
+  ),
+  join(argon2NativeDir, 'vcruntime140.dll'),
+  join(argon2NativeDir, 'vcruntime140_1.dll'),
   join(stageWebDir, 'node_modules', 'kysely', 'package.json'),
   join(stageWebDir, 'node_modules', 'zod', 'package.json'),
 ];

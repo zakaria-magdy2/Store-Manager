@@ -4,6 +4,7 @@ import type { StockMovementType } from '@retailos/core';
 import type { ExecutionContext, StockMovementRepository } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
 import { toBigInt } from '../values.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteStockMovementRepository implements StockMovementRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -75,7 +76,7 @@ export class SqliteStockMovementRepository implements StockMovementRepository {
       sourceType: row.source_type,
       sourceId: row.source_id,
       createdByUserId: row.created_by_user_id,
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 }

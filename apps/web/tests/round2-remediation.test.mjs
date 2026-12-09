@@ -149,7 +149,12 @@ async function startIsolatedApp(prefix = 'retailos-r2-') {
 
 test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
   const ctx = await startIsolatedApp('r2-suite-');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   try {
     await t.test('[P0-1] shift-close followed by shifts/end with different actualCash + transferToSafe must conflict/guard 1010 and return ledger actualCash', async () => {
@@ -343,14 +348,16 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
         body: JSON.stringify({ storeId: sC, idempotencyKey: randomUUID(), categoryCode: 'SUPPLIES', expenseDate: today, amount: '80000', paymentMethod: 'CASH_DRAWER' }),
       })).status, 201);
       const curC3 = await ctx.api(`/api/shifts/current?storeId=${sC}`);
-      assert.ok(BigInt(curC3.body.currentShift.expectedCash) >= 0n, `expectedCash should not be negative: ${curC3.body.currentShift.expectedCash}`);
+      assert.equal(curC3.body.currentShift.expectedCash, '-10000', 'an overdrawn drawer must expose its negative expected balance');
       const endC3 = await ctx.api('/api/shifts/end', {
         method: 'POST',
         body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: shC3.body.shift.id, actualCash: '0', transferToSafe: '0' }),
       });
       assert.equal(endC3.status, 200);
+      assert.equal(endC3.body.shift.expectedCash, curC3.body.currentShift.expectedCash);
+      assert.equal(endC3.body.shift.variance, '10000');
 
-      // Subcase (d): Explicit openingCash differing from GL 1010 must post variance to 6095 and reconcile GL 1010
+      // Subcase (d): Explicit openingCash differing from GL 1010 must post equity adjustment to 3010 (not 6095) and reconcile GL 1010
       const sD = (await ctx.api('/api/stores', { method: 'POST', body: JSON.stringify({ name: 'فرع د2', code: 'P02D' }) })).body.id;
       assert.equal((await ctx.api('/api/accounting/opening-balances', {
         method: 'POST',
@@ -365,7 +372,8 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       const tbD1 = await ctx.api(`/api/reports/trial-balance?storeId=${sD}`);
       assert.equal(tbD1.body.totals.isBalanced, true);
       assert.equal(ctx.accNet(tbD1.body, '1010'), 68500n);
-      assert.equal(ctx.accNet(tbD1.body, '6095'), 1500n);
+      assert.equal(ctx.accNet(tbD1.body, '6095'), 0n);
+      assert.equal(ctx.accNet(tbD1.body, '3010'), -68500n);
 
       assert.equal((await ctx.api('/api/shifts/end', {
         method: 'POST',
@@ -380,7 +388,8 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
       const tbD2 = await ctx.api(`/api/reports/trial-balance?storeId=${sD}`);
       assert.equal(tbD2.body.totals.isBalanced, true);
       assert.equal(ctx.accNet(tbD2.body, '1010'), 71000n);
-      assert.equal(ctx.accNet(tbD2.body, '6095'), -1000n);
+      assert.equal(ctx.accNet(tbD2.body, '6095'), 0n);
+      assert.equal(ctx.accNet(tbD2.body, '3010'), -71000n);
       assert.equal((await ctx.api('/api/shifts/end', {
         method: 'POST',
         body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: openOverShift.body.shift.id, actualCash: '71000', transferToSafe: '0' }),
@@ -473,6 +482,198 @@ test('Round 2 Remediation Suite (P0-1, P0-2, P0-3)', async (t) => {
 
       const afterData = await ctx.api(`/api/data?storeId=${storeId}`);
       assert.equal(afterData.body.products.find((p) => p.id === prod.body.id).variants[0].quantity, '2');
+    });
+
+    await t.test('[P1-1] first shift opening cash is posted to drawer and equity so later transfer cannot overdraw 1010', async () => {
+      ctx.resetOpenShifts();
+      const storeId = ctx.defaultStoreId;
+      const category = await ctx.api('/api/categories', { method: 'POST', body: JSON.stringify({ name: 'اختبار رصيد افتتاحي جديد' }) });
+      assert.equal(category.status, 201);
+      const product = await ctx.api('/api/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'منتج اختبار الشيفت الأول', sku: `FIRST-SHIFT-${randomUUID().slice(0, 8)}`,
+          categoryId: category.body.id, hasVariants: false, options: [],
+          variants: [{ sku: `FIRST-SHIFT-V-${randomUUID().slice(0, 8)}`, attributes: {}, retailPrice: '1000', reorderPoint: '0' }],
+        }),
+      });
+      assert.equal(product.status, 201, JSON.stringify(product.body));
+      const variantId = (await ctx.api('/api/data')).body.products.find((p) => p.id === product.body.id).variants[0].id;
+      const supplier = await ctx.api('/api/suppliers', { method: 'POST', body: JSON.stringify({ name: 'مورد اختبار الشيفت الأول' }) });
+      assert.equal(supplier.status, 201);
+      assert.equal((await ctx.api('/api/purchases', {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId, supplierId: supplier.body.id, idempotencyKey: randomUUID(), invoiceNumber: `FIRST-${randomUUID().slice(0, 8)}`,
+          totalAmount: '500', paidAmount: '0', items: [{ variantId, quantity: '1', unitCost: '500' }],
+        }),
+      })).status, 201);
+
+      const started = await ctx.api('/api/shifts/start', { method: 'POST', body: JSON.stringify({ storeId, openingCash: '5000' }) });
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      const sale = await ctx.api('/api/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ storeId, idempotencyKey: randomUUID(), items: [{ variantId, quantity: '1' }], payment: { method: 'CASH', amount: '1000' } }),
+      });
+      assert.equal(sale.status, 201, JSON.stringify(sale.body));
+      const ended = await ctx.api('/api/shifts/end', {
+        method: 'POST', body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: started.body.shift.id, actualCash: '6000', transferToSafe: '1000' }),
+      });
+      assert.equal(ended.status, 200, JSON.stringify(ended.body));
+
+      const tb = await ctx.api(`/api/reports/trial-balance?storeId=${storeId}`);
+      assert.equal(tb.body.totals.isBalanced, true);
+      assert.equal(ctx.accNet(tb.body, '1010'), 5000n, 'drawer should retain the 5,000-piaster opening balance after the sale and safe transfer');
+      assert.equal(ctx.accNet(tb.body, '1015'), 1000n);
+      assert.equal(ctx.accNet(tb.body, '3010'), -5000n, 'opening drawer cash must have an equity counterpart');
+      const pl = await ctx.api(`/api/reports/profit-loss?storeId=${storeId}&from=${today}&to=${today}`);
+      assert.equal(BigInt(pl.body.cashPosition.openingCashIn.amount), 5000n, 'opening first-shift cash must appear in cash-flow reporting exactly once');
+    });
+
+    await t.test('[Regression] second-shift opening shortage is included once in net cash and financial map', async () => {
+      ctx.resetOpenShifts();
+      const storeId = (await ctx.api('/api/stores', {
+        method: 'POST', body: JSON.stringify({ name: 'فرع منع تكرار عجز الشيفت', code: `SHIFT-OPEN-${randomUUID().slice(0, 6)}` }),
+      })).body.id;
+      const category = await ctx.api('/api/categories', { method: 'POST', body: JSON.stringify({ name: 'فئة اختبار عجز الشيفت' }) });
+      const product = await ctx.api('/api/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'منتج اختبار عجز الشيفت', sku: `SHIFT-OPEN-P-${randomUUID().slice(0, 6)}`,
+          categoryId: category.body.id, hasVariants: false, options: [],
+          variants: [{ sku: `SHIFT-OPEN-V-${randomUUID().slice(0, 6)}`, attributes: {}, retailPrice: '1000', reorderPoint: '0' }],
+        }),
+      });
+      const variantId = (await ctx.api('/api/data')).body.products.find((p) => p.id === product.body.id).variants[0].id;
+      const supplier = await ctx.api('/api/suppliers', { method: 'POST', body: JSON.stringify({ name: 'مورد اختبار عجز الشيفت' }) });
+      const purchase = await ctx.api('/api/purchases', {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId, supplierId: supplier.body.id, idempotencyKey: randomUUID(), invoiceNumber: `SHIFT-OPEN-${randomUUID().slice(0, 6)}`,
+          totalAmount: '500', paidAmount: '0', items: [{ variantId, quantity: '1', unitCost: '500' }],
+        }),
+      });
+      assert.equal(purchase.status, 201, JSON.stringify(purchase.body));
+
+      const first = await ctx.api('/api/shifts/start', { method: 'POST', body: JSON.stringify({ storeId, openingCash: '5000' }) });
+      assert.equal(first.status, 201, JSON.stringify(first.body));
+      const sale = await ctx.api('/api/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ storeId, idempotencyKey: randomUUID(), items: [{ variantId, quantity: '1' }], payments: [{ method: 'card', amountMinor: '1000' }] }),
+      });
+      assert.equal(sale.status, 201, JSON.stringify(sale.body));
+      const firstEnd = await ctx.api('/api/shifts/end', {
+        method: 'POST', body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: first.body.shift.id, actualCash: '5000', transferToSafe: '0' }),
+      });
+      assert.equal(firstEnd.status, 200, JSON.stringify(firstEnd.body));
+
+      const second = await ctx.api('/api/shifts/start', { method: 'POST', body: JSON.stringify({ storeId, openingCash: '4000' }) });
+      assert.equal(second.status, 201, JSON.stringify(second.body));
+      const pl = await ctx.api(`/api/reports/profit-loss?storeId=${storeId}&from=${today}&to=${today}`);
+      assert.equal(pl.status, 200, JSON.stringify(pl.body));
+      const countedCash = BigInt(pl.body.cashPosition.netCashRemaining.amount);
+      const tb = await ctx.api(`/api/reports/trial-balance?storeId=${storeId}`);
+      const bookedCash = ctx.accNet(tb.body, '1010') + ctx.accNet(tb.body, '1015') + ctx.accNet(tb.body, '1020');
+      assert.equal(countedCash, 5000n);
+      assert.equal(bookedCash, 5000n);
+
+      const raw = new Database(ctx.dbPath);
+      let secondOpenEntryId;
+      try {
+        secondOpenEntryId = raw.prepare('SELECT id FROM journal_entries WHERE tenant_id = (SELECT id FROM tenants LIMIT 1) AND idempotency_key = ?').get(`shift-open:${second.body.shift.id}`)?.id;
+      } finally { raw.close(); }
+      assert.ok(secondOpenEntryId, 'the second-shift opening variance must be posted in the journal');
+      const map = await ctx.api(`/api/reports/financial-map?storeId=${storeId}&from=${today}&to=${today}`);
+      assert.equal(map.status, 200, JSON.stringify(map.body));
+      assert.equal(map.body.timeline.filter((event) => event.type === 'OPENING_BALANCE').length, 1, 'only the real first-shift equity injection should be labeled as an opening balance');
+      assert.equal(map.body.timeline.some((event) => event.id === secondOpenEntryId && event.type === 'SHIFT_CASH_ADJUSTMENT'), true);
+      assert.equal(map.body.timeline.some((event) => event.id === secondOpenEntryId && event.type === 'OPENING_BALANCE'), false);
+    });
+
+    await t.test('[P1-2] stocktake commit posts the WAC rounding residual so inventory valuation equals GL 1300', async () => {
+      ctx.resetOpenShifts();
+      const storeId = ctx.defaultStoreId;
+      const category = await ctx.api('/api/categories', { method: 'POST', body: JSON.stringify({ name: 'اختبار تقريب متوسط التكلفة' }) });
+      assert.equal(category.status, 201);
+      const product = await ctx.api('/api/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'منتج تقريب متوسط التكلفة', sku: `WAC-${randomUUID().slice(0, 8)}`,
+          categoryId: category.body.id, hasVariants: false, options: [],
+          variants: [{ sku: `WAC-V-${randomUUID().slice(0, 8)}`, attributes: {}, retailPrice: '1000', reorderPoint: '0' }],
+        }),
+      });
+      assert.equal(product.status, 201);
+      const variantId = (await ctx.api('/api/data')).body.products.find((p) => p.id === product.body.id).variants[0].id;
+      const supplier = await ctx.api('/api/suppliers', { method: 'POST', body: JSON.stringify({ name: 'مورد تقريب متوسط التكلفة' }) });
+      assert.equal(supplier.status, 201);
+      for (const unitCost of ['100', '101']) {
+        const purchase = await ctx.api('/api/purchases', {
+          method: 'POST',
+          body: JSON.stringify({
+            storeId, supplierId: supplier.body.id, idempotencyKey: randomUUID(), invoiceNumber: `WAC-${unitCost}-${randomUUID().slice(0, 6)}`,
+            totalAmount: unitCost, paidAmount: '0', items: [{ variantId, quantity: '1', unitCost }],
+          }),
+        });
+        assert.equal(purchase.status, 201, JSON.stringify(purchase.body));
+      }
+
+      const created = await ctx.api('/api/stocktakes', {
+        method: 'POST',
+        body: JSON.stringify({ storeId, idempotencyKey: randomUUID(), scope: 'FULL', includeZeroStock: true, blindMode: false, title: 'جرد تسوية تقريب WAC' }),
+      });
+      assert.equal(created.status, 201);
+      const line = created.body.lines.find((row) => row.variantId === variantId);
+      assert.ok(line);
+      assert.equal((await ctx.api(`/api/stocktakes/${created.body.session.id}/lines`, {
+        method: 'PATCH', body: JSON.stringify({ lines: [{ lineId: line.id, countedQuantity: 2 }] }),
+      })).status, 200);
+      const committed = await ctx.api(`/api/stocktakes/${created.body.session.id}/commit`, {
+        method: 'POST', body: JSON.stringify({ idempotencyKey: randomUUID(), uncountedStrategy: 'SKIP_UNCOUNTED' }),
+      });
+      assert.equal(committed.status, 200, JSON.stringify(committed.body));
+
+      const raw = new Database(ctx.dbPath);
+      let valuation;
+      try {
+        valuation = BigInt(raw.prepare(`
+          SELECT COALESCE(SUM(quantity_on_hand * wac_cost), 0) AS value
+          FROM inventory_items WHERE tenant_id = (SELECT id FROM tenants LIMIT 1) AND store_id = ?
+        `).get(storeId).value);
+      } finally { raw.close(); }
+      const tb = await ctx.api(`/api/reports/trial-balance?storeId=${storeId}`);
+      assert.equal(tb.status, 200);
+      assert.equal(ctx.accNet(tb.body, '1300'), valuation, 'stocktake rounding adjustment must make WAC valuation equal inventory control account');
+      const data = await ctx.api(`/api/data?storeId=${storeId}`);
+      assert.equal(BigInt(data.body.inventoryBookValue.amount), ctx.accNet(tb.body, '1300'), 'inventory value shown to managers must come from GL 1300');
+    });
+
+    await t.test('[P2-4] negative expected shift cash remains negative and is surfaced as a shortage', async () => {
+      ctx.resetOpenShifts();
+      const storeId = (await ctx.api('/api/stores', {
+        method: 'POST', body: JSON.stringify({ name: 'فرع عجز نقدي متوقع', code: `NEGEXP-${randomUUID().slice(0, 6)}` }),
+      })).body.id;
+      const started = await ctx.api('/api/shifts/start', { method: 'POST', body: JSON.stringify({ storeId, openingCash: '100' }) });
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      const expense = await ctx.api('/api/expenses', {
+        method: 'POST',
+        body: JSON.stringify({ idempotencyKey: randomUUID(), storeId, categoryCode: 'UTILITIES', amount: '200', paymentMethod: 'CASH_DRAWER', expenseDate: today }),
+      });
+      assert.equal(expense.status, 201, JSON.stringify(expense.body));
+      const current = await ctx.api('/api/shifts/current');
+      assert.equal(current.status, 200, JSON.stringify(current.body));
+      assert.equal(current.body.currentShift.expectedCash, '-100', 'the live API must preserve a negative expected drawer balance');
+      const ended = await ctx.api('/api/shifts/end', {
+        method: 'POST', body: JSON.stringify({ idempotencyKey: randomUUID(), shiftId: started.body.shift.id, actualCash: '0', transferToSafe: '0' }),
+      });
+      assert.equal(ended.status, 200, JSON.stringify(ended.body));
+      assert.equal(ended.body.shift.expectedCash, '-100');
+      assert.equal(ended.body.shift.variance, '100', 'the displayed closing variance must equal actual cash minus the saved expected balance');
+      const shifts = await ctx.api(`/api/shifts?storeId=${storeId}`);
+      assert.equal(shifts.status, 200);
+      const saved = shifts.body.shifts.find((s) => s.id === started.body.shift.id);
+      assert.equal(saved.expectedCash, '-100');
+      assert.equal(saved.variance, ended.body.shift.variance, 'the shift history must preserve the same closing variance');
     });
 
     await t.test('[P1-4] top-products includes productId matching id for sold and purchased products', async () => {

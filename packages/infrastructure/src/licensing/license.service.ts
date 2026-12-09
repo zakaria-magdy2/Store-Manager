@@ -403,7 +403,7 @@ export class LicenseService {
 
     const payload = this.verifyRawToken(trimmed);
     if (!payload) {
-      throw Object.assign(new Error('كود التفعيل غير صالح أو التوقيع الرقمي غير مطابق'), {
+      throw Object.assign(new Error('كود التفعيل غير صالح. تأكد من نسخه كاملًا وحاول مرة أخرى.'), {
         status: 400,
       });
     }
@@ -413,7 +413,7 @@ export class LicenseService {
         throw new LicenseHardwareIdentityError();
       }
       throw Object.assign(
-        new Error(`كود التفعيل مخصص لجهاز آخر (${payload.machineId}) ولا يعمل على هذا الجهاز (${identity.machineId})`),
+        new Error('كود التفعيل مخصص لجهاز آخر. انسخ كود هذا الجهاز وأرسله للدعم الفني.'),
         { status: 400 },
       );
     }
@@ -434,7 +434,7 @@ export class LicenseService {
 
     const expiresMs = Date.parse(payload.expiresAt);
     if (nowMs >= expiresMs) {
-      throw Object.assign(new Error('انتهت صلاحية كود التفعيل المُدخل ولا يمكن استخدامه'), {
+      throw Object.assign(new Error('انتهت صلاحية كود التفعيل. اطلب كودًا جديدًا من الدعم الفني.'), {
         status: 400,
       });
     }
@@ -769,7 +769,7 @@ export class LicenseService {
       return {
         valid: false,
         payload: null,
-        reason: `صيغة ${labelAr} غير صحيحة — تأكد من نسخ الكود كاملًا (يبدأ بـ ${tokenPrefix}.)`,
+        reason: `صيغة ${labelAr} غير صحيحة. تأكد من نسخه كاملًا وحاول مرة أخرى.`,
         machineId,
       };
     }

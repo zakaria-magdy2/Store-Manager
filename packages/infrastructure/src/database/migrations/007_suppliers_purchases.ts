@@ -10,7 +10,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     phone TEXT,
     notes TEXT,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (tenant_id, id)
   );`.execute(db);
   await sql`CREATE TABLE supplier_purchases (
@@ -25,7 +25,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     currency TEXT NOT NULL,
     notes TEXT,
     created_by_user_id TEXT NOT NULL REFERENCES users(id),
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (tenant_id, id)
   );`.execute(db);
   await sql`CREATE TABLE supplier_payments (
@@ -39,7 +39,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     reference_number TEXT,
     paid_at TEXT NOT NULL,
     created_by_user_id TEXT NOT NULL REFERENCES users(id),
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
   );`.execute(db);
   await sql`CREATE INDEX idx_suppliers_tenant_name ON suppliers(tenant_id, name);`.execute(db);
   await sql`CREATE INDEX idx_supplier_purchases_tenant_date ON supplier_purchases(tenant_id, purchased_at DESC);`.execute(db);

@@ -15,7 +15,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_cost INTEGER NOT NULL CHECK (unit_cost >= 0),
     currency TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     FOREIGN KEY (tenant_id, purchase_id) REFERENCES supplier_purchases(tenant_id, id)
   );`.execute(db);
   await sql`CREATE INDEX idx_supplier_purchase_items_purchase ON supplier_purchase_items(tenant_id, purchase_id);`.execute(db);

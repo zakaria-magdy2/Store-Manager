@@ -3,11 +3,13 @@ import { User } from '@retailos/core';
 import type { Role } from '@retailos/core';
 import type { UserRepository, ExecutionContext } from '@retailos/application';
 import type { RetailOSDatabase, UsersTable } from '../types.js';
+import { businessDateInTimeZone, parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteUserRepository implements UserRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
 
   private mapRowToUser(row: Selectable<UsersTable>): User {
+    const createdAt = parseDbTimestamp(row.created_at);
     return User.create({
       id: row.id,
       tenantId: row.tenant_id,
@@ -16,12 +18,13 @@ export class SqliteUserRepository implements UserRepository {
       passwordHash: row.password_hash,
       fullName: row.full_name,
       phone: row.phone ?? undefined,
-      employmentStartDate: row.employment_start_date ?? row.created_at.slice(0, 10),
+      employmentStartDate:
+        row.employment_start_date ?? businessDateInTimeZone(createdAt, 'Africa/Cairo'),
       shiftStartTime: row.shift_start_time ?? undefined,
       lateGraceMinutes: row.late_grace_minutes ?? 0,
       role: row.role as Role,
       isActive: Boolean(row.is_active),
-      createdAt: new Date(row.created_at),
+      createdAt,
     });
   }
 

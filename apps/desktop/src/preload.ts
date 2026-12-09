@@ -30,7 +30,7 @@ export interface RetailOSDesktopBridge {
   printReceipt(options?: PrintReceiptOptions): Promise<{ readonly printed: boolean }>;
 }
 
-const desktopVersion = process.env.RETAILOS_DESKTOP_VERSION ?? '0.1.0';
+const desktopVersion = process.env.RETAILOS_DESKTOP_VERSION ?? '1.0.0';
 
 const desktopBridge: RetailOSDesktopBridge = Object.freeze({
   isDesktop: true,

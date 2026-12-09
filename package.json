@@ -1,9 +1,9 @@
 {
   "name": "retailos",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Universal Retail Management System",
+  "description": "Raff (رَفّ) local store management desktop application",
   "packageManager": "pnpm@12.21.0",
   "workspaces": [
     "packages/*",

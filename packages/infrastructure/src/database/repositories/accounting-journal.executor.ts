@@ -105,6 +105,25 @@ export function businessDateInTimeZone(date: Date, timeZone = 'Africa/Cairo'): s
   }).format(date);
 }
 
+/**
+ * Parses a SQLite timestamp string into a UTC Date.
+ * - Values that already carry an explicit zone (`Z` or `±HH:MM` / `±HHMM`) are parsed as-is.
+ * - Naive SQLite `CURRENT_TIMESTAMP` / `datetime('now')` strings (`YYYY-MM-DD HH:MM:SS[.SSS]` or
+ *   `YYYY-MM-DDTHH:MM:SS[.SSS]` with no zone) are stored in UTC by SQLite and normalized to ISO-8601 UTC.
+ */
+export function parseDbTimestamp(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return new Date(Number.NaN);
+  if (/(?:[zZ]|[+-]\d{2}:?\d{2})$/u.test(trimmed)) {
+    return new Date(trimmed);
+  }
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/u.test(trimmed)) {
+    return new Date(`${trimmed.replace(' ', 'T')}Z`);
+  }
+  return new Date(trimmed);
+}
+
 export async function postJournalEntry(
   trx: Kysely<RetailOSDatabase>,
   ctx: ExecutionContext,

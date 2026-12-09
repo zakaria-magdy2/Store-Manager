@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import { Store } from '@retailos/core';
 import type { StoreRepository, ExecutionContext } from '@retailos/application';
 import type { RetailOSDatabase } from '../types.js';
+import { parseDbTimestamp } from './accounting-journal.executor.js';
 
 export class SqliteStoreRepository implements StoreRepository {
   constructor(private readonly db: Kysely<RetailOSDatabase>) {}
@@ -24,7 +25,7 @@ export class SqliteStoreRepository implements StoreRepository {
       address: row.address ?? undefined,
       phone: row.phone ?? undefined,
       isActive: Boolean(row.is_active),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 
@@ -46,7 +47,7 @@ export class SqliteStoreRepository implements StoreRepository {
       address: row.address ?? undefined,
       phone: row.phone ?? undefined,
       isActive: Boolean(row.is_active),
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
   }
 
@@ -71,7 +72,7 @@ export class SqliteStoreRepository implements StoreRepository {
         address: r.address ?? undefined,
         phone: r.phone ?? undefined,
         isActive: Boolean(r.is_active),
-        createdAt: new Date(r.created_at),
+        createdAt: parseDbTimestamp(r.created_at),
       }),
     );
   }

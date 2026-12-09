@@ -394,6 +394,7 @@ export class SqlitePurchasingRepository {
         expected_retail_total: input.expectedRetailTotal?.amount ?? null,
         notes: input.notes ?? null,
         created_by_user_id: ctx.userId,
+        created_at: input.purchasedAt.toISOString(),
       }).execute();
 
       if (input.initialPayment.amount > 0n) {
@@ -409,6 +410,7 @@ export class SqlitePurchasingRepository {
           reference_number: input.referenceNumber ?? null,
           paid_at: input.purchasedAt.toISOString(),
           created_by_user_id: ctx.userId,
+          created_at: input.purchasedAt.toISOString(),
         }).execute();
       }
 
@@ -542,6 +544,7 @@ export class SqlitePurchasingRepository {
           unit_cost: line.unitCost.amount,
           retail_price: line.retailPrice?.amount ?? null,
           currency: input.totalAmount.currency.code,
+          created_at: input.purchasedAt.toISOString(),
         }).execute();
 
         if (line.retailPrice !== undefined) {
@@ -581,6 +584,7 @@ export class SqlitePurchasingRepository {
           unit_cost: newLine.unitCost.amount,
           retail_price: newLine.retailPrice?.amount ?? null,
           currency: input.totalAmount.currency.code,
+          created_at: input.purchasedAt.toISOString(),
         }).execute();
 
         await applyStockMovementInTransaction(trx, ctx, {
@@ -816,6 +820,7 @@ export class SqlitePurchasingRepository {
               name: trimmedSupName,
               phone: item.newSupplier.phone?.trim() || null,
               notes: item.newSupplier.notes?.trim() || null,
+              created_at: input.debtDate.toISOString(),
             })
             .execute();
         }
@@ -852,6 +857,7 @@ export class SqlitePurchasingRepository {
             expected_retail_total: null,
             notes: trimmedNotes,
             created_by_user_id: ctx.userId,
+            created_at: input.debtDate.toISOString(),
           })
           .execute();
 
@@ -1127,6 +1133,7 @@ export class SqlitePurchasingRepository {
         reference_number: input.referenceNumber ?? null,
         paid_at: input.paidAt.toISOString(),
         created_by_user_id: ctx.userId,
+        created_at: input.paidAt.toISOString(),
       }).execute();
 
       await postJournalEntry(trx, ctx, {
@@ -1516,6 +1523,7 @@ async function materializeLegacyInitialPaymentInTransaction(
       reference_number: null,
       paid_at: purchase.purchased_at,
       created_by_user_id: purchase.created_by_user_id,
+      created_at: purchase.purchased_at,
     })
     .execute();
 

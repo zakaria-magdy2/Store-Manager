@@ -77,7 +77,7 @@ function loadPendingCheckoutFromStorage() {
       try {
         localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
       } catch { /* ignore */ }
-      toast('تم مسح بيانات فاتورة معلّقة غير صالحة من المتصفح', 'error');
+      toast('تم مسح فاتورة معلّقة غير صالحة. ابدأ فاتورة جديدة.', 'error');
       return null;
     }
     return parsed;
@@ -85,7 +85,7 @@ function loadPendingCheckoutFromStorage() {
     try {
       localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
     } catch { /* ignore */ }
-    toast('تم مسح بيانات فاتورة معلّقة تالفة من المتصفح', 'error');
+    toast('تم مسح فاتورة معلّقة تالفة. ابدأ فاتورة جديدة.', 'error');
     return null;
   }
 }
@@ -204,6 +204,7 @@ const state = {
   growthForecastKey: null,
   stocktakeList: null,
   stocktakeListStoreId: null,
+  stocktakeListError: null,
   stocktakeActive: null,
   stocktakeTab: 'ALL',
   stocktakeQuery: '',
@@ -289,6 +290,7 @@ const icons = {
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M19 12H5m7 7-7-7 7-7"/>',
+  'arrow-back': '<path d="M5 12h14m-7-7 7 7-7 7"/>',
   logout: '<path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M4 12h16"/>',
   wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8h18M16 14h2"/>',
@@ -333,10 +335,10 @@ async function compressProductImageFile(file) {
   const mime = String(file?.type || '').toLowerCase();
   const hasImageExt = /\.(png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(String(file?.name || ''));
   if (!file || (!mime.startsWith('image/') && !hasImageExt)) {
-    throw new Error('يرجى اختيار ملف صورة صالح (PNG أو JPG أو WebP)');
+    throw new Error('صيغة الصورة غير مدعومة. اختر صورة بصيغة JPG أو PNG.');
   }
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error('حجم الصورة كبير جدًا (الحد الأقصى 10 ميجابايت قبل الضغط)');
+  if (file.size> 10 * 1024 * 1024) {
+    throw new Error('حجم الصورة كبير جدًا. اختر صورة أصغر من 10 ميجابايت.');
   }
   const sourceUrl = await readFileAsDataUrl(file);
   const img = await new Promise((resolve, reject) => {
@@ -348,7 +350,7 @@ async function compressProductImageFile(file) {
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('تعذر معالجة الصورة في المتصفح');
+  if (!ctx) throw new Error('تعذر تجهيز الصورة. جرّب صورة أخرى.');
 
   const maxLimit = 220_000;
   let dataUrl = '';
@@ -358,7 +360,7 @@ async function compressProductImageFile(file) {
     const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
     canvas.width = width;
     canvas.height = height;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = window.getComputedStyle(document.documentElement).getPropertyValue('--print-bg').trim() || 'white';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, 0, 0, width, height);
     for (const [format, quality] of [['image/webp', 0.82], ['image/jpeg', 0.82], ['image/jpeg', 0.65], ['image/jpeg', 0.45]]) {
@@ -368,7 +370,7 @@ async function compressProductImageFile(file) {
       if (candidate.length <= maxLimit) return candidate;
     }
   }
-  if (!dataUrl || dataUrl.length > 240_000) {
+  if (!dataUrl || dataUrl.length> 240_000) {
     throw new Error('حجم الصورة بعد الضغط لا يزال كبيرًا، جرب صورة أصغر');
   }
   return dataUrl;
@@ -390,7 +392,7 @@ function renderProductImagePicker(imagePath = '') {
       <div class="product-image-title">صورة المنتج (اختياري)</div>
       <small class="product-image-hint">تظهر في نقطة البيع لمساعدة الكاشير في التعرف على المنتج بسرعة.</small>
       <div class="product-image-actions">
-        <input type="file" accept="image/*" class="product-image-file-input" data-image-file hidden>
+        <input type="file" accept="image/*"  data-image-file hidden>
         <button type="button" class="button button-secondary button-sm" data-pick-image-btn>${safePath ? 'تغيير الصورة' : 'رفع صورة للمنتج'}</button>
         <button type="button" class="button button-secondary button-sm" data-camera-image-btn>تصوير بالكاميرا</button>
         <button type="button" class="button button-secondary button-sm product-image-remove-btn" data-remove-image-btn ${safePath ? '' : 'hidden'}>حذف الصورة</button>
@@ -423,7 +425,7 @@ function bindProductImagePicker(container) {
   pickBtn?.addEventListener('click', () => fileInput?.click());
   cameraBtn?.addEventListener('click', async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      toast('الكاميرا غير متاحة في هذا المتصفح أو يجب فتح النظام عبر اتصال آمن', 'error');
+      toast('الكاميرا غير متاحة. تأكد من توصيلها ومنح الإذن للبرنامج.', 'error');
       return;
     }
 
@@ -476,7 +478,7 @@ function bindProductImagePicker(container) {
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
         const context = canvas.getContext('2d');
-        if (!context) throw new Error('تعذر معالجة الصورة في المتصفح');
+        if (!context) throw new Error('تعذر تجهيز الصورة. جرّب صورة أخرى.');
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise((resolve, reject) => canvas.toBlob(
           (result) => result ? resolve(result) : reject(new Error('تعذر التقاط الصورة')),
@@ -608,7 +610,7 @@ async function api(path, options = {}) {
     });
   } catch (networkError) {
     if (networkError instanceof TypeError) {
-      throw Object.assign(new Error('تعذر الاتصال بالخادم المحلي — تأكد من تشغيل البرنامج وحاول مرة أخرى'), { cause: networkError, isNetworkError: true });
+      throw Object.assign(new Error('تعذر الاتصال بالبرنامج. أعد فتحه وحاول مرة أخرى.'), { cause: networkError, isNetworkError: true });
     }
     throw Object.assign(networkError, { isNetworkError: true });
   }
@@ -640,7 +642,7 @@ async function api(path, options = {}) {
       state.licenseBypassForLogin = false;
       render();
     }
-    throw Object.assign(new Error(result.error || 'حصل خطأ، حاول مرة تانية'), { status: response.status, payload: result });
+    throw Object.assign(new Error(result.error || 'تعذر إتمام العملية. حاول مرة أخرى.'), { status: response.status, payload: result });
   }
   return result;
 }
@@ -744,8 +746,10 @@ function mutationLabel(path, method) {
   return 'تنفيذ العملية';
 }
 
+const westernIntFormatter = new Intl.NumberFormat('en-US-u-nu-latn', { useGrouping: true });
+
 function money(value) {
-  if (!value) return '—';
+  if (!value && value !== 0) return '—';
   if (typeof value === 'object' && value.amount && typeof value.amount === 'object') {
     value = value.amount;
   }
@@ -754,10 +758,36 @@ function money(value) {
   const isNegative = minor < 0n;
   const absMinor = isNegative ? -minor : minor;
   const decimals = Number(value?.decimals ?? 2);
-  const digits = absMinor.toString().padStart(decimals + 1, '0');
-  const amount = decimals === 0 ? digits : `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
+  const scale = 10n ** BigInt(decimals);
+  const wholeFormatted = westernIntFormatter.format(absMinor / scale);
+  const amount = decimals === 0
+    ? wholeFormatted
+    : `${wholeFormatted}.${(absMinor % scale).toString().padStart(decimals, '0')}`;
   const sign = isNegative ? '-' : '';
   return `${sign}${amount} ${value?.currency ?? 'EGP'}`.trim();
+}
+
+function normalizeAccountDisplayName(name, code = '') {
+  const cleanCode = String(code ?? '').trim();
+  const cleanName = String(name ?? '').trim();
+  if (cleanCode === '1010' || /الدرج النقدي/.test(cleanName)) return 'الدرج النقدي';
+  if (cleanCode === '1015' || /الخزينة/.test(cleanName)) return 'الخزينة';
+  if (cleanCode === '1020' || /البنك|المحفظة/.test(cleanName)) return 'المحفظة';
+  return cleanName.replace(/\s*[—-]?\s*\(?\b\d{4}\b\)?/g, '').trim() || cleanName;
+}
+
+function canPerformCashDrop() {
+  const role = state.data?.user?.role;
+  const isCashier = role === 'CASHIER' || Boolean(state.data?.capabilities?.cashierMode);
+  return !isCashier && (role === 'OWNER' || role === 'STORE_MANAGER');
+}
+
+function renderTableSkeleton(rows = 6) {
+  return `<div class="skeleton-table" role="status" aria-label="جاري التحميل">${Array.from({ length: rows }, () => '<div class="skeleton-row"><span class="skeleton-bar"></span><span class="skeleton-bar"></span><span class="skeleton-bar"></span><span class="skeleton-bar"></span></div>').join('')}</div>`;
+}
+
+function renderInlineErrorState(message, retryActionAttr) {
+  return `<div class="state-block state-error" role="alert"><strong>${escapeHtml(message || 'تعذر تحميل البيانات.')}</strong><p>تحقق من استقرار البرنامج ثم أعد المحاولة.</p><button type="button" class="button button-secondary button-sm" ${retryActionAttr}>إعادة المحاولة</button></div>`;
 }
 
 function decimalPrice(value) {
@@ -775,7 +805,7 @@ function formatDateTime(ts) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
     const [y, m, d] = str.split('-').map(Number);
     const date = new Date(y, m - 1, d);
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date);
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date);
   }
   if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str)) {
     str = str.replace(' ', 'T') + 'Z';
@@ -784,7 +814,8 @@ function formatDateTime(ts) {
   }
   const date = new Date(str);
   if (isNaN(date.getTime())) return String(ts);
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    timeZone: businessTimeZone(),
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -794,11 +825,29 @@ function formatDateTime(ts) {
   }).format(date);
 }
 
+function formatDateInTz(ts, options = { day: 'numeric', month: 'short', year: 'numeric' }) {
+  const date = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: businessTimeZone(), ...options }).format(date);
+}
+
+function formatTimeInTz(ts, options = { hour: '2-digit', minute: '2-digit' }) {
+  const date = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: businessTimeZone(), ...options }).format(date);
+}
+
+function formatDateTimeInTz(ts, options = { dateStyle: 'medium', timeStyle: 'short' }) {
+  const date = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: businessTimeZone(), ...options }).format(date);
+}
+
 function toMinor(decimal, decimals) {
   const value = normalizeLocalizedNumberInput(decimal);
   if (!/^\d+(\.\d+)?$/.test(value)) throw new Error('اكتب السعر كرقم صحيح');
   const [whole = '0', fraction = ''] = value.split('.');
-  if (fraction.length > decimals) throw new Error(`العملة تسمح بحد أقصى ${decimals} خانات عشرية`);
+  if (fraction.length> decimals) throw new Error(`العملة تسمح بحد أقصى ${decimals} خانات عشرية`);
   return `${BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(fraction.padEnd(decimals, '0') || '0')}`;
 }
 
@@ -841,7 +890,6 @@ async function loadData(storeId, year = state.selectedExpenseYear, month = state
   if (year) params.set('year', String(year));
   if (month) params.set('month', String(month));
   if (state.showArchivedSuppliers) params.set('includeArchivedSuppliers', '1');
-  params.set('tzOffset', String(new Date().getTimezoneOffset()));
   const query = params.toString() ? `?${params.toString()}` : '';
   state.data = await api(`/api/data${query}`);
   state.purchasesKey = null;
@@ -850,6 +898,9 @@ async function loadData(storeId, year = state.selectedExpenseYear, month = state
   state.purchasesSummary = null;
   state.returnsKey = null;
   state.returnsHistory = null;
+  state.monthlyDirectExpensesKey = null;
+  state.monthlyDirectExpenses = null;
+  state.monthlyDirectExpensesError = null;
 }
 
 function applyRequestedRoute(fallbackDefault = 'dashboard') {
@@ -900,7 +951,7 @@ async function fetchLicenseStatusSafe() {
   try {
     const lic = await api('/api/license/status');
     if (!lic || typeof lic !== 'object' || typeof lic.status !== 'string') {
-      return buildRetryableLicenseState(null, 'استجابة غير صالحة من خادم الترخيص المحلي — جاري إعادة المحاولة.');
+      return buildRetryableLicenseState(null, 'جاري التحقق من الاشتراك، انتظر لحظة.');
     }
     if (!isRetryableLicenseStatus(lic)) clearLicenseHardwareRetry();
     return lic;
@@ -909,7 +960,7 @@ async function fetchLicenseStatusSafe() {
       return buildRetryableLicenseState(error);
     }
     return buildRetryableLicenseState(error, error?.isNetworkError
-      ? 'تعذر الاتصال بالخادم المحلي للتحقق من الترخيص — جاري إعادة المحاولة تلقائيًا.'
+      ? 'تعذر التحقق من الاشتراك مؤقتًا. جاري إعادة المحاولة.'
       : undefined);
   }
 }
@@ -923,7 +974,7 @@ function isUnauthenticatedError(error) {
 // Restores an existing server session (cookie) into state. Returns true when a session was hydrated.
 async function hydrateAuthenticatedSession() {
   try {
-    const session = await api(`/api/data?tzOffset=${encodeURIComponent(String(new Date().getTimezoneOffset()))}`);
+    const session = await api('/api/data');
     state.user = session.user;
     state.data = session;
     state.page = session.capabilities?.cashierMode ? 'pos' : 'dashboard';
@@ -949,7 +1000,7 @@ async function retryLicenseStatusNow() {
       try {
         state.bootstrap = await api('/api/bootstrap');
       } catch (error) {
-        state.license = buildRetryableLicenseState(error, 'تعذر الاتصال بالخادم المحلي — جاري إعادة المحاولة تلقائيًا.');
+        state.license = buildRetryableLicenseState(error, 'جاري إعادة الاتصال بالبرنامج، انتظر لحظة.');
         return;
       }
     }
@@ -958,7 +1009,7 @@ async function retryLicenseStatusNow() {
       try {
         await hydrateAuthenticatedSession();
       } catch (error) {
-        state.license = buildRetryableLicenseState(error, 'تعذر تحميل بيانات الجلسة — جاري إعادة المحاولة تلقائيًا.');
+        state.license = buildRetryableLicenseState(error, 'تعذر تحميل البيانات مؤقتًا. جاري إعادة المحاولة.');
       }
     }
   } finally {
@@ -1003,7 +1054,7 @@ async function start() {
   } catch (error) {
     // Bootstrap/transport failure is transient on slow Windows boots: stay fail-closed and retry, never fatal.
     state.bootstrap = null;
-    state.license = buildRetryableLicenseState(error, 'تعذر الاتصال بالخادم المحلي أثناء بدء التشغيل — جاري إعادة المحاولة تلقائيًا.');
+    state.license = buildRetryableLicenseState(error, 'البرنامج قيد التشغيل، انتظر لحظة.');
     render();
     return;
   }
@@ -1011,7 +1062,7 @@ async function start() {
     try {
       await hydrateAuthenticatedSession();
     } catch (error) {
-      state.license = buildRetryableLicenseState(error, 'تعذر تحميل بيانات الجلسة — جاري إعادة المحاولة تلقائيًا.');
+      state.license = buildRetryableLicenseState(error, 'تعذر تحميل البيانات مؤقتًا. جاري إعادة المحاولة.');
     }
   }
   render();
@@ -1022,9 +1073,9 @@ function licenseStatusMeta(lic) {
   if (status === 'HARDWARE_UNAVAILABLE') {
     return {
       title: 'جاري التحقق من هوية الجهاز',
-      reason: lic?.reason || 'تعذر التحقق المؤقت من معرف الجهاز أثناء بدء تشغيل ويندوز — يعيد النظام المحاولة تلقائيًا.',
+      reason: lic?.reason || 'جاري التحقق من الجهاز أثناء تشغيل الويندوز، انتظر لحظة.',
       pillClass: 'status-low',
-      pillText: 'إعادة التحقق (503)',
+      pillText: 'جاري التحقق',
     };
   }
   if (status === 'LICENSE_CHECK_RETRYABLE') {
@@ -1046,7 +1097,7 @@ function licenseStatusMeta(lic) {
   if (status === 'EXPIRED') {
     return {
       title: 'انتهت صلاحية الاشتراك',
-      reason: lic?.reason || 'منتهي الصلاحية — يرجى إرسال كود الجهاز للمطور للحصول على كود التجديد.',
+      reason: lic?.reason || 'انتهى الاشتراك. أرسل كود الجهاز للدعم الفني للحصول على كود تجديد.',
       pillClass: 'status-low',
       pillText: 'منتهي الصلاحية',
     };
@@ -1054,7 +1105,7 @@ function licenseStatusMeta(lic) {
   if (status === 'MACHINE_MISMATCH') {
     return {
       title: 'كود التفعيل غير مطابق لهذا الجهاز',
-      reason: lic?.reason || 'الكود خاص بجهاز آخر — انسخ كود هذا الجهاز وأرسله للمطور لتفعيله.',
+      reason: lic?.reason || 'هذا الكود خاص بجهاز آخر. انسخ كود هذا الجهاز وأرسله للدعم الفني.',
       pillClass: 'status-low',
       pillText: 'جهاز غير مطابق',
     };
@@ -1069,7 +1120,7 @@ function licenseStatusMeta(lic) {
   }
   return {
     title: 'تفعيل برنامج رَفّ',
-    reason: lic?.reason || 'غير مفعّل — انسخ كود الجهاز وأرسله للمطور للحصول على كود التفعيل.',
+    reason: lic?.reason || 'البرنامج غير مفعّل. انسخ كود الجهاز وأرسله للدعم الفني.',
     pillClass: 'status-low',
     pillText: 'غير مفعّل',
   };
@@ -1094,7 +1145,7 @@ function licenseActivationView() {
       </div>
       ${isHardwareUnavailable ? `
         <div id="license-hardware-retry-box" class="form-stack">
-          <p style="margin:0;color:var(--text-secondary);font-size:13.5px;">بانتظار جاهزية التحقق من الترخيص وخدمات تعريف الجهاز في ويندوز. يعيد البرنامج المحاولة تلقائيًا كل 3 ثوانٍ مع إبقاء العمليات المالية متوقفة مؤقتًا لحماية البيانات.</p>
+          <p style="margin:0;color:var(--text-secondary);font-size:var(--fs-13);">جاري التحقق من الاشتراك تلقائيًا، انتظر بضع ثوانٍ أو اضغط إعادة المحاولة.</p>
           <div class="license-actions-row">
             <button type="button" id="retry-license-status-btn" class="button button-primary button-wide">إعادة المحاولة الآن</button>
           </div>
@@ -1109,11 +1160,11 @@ function licenseActivationView() {
           </label>
         </div>
         ${isClockTampered ? `
-          <form id="clock-reset-form" class="form-stack" style="padding:14px;border-radius:12px;background:rgba(14,165,233,0.08);border:1px solid rgba(14,165,233,0.35);">
-            <strong style="font-size:13.5px;color:var(--ink);">استعادة التوقيت بعد ضبط ساعة الويندوز</strong>
-            <p style="margin:0;font-size:12.5px;color:var(--ink-soft);">1) اضبط تاريخ ووقت الويندوز الصحيحين أولًا. 2) أرسل كود الجهاز للدعم ليصدر لك <strong>كود إعادة ضبط الساعة (ROSCLK1)</strong> والصقه هنا:</p>
-            <label>كود إعادة ضبط الساعة من الدعم (ROSCLK1...)
-              <textarea id="clock-reset-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="ROSCLK1...."></textarea>
+          <form id="clock-reset-form" class="form-stack" style="padding:var(--sp-12);border-radius:var(--r-card);background:var(--accent-tint-6);border:1px solid var(--accent);">
+            <strong style="font-size:var(--fs-13);color:var(--ink);">استعادة التوقيت بعد ضبط ساعة الويندوز</strong>
+            <p style="margin:0;font-size:var(--fs-13);color:var(--ink-soft);">1) اضبط تاريخ ووقت الجهاز أولًا. 2) أرسل كود الجهاز للدعم الفني والصق كود ضبط الساعة هنا:</p>
+            <label>كود إعادة ضبط الساعة
+              <textarea id="clock-reset-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق الكود هنا..."></textarea>
             </label>
             <div class="license-actions-row">
               <button type="submit" id="clock-reset-submit-btn" class="button button-primary button-wide">إعادة ضبط ساعة النظام واستكمال العمل</button>
@@ -1121,7 +1172,7 @@ function licenseActivationView() {
           </form>
         ` : ''}
         <form id="license-activation-form" class="form-stack">
-          <label>كود التفعيل (ROS1...)
+          <label>كود التفعيل
             <textarea id="license-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق كود التفعيل هنا..."></textarea>
           </label>
           <div class="license-actions-row">
@@ -1131,7 +1182,7 @@ function licenseActivationView() {
       `}
       ${(canEmergencyBackup || canEmergencyLogin || state.user) ? `
         <div class="license-footer-actions">
-          ${canEmergencyBackup ? '<button type="button" id="license-open-backups-btn" class="button button-secondary button-sm">تصدير / استعادة نسخة احتياطية (.rfbackup)</button>' : ''}
+          ${canEmergencyBackup ? '<button type="button" id="license-open-backups-btn" class="button button-secondary button-sm">نسخة احتياطية</button>' : ''}
           ${canEmergencyLogin ? '<button type="button" id="license-open-login-btn" class="button button-secondary button-sm">تسجيل الدخول لتصدير أو استعادة نسخة احتياطية</button>' : ''}
           ${state.user ? '<button type="button" id="license-logout-btn" class="text-action">تسجيل الخروج</button>' : ''}
         </div>
@@ -1234,20 +1285,25 @@ function bindLicenseActivation() {
   });
 }
 
+function formatLicensePlanName(name) {
+  const cleaned = String(name ?? '').replace(/\bbeta\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return cleaned || 'اشتراك';
+}
+
 function licenseView() {
   const lic = state.license ?? { status: 'UNLICENSED', machineId: '' };
   const meta = licenseStatusMeta(lic);
   const expiresText = lic.expiresAt
-    ? new Date(lic.expiresAt).toLocaleDateString('ar-EG', { dateStyle: 'long' })
+    ? formatDateInTz(lic.expiresAt, { dateStyle: 'long' })
     : 'غير محدد';
   const issuedText = lic.issuedAt
-    ? new Date(lic.issuedAt).toLocaleDateString('ar-EG', { dateStyle: 'long' })
+    ? formatDateInTz(lic.issuedAt, { dateStyle: 'long' })
     : 'غير محدد';
   const remainingText = lic.status === 'ACTIVE' && lic.daysRemaining !== null
     ? `${lic.daysRemaining} يوم متبقي`
     : meta.pillText;
   return `<div class="page-heading-row">
-    <div><p class="page-lead">بيانات الاشتراك والترخيص، كود الجهاز، وتجديد الرخصة دون الحاجة لإعادة تشغيل البرنامج.</p></div>
+    <div><p class="page-lead">حالة الاشتراك وكود الجهاز وتجديد التفعيل.</p></div>
     <span class="status-pill ${meta.pillClass}">${meta.pillText}</span>
   </div>
   <div class="compact-kpi-grid">
@@ -1257,25 +1313,25 @@ function licenseView() {
       <small>${escapeHtml(meta.reason)}</small>
     </article>
     <article class="compact-kpi-card">
-      <div class="compact-kpi-top"><span>تاريخ انتهاء الصلاحية</span><span class="kpi-tag kpi-tag-indigo">${escapeHtml(lic.planName || '—')}</span></div>
-      <strong class="compact-kpi-value" style="font-size:17px;">${escapeHtml(expiresText)}</strong>
+      <div class="compact-kpi-top"><span>تاريخ انتهاء الصلاحية</span><span class="kpi-tag kpi-tag-indigo">${escapeHtml(lic.planName ? formatLicensePlanName(lic.planName) : '—')}</span></div>
+      <strong class="compact-kpi-value" style="font-size:var(--fs-16);">${escapeHtml(expiresText)}</strong>
       <small>تاريخ الإصدار: ${escapeHtml(issuedText)} · العميل: ${escapeHtml(lic.customerName || '—')}</small>
     </article>
     <article class="compact-kpi-card">
-      <div class="compact-kpi-top"><span>معرف الرخصة</span><span class="kpi-tag kpi-tag-teal">Ed25519</span></div>
-      <strong class="compact-kpi-value" dir="ltr" style="font-size:15px;">${escapeHtml(lic.licenseId || '—')}</strong>
-      <small>ترخيص موثّق ومرتبط بهذا الجهاز فقط (Offline).</small>
+      <div class="compact-kpi-top"><span>معرف الرخصة</span><span class="kpi-tag kpi-tag-teal">موثّق</span></div>
+      <strong class="compact-kpi-value" dir="ltr" style="font-size:var(--fs-14);">${escapeHtml(lic.licenseId || '—')}</strong>
+      <small>مرتبط بهذا الجهاز ويعمل بدون إنترنت.</small>
     </article>
   </div>
   <section class="panel compact-panel">
-    <div class="panel-heading"><div><h3>كود الجهاز (Machine ID)</h3><p>أرسل هذا الكود للدعم الفني عند طلب كود تفعيل جديد أو تجديد الاشتراك.</p></div></div>
+    <div class="panel-heading"><div><h3>كود الجهاز</h3><p>أرسل هذا الكود للدعم الفني عند طلب كود تفعيل جديد أو تجديد الاشتراك.</p></div></div>
     <div class="license-machine-row" style="max-width:520px;">
       <input id="license-page-machine-id" type="text" readonly dir="ltr" value="${escapeHtml(lic.machineId || '—')}">
       <button type="button" id="copy-page-machine-id-btn" class="button button-secondary button-sm">نسخ الكود</button>
     </div>
   </section>
-  <section class="panel compact-panel" style="margin-top:16px;">
-    <div class="panel-heading"><div><h3>تجديد أو تحديث كود التفعيل</h3><p>الصق كود التفعيل الجديد (<code>ROS1...</code>) لتمديد فترة الاشتراك فورًا.</p></div></div>
+  <section class="panel compact-panel" style="margin-top:var(--sp-16);">
+    <div class="panel-heading"><div><h3>تجديد أو تحديث كود التفعيل</h3><p>الصق كود التفعيل الجديد لتجديد الاشتراك فورًا.</p></div></div>
     <form id="renew-license-form" class="form-stack" style="max-width:640px;">
       <label>كود التفعيل الجديد
         <textarea id="renew-license-token-input" name="token" rows="3" dir="ltr" required minlength="20" placeholder="الصق كود التفعيل الجديد هنا..."></textarea>
@@ -1368,7 +1424,7 @@ function render() {
 }
 
 function setupView() {
-  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">نظام إدارة المتاجر</span><h1>كل شغلك<br>في مكان واحد.</h1><p>بيانات متجرك اتجهزت. أنشئ حساب المدير للبدء.</p><div class="story-stat"><span class="story-stat-dot"></span>${escapeHtml(state.bootstrap.companyName)} · ${escapeHtml(state.bootstrap.currency)}</div></div><div class="auth-story-footer">رَفّ · إدارة المتجر من مكان واحد</div></section><section class="auth-form-panel"><div class="auth-form-wrap"><span class="eyebrow eyebrow-dark">تجهيز حساب المدير</span><h2>مرحبًا بك</h2><p class="auth-subtitle">بيانات الدخول الخاصة بمدير المتجر</p><form id="setup-form" class="form-stack"><label>اسم المدير<input name="ownerName" required minlength="2" maxlength="100" placeholder="الاسم بالكامل" autocomplete="name"></label><label>اسم المستخدم<input name="ownerUsername" required minlength="3" maxlength="30" pattern="[a-z0-9_]+" placeholder="owner" autocomplete="username"><small>حروف إنجليزية صغيرة وأرقام وشرطة سفلية</small></label><label>كلمة المرور<input name="password" type="password" required minlength="12" maxlength="128" placeholder="12 حرفًا على الأقل" autocomplete="new-password"><small>استخدم عبارة مرور طويلة يصعب تخمينها</small></label><label>عبارة استعادة النسخ الاحتياطي الرئيسية (اختياري — 12 حرفًا على الأقل)<input name="dailyBackupPassphrase" type="password" minlength="12" maxlength="256" placeholder="اتركها فارغة للتوليد التلقائي الآمن" autocomplete="new-password"><small>تُستخدم لفك تشفير النسخ اليومية (.rfbackup) على أي جهاز بديل عند تعطل الكمبيوتر</small></label><button class="button button-primary button-wide" type="submit">إنشاء حساب المدير <span>${icon('arrow', 18)}</span></button><p class="form-footnote">بيانات الشركة والفرع تأتي من إعداد النسخة.</p></form></div></section></main>`;
+  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">نظام إدارة المتاجر</span><h1>إدارة المبيعات والمخزون والحسابات</h1><p>بيانات المتجر جاهزة. أنشئ حساب المدير للبدء.</p><div class="story-stat"><span class="story-stat-dot"></span>${escapeHtml(state.bootstrap.companyName)} · <bdi>${escapeHtml(state.bootstrap.currency)}</bdi></div></div><div class="auth-story-footer">رَفّ · إدارة المتجر</div></section><section class="auth-form-panel"><div class="auth-form-wrap"><span class="eyebrow eyebrow-dark">الإعداد الأولي</span><h2>إنشاء حساب المدير</h2><p class="auth-subtitle">أدخل بيانات الدخول الخاصة بمدير المتجر</p><form id="setup-form" class="form-stack"><label>اسم المدير<input name="ownerName" required minlength="2" maxlength="100" placeholder="الاسم بالكامل" autocomplete="name"></label><label>اسم المستخدم<input name="ownerUsername" required minlength="3" maxlength="30" pattern="[a-z0-9_]+" placeholder="owner" autocomplete="username"><small>حروف إنجليزية صغيرة وأرقام وشرطة سفلية</small></label><label>كلمة المرور<input name="password" type="password" required minlength="12" maxlength="128" placeholder="12 حرفًا على الأقل" autocomplete="new-password"><small>استخدم كلمة مرور قوية يصعب تخمينها</small></label><label>عبارة استعادة النسخ الاحتياطي (اختياري)<input name="dailyBackupPassphrase" type="password" minlength="12" maxlength="256" placeholder="اتركها فارغة للتوليد التلقائي" autocomplete="new-password"><small>تُستخدم لاستعادة النسخ اليومية على جهاز آخر</small></label><button class="button button-primary button-wide" type="submit">إنشاء الحساب <span>${icon('arrow', 18)}</span></button></form></div></section></main>`;
 }
 
 function bindSetup() {
@@ -1401,19 +1457,19 @@ function bindSetup() {
 
 function loginView() {
   const emergencyNotice = state.licenseBypassForLogin && state.license?.status !== 'ACTIVE'
-    ? `<div id="emergency-login-notice" class="license-reason-banner" style="margin-bottom:14px;">وضع الطوارئ: سجّل دخولك بحساب المالك للوصول إلى تصدير أو استعادة النسخ الاحتياطية أثناء تعليق الترخيص. <button type="button" id="back-to-license-btn" class="text-action" style="margin-right:6px;">العودة لشاشة التفعيل</button></div>`
+    ? `<div id="emergency-login-notice" class="license-reason-banner u-mb-12"><span>وضع الطوارئ: سجّل دخولك بحساب المالك لتصدير أو استعادة النسخ الاحتياطية.</span><button type="button" id="back-to-license-btn" class="text-action">العودة للتفعيل</button></div>`
     : '';
   const postSetupKeyBanner = state.postSetupDailyBackupKey
-    ? `<div id="post-setup-daily-key-banner" style="margin-bottom:14px;padding:12px 14px;border-radius:12px;border:1px solid rgba(15,118,110,0.35);background:rgba(15,118,110,0.08);display:flex;flex-direction:column;gap:8px;">
-        <strong style="font-size:13.5px;color:#0f766e;">احفظ مفتاح استعادة النسخ اليومية خارج هذا الجهاز الآن</strong>
-        <p style="margin:0;font-size:12.5px;color:var(--text-secondary);">إذا تلف القرص الصلب بالكامل، ستحتاج هذا المفتاح لاستعادة ملفات <code>.rfbackup</code> من Google Drive أو OneDrive على جهاز جديد:</p>
+    ? `<div id="post-setup-daily-key-banner" class="callout callout-success u-stack-8 u-mb-12">
+        <strong>احفظ مفتاح استعادة النسخ اليومية خارج هذا الجهاز</strong>
+        <p>ستحتاج هذا المفتاح لاستعادة النسخ اليومية على أي جهاز آخر:</p>
         <div class="license-machine-row">
           <input id="setup-daily-key-value" type="text" readonly dir="ltr" value="${escapeHtml(state.postSetupDailyBackupKey)}">
           <button type="button" id="copy-setup-daily-key-btn" class="button button-secondary button-sm">نسخ المفتاح</button>
         </div>
       </div>`
     : '';
-  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">أهلًا بعودتك</span><h1>متجرك شغال.<br>ابدأ يومك.</h1><p>سجّل دخولك لإدارة ${escapeHtml(state.bootstrap.companyName)}.</p><div class="story-stat"><span class="story-stat-dot"></span>بياناتك محفوظة محليًا · ${escapeHtml(state.bootstrap.currency)}</div></div><div class="auth-story-footer">رَفّ · نظام إدارة المتاجر · <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer" style="color:#b8b1fa;text-decoration:none;font-weight:700;">الدعم (واتساب): ${escapeHtml(getSupportWhatsapp().phone)}</a></div></section><section class="auth-form-panel"><div class="auth-form-wrap login-form-wrap"><span class="eyebrow eyebrow-dark">تسجيل الدخول</span><h2>مرحبًا بك</h2><p class="auth-subtitle">أدخل بيانات حسابك للمتابعة</p>${emergencyNotice}${postSetupKeyBanner}<form id="login-form" class="form-stack"><label>اسم المستخدم<input name="username" required maxlength="30" autocomplete="username" placeholder="اسم المستخدم"></label><label>كلمة المرور<input name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="كلمة المرور"></label><button class="button button-primary button-wide" type="submit">تسجيل الدخول <span>${icon('arrow', 18)}</span></button><button type="button" id="open-forgot-password-btn" class="button button-ghost button-wide">نسيت كلمة مرور المدير؟</button></form><p class="form-footnote">${escapeHtml(state.bootstrap.companyName)} · مساحة عمل مستقلة</p></div></section></main>`;
+  return `<main class="auth-layout"><section class="auth-story"><div class="brand-lockup"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="auth-story-copy"><span class="eyebrow">إدارة المتجر</span><h1>المبيعات والمخزون والحسابات</h1><p>سجّل الدخول لإدارة ${escapeHtml(state.bootstrap.companyName)}.</p><div class="story-stat"><span class="story-stat-dot"></span>بيانات محلية بدون إنترنت · <bdi>${escapeHtml(state.bootstrap.currency)}</bdi></div></div><div class="auth-story-footer">رَفّ · <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer" class="text-action">الدعم (واتساب): <bdi>${escapeHtml(getSupportWhatsapp().phone)}</bdi></a></div></section><section class="auth-form-panel"><div class="auth-form-wrap login-form-wrap"><h2>تسجيل الدخول</h2><p class="auth-subtitle">أدخل اسم المستخدم وكلمة المرور</p>${emergencyNotice}${postSetupKeyBanner}<form id="login-form" class="form-stack"><label>اسم المستخدم<input name="username" required maxlength="30" autocomplete="username" placeholder="اسم المستخدم"></label><label>كلمة المرور<input name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="كلمة المرور"></label><button class="button button-primary button-wide" type="submit">دخول <span>${icon('arrow', 18)}</span></button><button type="button" id="open-forgot-password-btn" class="button button-ghost button-wide">استعادة كلمة مرور المدير</button></form><p class="form-footnote">${escapeHtml(state.bootstrap.companyName)}</p></div></section></main>`;
 }
 
 function bindLogin() {
@@ -1480,7 +1536,7 @@ async function showForgotPasswordModal() {
   }
   const machineId = String(state.license?.machineId ?? '').trim();
   const root = getModalRoot();
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="forgot-password-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استعادة حساب المدير</span><h2 id="forgot-password-title">إعادة تعيين كلمة المرور بكود طوارئ</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="forgot-password-form" class="form-stack modal-form"><p class="auth-subtitle" style="margin:0;">أرسل <strong>كود الجهاز</strong> التالي للدعم الفني (واتساب: <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(getSupportWhatsapp().phone)}</a>) ليصدر لك كود طوارئ مؤقت يعمل لمرة واحدة فقط.</p><label>كود الجهاز الخاص بك<div class="license-machine-row"><input id="forgot-machine-id-input" type="text" readonly dir="ltr" value="${escapeHtml(machineId || 'جاري التحميل...')}"><button type="button" id="copy-forgot-machine-id" class="button button-secondary button-sm">نسخ الكود</button></div></label><label>كود الطوارئ المؤقت من الدعم<textarea name="resetToken" rows="3" required dir="ltr" placeholder="ROSRST1...."></textarea></label><label>اسم مستخدم المدير (اختياري — يُترك فارغًا للتعرف عليه تلقائيًا)<input name="username" maxlength="30" autocomplete="username" placeholder="اتركه فارغًا أو اكتب اسم المستخدم"></label><label>كلمة المرور الجديدة (12 حرفًا على الأقل)<input name="newPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أدخل كلمة مرور جديدة من 12 حرفًا على الأقل"></label><label>تأكيد كلمة المرور الجديدة<input name="confirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور الجديدة"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">تغيير كلمة المرور</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="forgot-password-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استعادة حساب المدير</span><h2 id="forgot-password-title">إعادة تعيين كلمة المرور بكود طوارئ</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="forgot-password-form" class="form-stack modal-form"><p class="auth-subtitle" style="margin:0;">أرسل <strong>كود الجهاز</strong> التالي للدعم الفني (واتساب: <a href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(getSupportWhatsapp().phone)}</a>) ليصدر لك كود طوارئ مؤقت يعمل لمرة واحدة فقط.</p><label>كود الجهاز الخاص بك<div class="license-machine-row"><input id="forgot-machine-id-input" type="text" readonly dir="ltr" value="${escapeHtml(machineId || 'جاري التحميل...')}"><button type="button" id="copy-forgot-machine-id" class="button button-secondary button-sm">نسخ الكود</button></div></label><label>كود الطوارئ المؤقت من الدعم<textarea name="resetToken" rows="3" required dir="ltr" placeholder="الصق كود الطوارئ هنا..."></textarea></label><label>اسم مستخدم المدير (اختياري — يُترك فارغًا للتعرف عليه تلقائيًا)<input name="username" maxlength="30" autocomplete="username" placeholder="اتركه فارغًا أو اكتب اسم المستخدم"></label><label>كلمة المرور الجديدة (12 حرفًا على الأقل)<input name="newPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أدخل كلمة مرور جديدة من 12 حرفًا على الأقل"></label><label>تأكيد كلمة المرور الجديدة<input name="confirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور الجديدة"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">تغيير كلمة المرور</button></div></form></section></div>`;
 
   root.querySelectorAll('[data-close-modal]').forEach((btn) => btn.addEventListener('click', () => { root.innerHTML = ''; }));
   root.querySelector('#copy-forgot-machine-id')?.addEventListener('click', async () => {
@@ -1558,26 +1614,26 @@ function shellView() {
   const { totalCount: totalAlertsCount } = computeSystemAlerts(state.data);
 
   const licenseExpiryBanner = state.license?.status === 'ACTIVE' && state.license.daysRemaining !== null && state.license.daysRemaining <= 7
-    ? `<div id="license-expiry-banner" class="license-expiry-banner" role="status"><span>تنبيه: يتبقى ${state.license.daysRemaining} يوم على انتهاء اشتراك رَفّ (${escapeHtml(state.license.planName || 'اشتراك')}). يرجى التجديد لتجنب توقف العمليات.</span><button type="button" class="button button-secondary button-sm" data-page="license">تجديد الاشتراك</button></div>`
+    ? `<div id="license-expiry-banner" class="license-expiry-banner" role="status"><span>تنبيه: يتبقى <bdi>${state.license.daysRemaining}</bdi> يوم على انتهاء اشتراك رَفّ (${escapeHtml(formatLicensePlanName(state.license.planName))}). يرجى التجديد لتجنب توقف العمليات.</span><button type="button" class="button button-secondary button-sm" data-page="license">تجديد الاشتراك</button></div>`
     : '';
   const licenseBypassBanner = state.license?.status !== 'ACTIVE' && state.licenseBypassForBackups
     ? `<div id="license-unlicensed-backup-banner" class="license-expiry-banner license-expiry-banner-critical" role="alert"><span>وضع الطوارئ: الاشتراك غير نشط حاليًا — يمكنك تصدير نسخة احتياطية فقط حتى إتمام التفعيل.</span><button type="button" class="button button-primary button-sm" id="license-return-activation-btn">العودة لشاشة التفعيل</button></div>`
     : '';
-  const betaPreviewBanner = state.data.betaPreviewMode
-    ? `<div class="license-expiry-banner" role="status"><span>نسخة Beta تجريبية (صلاحية 7 أيام)${state.license?.daysRemaining !== null && state.license?.daysRemaining !== undefined ? ` · متبقي ${state.license.daysRemaining} يوم` : ''} — يمكنك تجربة كل شيء بحرية.</span>${state.data.developmentResetAvailable ? '<button type="button" class="button button-danger button-sm" id="banner-development-reset">مسح جميع البيانات</button>' : ''}</div>`
+  const betaPreviewBanner = state.data.developmentResetAvailable
+    ? `<div class="license-expiry-banner" role="status"><span>بيئة تجربة مستقلة${state.license?.daysRemaining !== null && state.license?.daysRemaining !== undefined ? ` · متبقي ${state.license.daysRemaining} يوم` : ''}.</span><button type="button" class="button button-danger button-sm" id="banner-development-reset">مسح جميع البيانات</button></div>`
     : '';
   const deniedBanner = state.accessDeniedNotice
-    ? `<div role="alert" style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:rgba(190,18,60,0.09);border:1px solid rgba(190,18,60,0.3);color:#be123c;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>${escapeHtml(state.accessDeniedNotice)}</span><button type="button" class="text-action" id="dismiss-access-denied">إغلاق</button></div>`
+    ? `<div role="alert" class="callout callout-danger"><span>${escapeHtml(state.accessDeniedNotice)}</span><button type="button" class="text-action" id="dismiss-access-denied">إغلاق</button></div>`
     : '';
   const mirrorRecoveryBanner = state.data.capabilities?.canManageBackups && state.data.backupSafety?.lastMirrorStatus === 'UNCONFIGURED' && state.page !== 'backups'
-    ? `<div id="mirror-recovery-warning-banner" class="license-expiry-banner license-expiry-banner-critical" role="alert"><span>تحذير حماية البيانات: النسخ الاحتياطي الخارجي (خارج هذا الكمبيوتر) غير مُعد بعد. احفظ مسارًا خارجيًا واحتفظ بمفتاح الاستعادة بعيدًا عن الجهاز لتجنب فقدان البيانات عند الفرمتة أو تعطل القرص.</span><button type="button" class="button button-primary button-sm" data-page="backups">إعداد النسخ الخارجي</button></div>`
+    ? `<div id="mirror-recovery-warning-banner" class="license-expiry-banner license-expiry-banner-critical" role="alert"><span>النسخ الاحتياطي الخارجي غير مُعد بعد. احفظ مسارًا خارجيًا ومفتاح الاستعادة بعيدًا عن الجهاز.</span><button type="button" class="button button-primary button-sm" data-page="backups">إعداد النسخ الخارجي</button></div>`
     : '';
-  const searchShortcutLabel = /mac/i.test(navigator.platform || '') ? '⌘ K' : 'Ctrl+K';
+  const searchShortcutLabel = 'Ctrl+K';
   const selectedStore = state.data.stores.find((store) => store.id === state.data.selectedStoreId) ?? state.data.stores[0];
-  const storeControlMarkup = state.data.stores.length > 1
+  const storeControlMarkup = state.data.stores.length> 1
       ? `<label class="store-select-wrap">${icon('store', 16)}<select id="store-select" ${state.data.user.storeId ? 'disabled' : ''}>${state.data.stores.map((store) => `<option value="${escapeHtml(store.id)}" ${store.id === state.data.selectedStoreId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('')}</select><span class="select-arrow" aria-hidden="true">${icon('chevron', 14)}</span></label>`
     : `<div class="store-select-wrap store-badge-static" title="${escapeHtml(selectedStore?.name ?? '')}">${icon('store', 16)}<span class="store-badge-name">${escapeHtml(selectedStore?.name ?? '')}</span></div>`;
-  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${escapeHtml(roleLabel(state.data.user.role))}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${escapeHtml(pageTitle)}</div><h1>${escapeHtml(pageTitle)}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="ابحث عن منتج أو فاتورة..." value="${escapeHtml(state.query)}"><kbd>${searchShortcutLabel}</kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount > 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount > 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount > 0 ? `<span class="notif-count-badge">${totalAlertsCount > 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main><nav class="mobile-bottom-nav" aria-label="التنقل الرئيسي">${mobileNavItems.map((item) => `<button type="button" class="mobile-nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-current="${state.page === item.id ? 'page' : 'false'}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span></button>`).join('')}</nav>`;
+  return `<aside class="sidebar"><div class="sidebar-brand"><span class="brand-mark">ر</span><span>رَفّ</span></div><div class="workspace-pill"><span class="workspace-dot"></span><span>${escapeHtml(state.data.company.name)}</span></div><div class="nav-caption">القائمة الرئيسية</div><nav class="main-nav">${visibleNavItems.filter((item) => item.id !== 'expenses' || state.data.capabilities.canViewExpenses).filter((item) => item.id !== 'monthly-expenses' || state.data.capabilities.canViewMonthlyExpenses).filter((item) => item.id !== 'financial-map' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'reports' || state.data.capabilities.canViewAccounting).filter((item) => item.id !== 'top-products' || state.data.capabilities.canViewSales).filter((item) => item.id !== 'users' || state.data.capabilities.canManageUsers).filter((item) => item.id !== 'inventory' || state.data.capabilities.canViewInventory).filter((item) => item.id !== 'stocktake' || state.data.capabilities.canAdjustInventory).filter((item) => item.id !== 'products' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'suppliers' || state.data.capabilities.canManageCatalog).filter((item) => item.id !== 'sales' || state.data.capabilities.canViewSales).map((item) => `<button class="nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span>${item.id === 'pos' ? '<kbd>F2</kbd>' : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="account-control"><div class="sidebar-user"><div class="avatar">${escapeHtml((state.data.user.fullName ?? state.user.fullName ?? '\u0645').slice(0, 1))}</div><div class="sidebar-user-copy"><strong>${escapeHtml(state.data.user.fullName ?? state.user.fullName ?? '\u0645\u062f\u064a\u0631 \u0627\u0644\u0646\u0638\u0627\u0645')}</strong><small>${escapeHtml(roleLabel(state.data.user.role))}</small></div><button type="button" id="account-menu-toggle" class="user-menu" aria-label="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628" aria-haspopup="menu" aria-expanded="false" title="\u062e\u064a\u0627\u0631\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628">${icon('more', 19)}</button></div><div id="account-menu" class="account-menu" role="menu" hidden>${menuExtraItems}<a class="account-menu-item account-menu-whatsapp" role="menuitem" href="${escapeHtml(getSupportWhatsapp().url)}" target="_blank" rel="noopener noreferrer">${icon('message', 17)}<span>تواصل مع الدعم (واتساب)<small class="support-phone-sub">${escapeHtml(getSupportWhatsapp().phone)}</small></span></a><button type="button" id="theme-toggle" class="account-menu-item" role="menuitem">${icon(getTheme() === 'dark' ? 'sun' : 'moon', 17)}<span>${getTheme() === 'dark' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0641\u0627\u062a\u062d' : '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u062f\u0627\u0643\u0646'}</span></button><button type="button" id="change-password" class="account-menu-item" role="menuitem">${icon('users', 17)}<span>\u062a\u063a\u064a\u064a\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631</span></button><button type="button" id="logout-button" class="account-menu-item" role="menuitem">${icon('logout', 17)}<span>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c</span></button></div></div></div></aside><main class="main-area"><header class="topbar"><div class="topbar-title"><div class="breadcrumb">مساحة العمل <span>/</span> ${escapeHtml(pageTitle)}</div><h1>${escapeHtml(pageTitle)}</h1></div><div class="topbar-actions">${shiftControl}<label class="global-search">${icon('search', 18)}<input id="global-search" placeholder="بحث" value="${escapeHtml(state.query)}"><kbd><bdi>${searchShortcutLabel}</bdi></kbd></label><button type="button" class="icon-button notification-button ${totalAlertsCount> 0 ? 'has-alerts' : ''}" id="global-notifications-btn" aria-label="التنبيهات" title="${totalAlertsCount> 0 ? `لديك ${totalAlertsCount} تنبيهات عاجلة` : 'التنبيهات'}">${icon('bell', 19)}${totalAlertsCount> 0 ? `<span class="notif-count-badge">${totalAlertsCount> 99 ? '99+' : totalAlertsCount}</span>` : ''}</button><span class="topbar-divider"></span>${storeControlMarkup}</div></header><section class="page-content">${betaPreviewBanner}${licenseBypassBanner}${licenseExpiryBanner}${mirrorRecoveryBanner}${deniedBanner}${pageView()}</section></main><nav class="mobile-bottom-nav" aria-label="التنقل الرئيسي">${mobileNavItems.map((item) => `<button type="button" class="mobile-nav-item ${state.page === item.id ? 'active' : ''}" data-page="${escapeHtml(item.id)}" aria-current="${state.page === item.id ? 'page' : 'false'}">${icon(item.icon, 19)}<span>${escapeHtml(item.label)}</span></button>`).join('')}</nav>`;
 }
 
 function roleLabel(role) {
@@ -1641,9 +1697,9 @@ function auditActionLabel(action) {
 function auditLogsView() {
   const verification = state.auditChainVerification;
   const entries = state.auditLogs ?? [];
-  const badge = verification ? `<span class="status-pill ${verification.valid ? 'status-complete' : 'status-low'}">${verification.valid ? `سلسلة التدقيق سليمة ومؤمنة (${verification.checkedCount} سجل)` : 'تحذير: تعارض في سلسلة التوقيع الرقمي'}</span>` : '<span class="status-pill">جاري التحقق من السلسلة...</span>';
-  const rows = entries.map((entry) => `<tr><td><strong>#${entry.sequenceNo}</strong></td><td>${escapeHtml(employeeDateLabel(entry.createdAt, true))}</td><td><strong>${escapeHtml(entry.actorUsername)}</strong><br><small>${escapeHtml(userRoleLabel(entry.actorRole))}</small></td><td><span class="sku-code">${escapeHtml(auditActionLabel(entry.action))}</span></td><td>${escapeHtml(entry.summary)}</td><td><span class="sku-code" title="${escapeHtml(entry.entryHash)}">${escapeHtml(entry.entryHash.slice(0, 12))}…</span></td></tr>`).join('');
-  return `<section class="panel"><div class="panel-heading"><div><h3>سجل المراجعة والأمان (غير قابل للتعديل)</h3><p>جميع العمليات الحساسة موثقة ومربوطة بتوقيع رقمي متسلسل (SHA-256).</p></div>${badge}</div>${rows ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>التوقيت</th><th>المستخدم</th><th>نوع العملية</th><th>البيان</th><th>بصمة التدقيق</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-row">لا توجد سجلات مراجعة حالية</div>'}</section>`;
+  const badge = verification ? `<span class="status-pill ${verification.valid ? 'status-complete' : 'status-low'}">${verification.valid ? `السجل سليم (${verification.checkedCount} عملية)` : 'تحذير: يوجد تعارض في سجل المراجعة'}</span>` : '<span class="status-pill">جاري التحقق من السلسلة...</span>';
+  const rows = entries.map((entry) => `<tr><td class="num"><strong><bdi>#${entry.sequenceNo}</bdi></strong></td><td><bdi>${escapeHtml(employeeDateLabel(entry.createdAt, true))}</bdi></td><td><strong>${escapeHtml(entry.actorUsername)}</strong> <small>(${escapeHtml(userRoleLabel(entry.actorRole))})</small></td><td><span class="sku-code">${escapeHtml(auditActionLabel(entry.action))}</span></td><td>${escapeHtml(entry.summary)}</td><td class="col-secondary"><span class="sku-code" title="${escapeHtml(entry.entryHash)}"><bdi>${escapeHtml(entry.entryHash.slice(0, 12))}…</bdi></span></td></tr>`).join('');
+  return `<section class="panel panel-flat-table"><div class="panel-heading"><div><h3>سجل المراجعة والأمان</h3><p>سجل محفوظ لجميع العمليات المهمة ولا يمكن تعديله.</p></div>${badge}</div>${rows ? `<div class="table-scroll"><table><thead><tr><th class="num">#</th><th>التوقيت</th><th>المستخدم</th><th>نوع العملية</th><th>البيان</th><th class="col-secondary">رمز التحقق</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty-row">لا توجد سجلات مراجعة حالية</div>'}</section>`;
 }
 
 function invalidateFinancialCaches() {
@@ -1670,6 +1726,14 @@ function invalidateFinancialCaches() {
   state.financialMapKey = null;
   state.growthForecast = null;
   state.growthForecastKey = null;
+  state.growthForecastError = null;
+  state.reportError = null;
+  state.financialMapError = null;
+  state.salesHistoryError = null;
+  state.returnsHistoryError = null;
+  state.monthlyDirectExpensesKey = null;
+  state.monthlyDirectExpenses = null;
+  state.monthlyDirectExpensesError = null;
 }
 
 function accountingView() {
@@ -1683,7 +1747,7 @@ function invalidateUsersDerivedCache() {
 function formatShiftTime12h(hhmm) {
   if (!hhmm || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) return 'غير محدد';
   const [hh, mm] = hhmm.split(':').map(Number);
-  const suffix = hh >= 12 ? 'م' : 'ص';
+  const suffix = hh>= 12 ? 'م' : 'ص';
   const h12 = hh % 12 || 12;
   return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${suffix}`;
 }
@@ -1700,7 +1764,7 @@ function formatAttendanceMinutesAr(minutes) {
 function formatYearMonthAr(ym) {
   if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '';
   const [y, m] = ym.split('-').map(Number);
-  return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'long' }).format(new Date(y, m - 1, 1));
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { year: 'numeric', month: 'long' }).format(new Date(y, m - 1, 1));
 }
 
 function currentLocalMonthStr() {
@@ -1710,30 +1774,29 @@ function currentLocalMonthStr() {
 function formatLocalDayDateAr(dateStr, createdAtIso) {
   if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     const [y, m, d] = dateStr.split('-').map(Number);
-    return new Intl.DateTimeFormat('ar-EG', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(y, m - 1, d));
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)));
   }
-  const dt = new Date(createdAtIso);
-  return Number.isNaN(dt.valueOf()) ? '—' : dt.toLocaleDateString('ar-EG', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDateInTz(createdAtIso, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function formatTodayAttendancePill(att, user) {
   if (user.role === 'OWNER') {
-    return `<span class="status-pill" style="opacity:0.7;font-size:11.5px;">${userRoleLabel(user.role)}</span>`;
+    return `<span class="status-pill" style="opacity:0.7;font-size:var(--fs-12);">${userRoleLabel(user.role)}</span>`;
   }
   if (!att) {
-    return `<span class="status-pill status-low" style="font-size:11.5px;">لم يحضر اليوم بعد</span>`;
+    return `<span class="status-pill status-low" style="font-size:var(--fs-12);">لم يحضر اليوم بعد</span>`;
   }
   const timeText = att.arrivalTime
     ? formatShiftTime12h(att.arrivalTime)
-    : new Date(att.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-  const multiBadge = att.checkInCount > 1 ? ` <small class="att-repeat-hint">(${att.checkInCount} دخول)</small>` : '';
+    : formatTimeInTz(att.createdAt);
+  const multiBadge = att.checkInCount> 1 ? ` <small class="att-repeat-hint">(${att.checkInCount} دخول)</small>` : '';
   if (att.isLate) {
-    return `<span class="status-pill status-danger" style="font-size:11.5px;font-weight:700;">متأخر +${att.lateMinutes} د (${timeText})${multiBadge}</span>`;
+    return `<span class="status-pill status-danger" style="font-size:var(--fs-12);font-weight:var(--fw-semibold);">متأخر +${att.lateMinutes} د (${timeText})${multiBadge}</span>`;
   }
   if (user.shiftStartTime) {
-    return `<span class="status-pill status-complete" style="font-size:11.5px;font-weight:700;">في الموعد (${timeText})${multiBadge}</span>`;
+    return `<span class="status-pill status-complete" style="font-size:var(--fs-12);font-weight:var(--fw-semibold);">في الموعد (${timeText})${multiBadge}</span>`;
   }
-  return `<span class="status-pill status-complete" style="font-size:11.5px;font-weight:700;">حاضر اليوم (${timeText})${multiBadge}</span>`;
+  return `<span class="status-pill status-complete" style="font-size:var(--fs-12);font-weight:var(--fw-semibold);">حاضر اليوم (${timeText})${multiBadge}</span>`;
 }
 
 function usersView() {
@@ -1766,23 +1829,23 @@ function usersView() {
       ? '<span class="muted-cell">—</span>'
       : (user.shiftStartTime
         ? `<span class="sku-code">${formatShiftTime12h(user.shiftStartTime)}${user.lateGraceMinutes ? ` (+${user.lateGraceMinutes} د)` : ''}</span>`
-        : '<span class="status-pill" style="opacity:0.75;font-size:11px;">غير محدد</span>');
+        : '<span class="status-pill" style="opacity:0.75;font-size:var(--fs-12);">غير محدد</span>');
     const historyBtn = isOwner
       ? '<span class="muted-cell">—</span>'
       : `<button type="button" class="button button-secondary button-sm view-attendance-btn" data-user-id="${user.id}" data-user-name="${escapeHtml(user.fullName)}">كشف الحضور</button>`;
 
     const roleField = isOwner
-      ? '<span class="status-pill status-complete" style="font-weight:700;">مالك النظام</span><input type="hidden" name="role" value="OWNER">'
+      ? '<span class="status-pill status-complete" style="font-weight:var(--fw-semibold);">مالك النظام</span><input type="hidden" name="role" value="OWNER">'
       : '<select name="role" aria-label="صلاحية المستخدم"><option value="CASHIER" selected>كاشير</option></select>';
 
     const searchTokens = escapeHtml(`${user.fullName} ${user.username} ${userRoleLabel(user.role)}`.toLowerCase());
-    return `<tr data-user-search-row="${searchTokens}"><td><button type="button" class="user-detail-button" data-user-details="${user.id}">${escapeHtml(user.fullName)}<small>${escapeHtml(user.username)}</small></button></td><td><span class="status-pill" style="font-size:11.5px;">${userRoleLabel(user.role)}</span></td><td>${shiftBadge}</td><td>${attBadge}</td><td><span class="status-pill ${user.isActive ? 'status-complete' : 'status-low'}">${user.isActive ? 'نشط' : 'موقوف'}</span></td><td>${historyBtn}</td><td><form class="user-update-form" data-user-id="${user.id}">${roleField}<select name="storeId" aria-label="فرع المستخدم">${storeOptions}</select><label class="user-active-toggle"><input type="checkbox" name="isActive" ${user.isActive ? 'checked' : ''}>نشط</label><button class="button button-secondary" type="submit">حفظ</button></form></td></tr>`;
+    return `<tr data-user-search-row="${searchTokens}"><td><button type="button" class="user-detail-button" data-user-details="${user.id}">${escapeHtml(user.fullName)}<small>${escapeHtml(user.username)}</small></button></td><td class="col-secondary"><span class="status-pill">${userRoleLabel(user.role)}</span></td><td class="col-secondary">${shiftBadge}</td><td>${attBadge}</td><td class="col-secondary"><span class="status-pill ${user.isActive ? 'status-complete' : 'status-low'}">${user.isActive ? 'نشط' : 'موقوف'}</span></td><td>${historyBtn}</td><td><form class="user-update-form" data-user-id="${user.id}">${roleField}<select name="storeId" aria-label="فرع المستخدم">${storeOptions}</select><label class="user-active-toggle"><input type="checkbox" name="isActive" ${user.isActive ? 'checked' : ''}>نشط</label><button class="button button-secondary button-sm" type="submit">حفظ</button></form></td></tr>`;
   }).join('');
   const storeOptions = state.data.stores.map((store) => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
   const staffOptions = staffUsers.map((u) => `<option value="${u.id}">${escapeHtml(u.fullName)} (${escapeHtml(u.username)})</option>`).join('');
 
   return `<div class="page-heading-row"><div><p class="page-lead">إدارة حسابات الكاشير، ضبط مواعيد بدء الشيفت، ومتابعة الحضور والتأخير الشهري بمرونة.</p></div></div>
-    <div class="inventory-summary" style="margin-bottom:14px;">
+    <div class="inventory-summary" style="margin-bottom:var(--sp-12);">
       <div class="inventory-summary-card">
         <span class="summary-badge summary-indigo">${icon('users', 18)}</span>
         <div><small>إجمالي فريق العمل</small><strong>${activeUsersCount} موظف نشط</strong></div>
@@ -1792,7 +1855,7 @@ function usersView() {
         <div><small>الحضور الفعلي اليوم</small><strong>${presentCount} موظف حاضر</strong></div>
       </div>
       <div class="inventory-summary-card">
-        <span class="summary-badge ${lateTodayCount > 0 ? 'summary-amber' : 'summary-teal'}">${icon('clock', 18)}</span>
+        <span class="summary-badge ${lateTodayCount> 0 ? 'summary-amber' : 'summary-teal'}">${icon('clock', 18)}</span>
         <div><small>المتأخرون اليوم</small><strong>${lateTodayCount} موظف</strong></div>
       </div>
       <div class="inventory-summary-card">
@@ -1845,9 +1908,9 @@ function usersView() {
     <section class="panel products-panel">
       <div class="panel-heading users-panel-heading">
         <div><h3>الموظفون ومتابعة الحضور</h3><p>${users.length} حساب مسجل · اضغط «كشف الحضور» لعرض السجل الشهري وأيام التأخير</p></div>
-        <div class="users-filter-bar"><input id="users-search-input" type="search" placeholder="ابحث باسم الموظف أو المستخدم..." aria-label="بحث في الموظفين"></div>
+        <div class="users-filter-bar"><input id="users-search-input" type="search" placeholder="بحث" aria-label="بحث في الموظفين"></div>
       </div>
-      ${rows ? `<div class="table-scroll users-table-scroll"><table><thead><tr><th>الاسم</th><th>الدور</th><th>موعد الشيفت</th><th>حضور اليوم</th><th>الحالة</th><th>كشف الحضور</th><th>الإدارة</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty-row">لا يوجد مستخدمون</div>`}
+      ${rows ? `<div class="table-scroll users-table-scroll"><table><thead><tr><th>الاسم</th><th class="col-secondary">الدور</th><th class="col-secondary">موعد الشيفت</th><th>حضور اليوم</th><th class="col-secondary">الحالة</th><th>كشف الحضور</th><th>الإدارة</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="state-block"><strong>لا يوجد موظفون مسجلون</strong><p>أضف حساب كاشير لمتابعة الحضور والمبيعات لكل موظف.</p></div>`}
     </section>`;
 }
 
@@ -1855,7 +1918,11 @@ function employeeDateLabel(value, includeTime = false) {
   if (!value) return 'غير مسجل';
   const date = new Date(includeTime ? value : `${value}T00:00:00.000Z`);
   if (Number.isNaN(date.valueOf())) return 'غير مسجل';
-  return new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', ...(includeTime ? { timeStyle: 'short' } : {}), timeZone: 'UTC' }).format(date);
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    dateStyle: 'medium',
+    ...(includeTime ? { timeStyle: 'short' } : {}),
+    timeZone: includeTime ? businessTimeZone() : 'UTC',
+  }).format(date);
 }
 
 function employeeTenure(value) {
@@ -1876,12 +1943,12 @@ function showEmployeeDetails(user) {
   const storeName = state.data.stores.find((store) => store.id === user.storeId)?.name ?? 'كل الفروع';
   const att = (state.data.todayAttendance ?? []).find((a) => a.userId === user.id);
   const isEmp = user.role !== 'OWNER';
-  const attTimeLabel = att ? (att.arrivalTime ? formatShiftTime12h(att.arrivalTime) : new Date(att.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })) : '';
+  const attTimeLabel = att ? (att.arrivalTime ? formatShiftTime12h(att.arrivalTime) : formatTimeInTz(att.createdAt)) : '';
   const attText = isEmp
     ? (att ? (att.isLate ? `متأخر +${att.lateMinutes} د (${attTimeLabel})` : `حاضر (${attTimeLabel})`) : 'لم يحضر اليوم بعد')
     : 'إدارة / مالك';
   const shiftLabel = user.shiftStartTime ? `${formatShiftTime12h(user.shiftStartTime)} (سماح ${user.lateGraceMinutes ?? 0} د)` : 'غير محدد';
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card employee-profile-card" role="dialog" aria-modal="true" aria-labelledby="employee-profile-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">ملف الموظف</span><h2 id="employee-profile-title">${escapeHtml(user.fullName)}</h2></div><button type="button" class="modal-close" data-close-employee aria-label="إغلاق">×</button></div><div class="employee-profile-body"><div class="employee-profile-meta"><div class="employee-meta-item"><small>اسم المستخدم</small><strong>${escapeHtml(user.username)}</strong></div><div class="employee-meta-item"><small>الدور الوظيفي</small><strong>${userRoleLabel(user.role)}</strong></div><div class="employee-meta-item"><small>الفرع المعين به</small><strong>${escapeHtml(storeName)}</strong></div><div class="employee-meta-item"><small>حالة الحساب</small><strong class="${user.isActive ? 'profile-active' : 'profile-inactive'}">${user.isActive ? 'نشط ومفعل' : 'موقوف'}</strong></div><div class="employee-meta-item"><small>حضور اليوم</small><strong style="color:${att?.isLate ? 'var(--amber, #b45309)' : (att ? 'var(--green, #15803d)' : 'var(--muted)')};">${attText}</strong></div><div class="employee-meta-item"><small>موعد بدء الشيفت</small><strong>${shiftLabel}</strong></div><div class="employee-meta-item"><small>تاريخ الانضمام</small><strong>${employeeDateLabel(user.createdAt, true)}</strong></div><div class="employee-meta-item"><small>مدة العمل في المتجر</small><strong>${employeeTenure(user.employmentStartDate)}</strong></div></div><form id="employee-profile-form" data-user-id="${user.id}" class="form-stack"><div class="form-grid"><label><span>رقم الهاتف</span><input name="phone" type="tel" maxlength="32" autocomplete="tel" value="${escapeHtml(user.phone ?? '')}" placeholder="لم يُسجل رقم هاتف"></label><label><span>تاريخ بدء العمل الفعلي</span><input name="employmentStartDate" type="date" required value="${escapeHtml(user.employmentStartDate ?? '')}"></label>${isEmp ? `<label><span>موعد بدء الشيفت</span><input name="shiftStartTime" type="time" value="${escapeHtml(user.shiftStartTime ?? '')}"></label><label><span>سماح التأخير (دقائق)</span><input name="lateGraceMinutes" type="number" min="0" max="180" value="${Number(user.lateGraceMinutes ?? 0)}"></label>${state.user?.id === user.id ? '' : '<label><span>كلمة مرور جديدة (اختياري)</span><input name="newPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="اتركها فارغة لعدم التغيير"></label>'}` : ''}</div><div class="modal-actions" style="margin-top:10px;"><button type="button" class="button button-secondary" data-close-employee>إغلاق</button>${isEmp ? '<button type="button" class="button button-secondary" id="employee-modal-att-btn">كشف الحضور الشهري</button>' : ''}<button type="submit" class="button button-primary">حفظ بيانات الموظف</button></div></form></div></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card employee-profile-card" role="dialog" aria-modal="true" aria-labelledby="employee-profile-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">ملف الموظف</span><h2 id="employee-profile-title">${escapeHtml(user.fullName)}</h2></div><button type="button" class="modal-close" data-close-employee aria-label="إغلاق">×</button></div><div class="employee-profile-body"><div class="employee-profile-meta"><div class="employee-meta-item"><small>اسم المستخدم</small><strong>${escapeHtml(user.username)}</strong></div><div class="employee-meta-item"><small>الدور الوظيفي</small><strong>${userRoleLabel(user.role)}</strong></div><div class="employee-meta-item"><small>الفرع المعين به</small><strong>${escapeHtml(storeName)}</strong></div><div class="employee-meta-item"><small>حالة الحساب</small><strong class="${user.isActive ? 'profile-active' : 'profile-inactive'}">${user.isActive ? 'نشط ومفعل' : 'موقوف'}</strong></div><div class="employee-meta-item"><small>حضور اليوم</small><strong style="color:${att?.isLate ? 'var(--warning-ink)' : (att ? 'var(--success-ink)' : 'var(--muted)')};">${attText}</strong></div><div class="employee-meta-item"><small>موعد بدء الشيفت</small><strong>${shiftLabel}</strong></div><div class="employee-meta-item"><small>تاريخ الانضمام</small><strong>${employeeDateLabel(user.createdAt, true)}</strong></div><div class="employee-meta-item"><small>مدة العمل في المتجر</small><strong>${employeeTenure(user.employmentStartDate)}</strong></div></div><form id="employee-profile-form" data-user-id="${user.id}" class="form-stack"><div class="form-grid"><label><span>رقم الهاتف</span><input name="phone" type="tel" maxlength="32" autocomplete="tel" value="${escapeHtml(user.phone ?? '')}" placeholder="لم يُسجل رقم هاتف"></label><label><span>تاريخ بدء العمل الفعلي</span><input name="employmentStartDate" type="date" required value="${escapeHtml(user.employmentStartDate ?? '')}"></label>${isEmp ? `<label><span>موعد بدء الشيفت</span><input name="shiftStartTime" type="time" value="${escapeHtml(user.shiftStartTime ?? '')}"></label><label><span>سماح التأخير (دقائق)</span><input name="lateGraceMinutes" type="number" min="0" max="180" value="${Number(user.lateGraceMinutes ?? 0)}"></label>${state.user?.id === user.id ? '' : '<label><span>كلمة مرور جديدة (اختياري)</span><input name="newPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="اتركها فارغة لعدم التغيير"></label>'}` : ''}</div><div class="modal-actions" style="margin-top:var(--sp-8);"><button type="button" class="button button-secondary" data-close-employee>إغلاق</button>${isEmp ? '<button type="button" class="button button-secondary" id="employee-modal-att-btn">كشف الحضور الشهري</button>' : ''}<button type="submit" class="button button-primary">حفظ بيانات الموظف</button></div></form></div></section></div>`;
   root.querySelectorAll('[data-close-employee]').forEach((element) => element.addEventListener('click', (event) => {
     if (element === event.target || element.tagName === 'BUTTON') root.innerHTML = '';
   }));
@@ -1920,20 +1987,19 @@ async function showAttendanceHistoryModal(userId, userName) {
   let currentPage = 1;
   let didInitialMonthFallback = false;
 
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card attendance-modal-card" role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">كشف الحضور والانضباط الشهري</span><h2 id="attendance-modal-title">${escapeHtml(userName)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="attendance-modal-body" id="attendance-history-content"><p style="text-align:center;color:var(--text-soft);padding:24px;">جاري تحميل كشف الحضور...</p></div><div class="modal-actions" style="padding:12px 20px;"><button type="button" class="button button-secondary" data-close-modal>إغلاق</button></div></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card attendance-modal-card" role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">كشف الحضور والانضباط الشهري</span><h2 id="attendance-modal-title">${escapeHtml(userName)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="attendance-modal-body" id="attendance-history-content"><p style="text-align:center;color:var(--text-soft);padding:var(--sp-24);">جاري تحميل كشف الحضور...</p></div><div class="modal-actions" style="padding:var(--sp-12) var(--sp-20);"><button type="button" class="button button-secondary" data-close-modal>إغلاق</button></div></section></div>`;
   root.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => { root.innerHTML = ''; }));
 
   const loadAndRender = async () => {
     const content = root.querySelector('#attendance-history-content');
     if (!content) return;
     try {
-      const tzOffset = new Date().getTimezoneOffset();
-      let data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
+      let data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}`);
       // If current month has no entries yet on initial open, switch cleanly to latest available month.
-      if (!didInitialMonthFallback && (data.history ?? []).length === 0 && (data.availableMonths ?? []).length > 0) {
+      if (!didInitialMonthFallback && (data.history ?? []).length === 0 && (data.availableMonths ?? []).length> 0) {
         didInitialMonthFallback = true;
         activeMonth = data.availableMonths[0];
-        data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}&tzOffset=${encodeURIComponent(String(tzOffset))}`);
+        data = await api(`/api/attendance/history?userId=${encodeURIComponent(userId)}&month=${encodeURIComponent(activeMonth)}`);
       } else {
         didInitialMonthFallback = true;
       }
@@ -1945,7 +2011,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         : (statusFilter === 'ON_TIME' ? allRows.filter((r) => r.status === 'ON_TIME') : allRows);
 
       const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-      if (currentPage > totalPages) currentPage = totalPages;
+      if (currentPage> totalPages) currentPage = totalPages;
       const pageRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
       const monthChoices = [...new Set([currentLocalMonthStr(), ...(data.availableMonths ?? [])])].sort((a, b) => b.localeCompare(a));
@@ -1956,7 +2022,7 @@ async function showAttendanceHistoryModal(userId, userName) {
 
       content.innerHTML = `
         <div class="att-schedule-bar ${data.shiftStartTime ? '' : 'att-schedule-bar-warn'}">
-          <div class="att-schedule-info">
+          <div>
             <span class="status-pill ${data.shiftStartTime ? 'status-complete' : 'status-low'}">${escapeHtml(scheduleText)}</span>
           </div>
           <form id="att-inline-schedule-form" class="att-inline-schedule-form">
@@ -1966,10 +2032,12 @@ async function showAttendanceHistoryModal(userId, userName) {
           </form>
         </div>
 
+        ${data.isTruncated ? `<div class="callout-warning" style="margin-bottom:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--warning-ink);font-size:var(--fs-13);">عرض آخر ${Number(data.loadedRecords ?? 2000)} سجل حضور من أصل ${Number(data.totalRecords ?? 0)} سجل.</div>` : ''}
+
         <div class="att-kpi-grid">
           <div class="att-kpi-box"><small>أيام الحضور</small><strong>${summary.totalDays} يوم</strong></div>
           <div class="att-kpi-box att-kpi-ok"><small>حضر في الموعد</small><strong>${summary.onTimeDays} يوم</strong></div>
-          <div class="att-kpi-box ${summary.lateDays > 0 ? 'att-kpi-late' : ''}"><small>أيام التأخير</small><strong>${summary.lateDays} يوم</strong></div>
+          <div class="att-kpi-box ${summary.lateDays> 0 ? 'att-kpi-late' : ''}"><small>أيام التأخير</small><strong>${summary.lateDays} يوم</strong></div>
           <div class="att-kpi-box"><small>إجمالي التأخير</small><strong>${formatAttendanceMinutesAr(summary.totalLateMinutes)}</strong></div>
         </div>
 
@@ -1987,31 +2055,31 @@ async function showAttendanceHistoryModal(userId, userName) {
 
         ${pageRows.length ? `
           <div class="table-scroll attendance-table-scroll">
-            <table class="compact-table zebra-table">
+            <table class="compact-table">
               <thead><tr><th>التاريخ</th><th>موعد الشيفت</th><th>أول حضور</th><th>الحالة</th></tr></thead>
               <tbody>
                 ${pageRows.map((item) => {
                   const scheduledCell = item.shiftStartTime ? formatShiftTime12h(item.shiftStartTime) : '<span class="muted-cell">غير محدد</span>';
-                  const arrivalCell = item.arrivalTime ? formatShiftTime12h(item.arrivalTime) : new Date(item.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-                  const repeatNote = item.checkInCount > 1 ? ` <small class="att-repeat-hint">(${item.checkInCount} تسجيل)</small>` : '';
+                  const arrivalCell = item.arrivalTime ? formatShiftTime12h(item.arrivalTime) : formatTimeInTz(item.createdAt);
+                  const repeatNote = item.checkInCount> 1 ? ` <small class="att-repeat-hint">(${item.checkInCount} تسجيل)</small>` : '';
                   const statusBadge = item.status === 'LATE'
-                    ? `<span class="status-pill status-danger" style="font-weight:700;">متأخر +${item.lateMinutes} د</span>`
+                    ? `<span class="status-pill status-danger" style="font-weight:var(--fw-semibold);">متأخر +${item.lateMinutes} د</span>`
                     : (item.status === 'ON_TIME'
-                      ? `<span class="status-pill status-complete" style="font-weight:700;">في الموعد</span>`
+                      ? `<span class="status-pill status-complete" style="font-weight:var(--fw-semibold);">في الموعد</span>`
                       : `<span class="status-pill">حاضر</span>`);
                   return `<tr><td><strong>${escapeHtml(formatLocalDayDateAr(item.date, item.createdAt))}</strong></td><td>${scheduledCell}</td><td><span class="sku-code">${arrivalCell}</span>${repeatNote}</td><td>${statusBadge}</td></tr>`;
                 }).join('')}
               </tbody>
             </table>
           </div>
-          ${totalPages > 1 ? `
+          ${totalPages> 1 ? `
             <div class="att-pagination-bar">
               <button type="button" class="button button-secondary button-sm" id="att-prev-page" ${currentPage <= 1 ? 'disabled' : ''}>السابق</button>
               <span>صفحة ${currentPage} من ${totalPages} (${filteredRows.length} يوم)</span>
-              <button type="button" class="button button-secondary button-sm" id="att-next-page" ${currentPage >= totalPages ? 'disabled' : ''}>التالي</button>
+              <button type="button" class="button button-secondary button-sm" id="att-next-page" ${currentPage>= totalPages ? 'disabled' : ''}>التالي</button>
             </div>
           ` : ''}
-        ` : `<div class="empty-row" style="text-align:center;padding:24px;">لا توجد أيام حضور مطابقة لهذا الفلتر.</div>`}
+        ` : `<div class="empty-row" style="text-align:center;padding:var(--sp-24);">لا توجد أيام حضور مطابقة لهذا الفلتر.</div>`}
       `;
 
       content.querySelector('#att-month-select')?.addEventListener('change', (e) => {
@@ -2025,7 +2093,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         loadAndRender();
       }));
       content.querySelector('#att-prev-page')?.addEventListener('click', () => {
-        if (currentPage > 1) { currentPage -= 1; loadAndRender(); }
+        if (currentPage> 1) { currentPage -= 1; loadAndRender(); }
       });
       content.querySelector('#att-next-page')?.addEventListener('click', () => {
         if (currentPage < totalPages) { currentPage += 1; loadAndRender(); }
@@ -2054,7 +2122,7 @@ async function showAttendanceHistoryModal(userId, userName) {
         }
       });
     } catch (err) {
-      content.innerHTML = `<div class="status-pill status-low" style="display:block;padding:12px;">فشل تحميل السجل: ${escapeHtml(err.message)}</div>`;
+      content.innerHTML = `<div class="status-pill status-low" style="display:block;padding:var(--sp-12);">فشل تحميل السجل: ${escapeHtml(err.message)}</div>`;
     }
   };
 
@@ -2205,66 +2273,63 @@ function showChangePasswordModal() {
 
 function dashboardView() {
   const data = state.data;
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'صباح الخير' : hour < 17 ? 'يومك سعيد' : 'مساء الخير';
-  const sales = data.sales.slice(0, 5);
+  const sales = data.sales.slice(0, 8);
   const maxRevenue = data.sales.slice(0, 7).reduce((max, sale) => {
     const val = BigInt((sale.netTotal ?? sale.total).amount);
-    return val > max ? val : max;
+    return val> max ? val : max;
   }, 1n);
   const safety = data.capabilities?.canManageBackups ? data.backupSafety : null;
   const safetyBanner = safety?.startupRecoveryInfo?.recovered
     ? `<div class="safety-alert-banner safety-alert-recovered">
         <div class="safety-alert-copy">
           <strong>تم استرداد البيانات تلقائيًا عند التشغيل</strong>
-          <span>اكتشف النظام تلفًا مفاجئًا في قاعدة البيانات وتم إصلاحه تلقائيًا من النسخة السليمة (${escapeHtml(safety.startupRecoveryInfo.restoredFrom || 'اليومية')}).</span>
+          <span>أصلح النظام قاعدة البيانات من النسخة السليمة (${escapeHtml(safety.startupRecoveryInfo.restoredFrom || 'اليومية')}).</span>
         </div>
-        <button type="button" class="button button-secondary button-sm" data-page="backups">مراجعة سجل الأمان</button>
+        <button type="button" class="button button-secondary button-sm" data-page="backups">مراجعة الأمان</button>
       </div>`
-    : (safety && (!safety.mirrorPath || safety.lastMirrorStatus === 'DISCONNECTED' || safety.lastMirrorStatus === 'ERROR')
+    : (safety && (safety.lastMirrorStatus === 'DISCONNECTED' || safety.lastMirrorStatus === 'ERROR')
       ? `<div class="safety-alert-banner safety-alert-warn">
           <div class="safety-alert-copy">
-            <strong>تنبيه حماية البيانات: لم يتم تأمين نسخة خارج الجهاز بعد</strong>
-            <span>${!safety.mirrorPath ? 'النسخ اليومي التلقائي يعمل على هذا الجهاز، ولكن يُنصح بربط فلاشة أو قرص آخر أو مجلد OneDrive/Google Drive لحماية بياناتك لو الجهاز تعطل.' : `المجلد الخارجي (${escapeHtml(safety.mirrorPath)}) غير متصل حاليًا — تأكد من توصيل الفلاشة أو توفر المسار.`}</span>
+            <strong>النسخة الخارجية غير متصلة</strong>
+            <span>المجلد الخارجي (${escapeHtml(safety.mirrorPath || 'الخارجي')}) غير متصل حاليًا.</span>
           </div>
           <button type="button" class="button button-primary button-sm" data-page="backups">إعداد النسخ الخارجي</button>
         </div>`
       : '');
-  return `<div class="welcome-row"><div><div class="welcome-date">${new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</div><h2>${greeting}، ${escapeHtml((data.user.fullName ?? 'مدير النظام').split(' ')[0])} </h2><p>ده ملخص سريع للي بيحصل في متجرك النهارده.</p></div><button class="button button-primary" data-page="pos">${icon('plus', 18)} عملية بيع جديدة</button></div>${safetyBanner}<div class="metric-grid"><article class="metric-card"><div class="metric-head"><span>مبيعات اليوم</span><span class="metric-icon metric-purple">${icon('wallet', 19)}</span></div><strong>${data.summary.todayRevenue ? money(data.summary.todayRevenue) : '—'}</strong><div class="metric-foot"><span class="metric-muted">${data.summary.todaySalesCount ?? '—'} فاتورة اليوم</span><span class="metric-period">صافي اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>عدد الفواتير</span><span class="metric-icon metric-green">${icon('bag', 19)}</span></div><strong>${data.summary.todaySalesCount ?? '—'}</strong><div class="metric-foot"><span class="metric-muted">إجمالي العمليات المكتملة</span><span class="metric-positive">اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>أصناف المنتجات</span><span class="metric-icon metric-blue">${icon('box', 19)}</span></div><strong>${data.summary.productCount}</strong><div class="metric-foot"><span class="metric-muted">منتج مسجل في الكتالوج</span><span class="metric-period">الكتالوج</span></div></article><article class="metric-card"><div class="metric-head"><span>تنبيهات المخزون</span><span class="metric-icon metric-orange">${icon('store', 19)}</span></div><strong>${data.summary.lowStockCount}</strong><div class="metric-foot"><span class="metric-muted">منتجات عند حد إعادة الطلب</span><button class="text-action" data-page="inventory">عرض القائمة ←</button></div></article></div><div class="dashboard-grid"><section class="panel sales-panel"><div class="panel-heading"><div><h3>حركة المبيعات</h3><p>آخر عمليات البيع المسجلة على النظام</p></div><button class="text-action" data-page="sales">كل المبيعات <span>←</span></button></div>${data.sales.length ? `<div class="chart-legend"><span><i></i>صافي الفاتورة</span><span class="chart-period">آخر الفواتير</span></div><div class="sales-chart">${data.sales.slice(0, 7).reverse().map((sale, index) => { const displayTotal = sale.netTotal ?? sale.total; const pct = maxRevenue > 0n ? Number((BigInt(displayTotal.amount) * 100n) / maxRevenue) : 0; return `<div class="chart-column"><span class="bar-tooltip">${money(displayTotal)}</span><div class="chart-bar ${index === 6 ? 'bar-highlight' : ''}" style="height:${Math.max(12, pct)}%"></div><span class="chart-label">${new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit' }).format(new Date(sale.createdAt))}</span></div>`; }).join('')}</div>` : `<div class="empty-chart"><div class="empty-illustration">${icon('chart', 28)}</div><strong>المبيعات هتظهر هنا</strong><p>أول ما تسجل عملية بيع من زر «عملية بيع جديدة» بالأعلى، هتلاقي ملخصها في الصفحة دي.</p></div>`}</section><section class="panel stock-panel"><div class="panel-heading"><div><h3>محتاج إعادة طلب</h3><p>المنتجات اللي عندها تركيبات وصلت لحد الطلب</p></div><button class="icon-button small-icon" data-page="inventory">${icon('arrow', 17)}</button></div>${data.lowStock.length ? `<div class="stock-list">${data.lowStock.slice(0, 5).map((item) => `<div class="stock-row"><div class="stock-thumb">${icon('box', 17)}</div><div class="stock-copy"><strong>${escapeHtml(item.productName)}</strong><small>${item.lowVariantCount} تركيبة تحتاج طلب</small></div><span class="stock-count">${item.quantity} <small>إجمالي</small></span></div>`).join('')}</div>` : `<div class="empty-inline"><span class="empty-check">✓</span><strong>المخزون تمام</strong><p>مفيش أصناف محتاجة إعادة طلب حاليًا.</p></div>`}</section></div><section class="panel recent-panel"><div class="panel-heading"><div><h3>آخر الفواتير</h3><p>متابعة سريعة لأحدث عمليات البيع</p></div><button class="text-action" data-page="sales">عرض الكل <span>←</span></button></div>${sales.length ? salesTable(sales) : `<div class="empty-row">لسه مفيش فواتير. سجّل أول عملية بيع عشان تبدأ تتابع الحركة.</div>`}</section>`;
+  return `<div class="welcome-row"><div><div class="welcome-date">${formatDateInTz(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div><p class="page-lead">متابعة مبيعات اليوم والمخزون والفواتير الأخيرة.</p></div><button class="button button-primary" data-page="pos">${icon('plus', 18)} بيع جديد</button></div>${safetyBanner}<div class="metric-grid"><article class="metric-card"><div class="metric-head"><span>مبيعات اليوم</span></div><strong><bdi>${money(data.summary.todayRevenue ?? { amount: '0', currency: data.company.currency, decimals: currencyDecimals(data.company.currency) })}</bdi></strong><div class="metric-foot"><span class="metric-muted">${data.summary.todaySalesCount ?? 0} فاتورة</span><span class="metric-period">اليوم (بتوقيت المتجر)</span></div></article><article class="metric-card"><div class="metric-head"><span>عدد الفواتير</span></div><strong><bdi>${data.summary.todaySalesCount ?? 0}</bdi></strong><div class="metric-foot"><span class="metric-muted">الفواتير المكتملة</span><span class="metric-positive">اليوم</span></div></article><article class="metric-card"><div class="metric-head"><span>أصناف الكتالوج</span></div><strong><bdi>${data.summary.productCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">موديل مسجل</span><span class="metric-period">الفرع الحالي</span></div></article><article class="metric-card"><div class="metric-head"><span>نواقص المخزون</span></div><strong><bdi>${data.summary.lowStockCount}</bdi></strong><div class="metric-foot"><span class="metric-muted">عند حد الطلب</span><button class="text-action" data-page="inventory">فتح المخزون</button></div></article></div><div class="dashboard-grid"><section class="panel sales-panel"><div class="panel-heading"><div><h3>حركة المبيعات</h3><p>آخر 7 فواتير مسجلة</p></div><button class="text-action" data-page="sales">عرض المبيعات</button></div>${data.sales.length ? `<div class="sales-chart">${data.sales.slice(0, 7).reverse().map((sale, index) => { const displayTotal = sale.netTotal ?? sale.total; const pct = maxRevenue> 0n ? Number((BigInt(displayTotal.amount) * 100n) / maxRevenue) : 0; return `<div class="chart-column"><span class="bar-tooltip"><bdi>${money(displayTotal)}</bdi></span><div class="chart-bar ${index === 6 ? 'bar-highlight' : ''}" style="height:${Math.max(12, pct)}%"></div><span class="chart-label">${formatTimeInTz(sale.createdAt)}</span></div>`; }).join('')}</div>` : `<div class="state-block"><strong>لا توجد مبيعات اليوم بعد</strong><p>تظهر حركة الفواتير فور تسجيل أول عملية بيع.</p><button class="button button-primary button-sm" data-page="pos">بدء البيع</button></div>`}</section><section class="panel stock-panel"><div class="panel-heading"><div><h3>نواقص تحتاج طلب</h3><p>الأصناف الواصلة لحد إعادة الطلب</p></div><button class="text-action" data-page="inventory">عرض المخزون</button></div>${data.lowStock.length ? `<div class="stock-list">${data.lowStock.slice(0, 5).map((item) => `<div class="stock-row"><div class="stock-copy"><strong>${escapeHtml(item.productName)}</strong><small>${item.lowVariantCount} مقاس عند حد الطلب</small></div><span class="stock-count"><bdi>${item.quantity}</bdi> قطعة</span></div>`).join('')}</div>` : `<div class="state-block"><strong>لا توجد نواقص حالية</strong><p>كل الأصناف المتاحة فوق حد إعادة الطلب.</p><button class="text-action" data-page="inventory">مراجعة المخزون</button></div>`}</section></div><section class="panel recent-panel"><div class="panel-heading"><div><h3>آخر الفواتير</h3></div><button class="text-action" data-page="sales">عرض السجل الكامل</button></div>${sales.length ? salesTable(sales) : `<div class="state-block"><strong>لا توجد فواتير مسجلة</strong><p>سجّل أول فاتورة من نقطة البيع لمتابعة المبيعات والمرتجعات.</p><button class="button button-primary button-sm" data-page="pos">بيع جديد</button></div>`}</section>`;
 }
 
 function salesTable(sales) {
   const canViewCogs = Boolean(state.data?.capabilities?.canViewCogs);
   return `
     <div class="sales-table-scroll-container">
-      <table class="sales-table zebra-table">
+      <table class="sales-table">
         <thead>
           <tr>
             <th>رقم الفاتورة</th>
-            <th>التاريخ والوقت</th>
-            <th>الكاشير / البائع</th>
-            <th>الأصناف</th>
-            <th>طريقة الدفع</th>
-            <th>إجمالي البيع</th>
-            ${canViewCogs ? '<th>التكلفة الأصلية</th><th>المكسب</th>' : ''}
+            <th>التاريخ</th>
+            <th class="col-secondary">الكاشير</th>
+            <th class="num">الأصناف</th>
+            <th class="col-secondary">الدفع</th>
+            <th class="table-total" title="صافي الفاتورة بعد خصم المرتجعات المسجلة حتى نهاية الفترة المحددة">صافي الفاتورة (حتى آخر الفترة)</th>
+            ${canViewCogs ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">المكسب</th>' : ''}
             <th>الحالة</th>
-            <th style="text-align:center;">الإجراءات</th>
+            <th class="u-end">الإجراءات</th>
           </tr>
         </thead>
         <tbody>
           ${(sales ?? []).map((sale) => {
-            const d = new Date(sale.createdAt);
-            const dateStr = new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
-            const timeStr = new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit' }).format(d);
+            const dateStr = formatDateInTz(sale.createdAt, { day: 'numeric', month: 'short', year: 'numeric' });
+            const timeStr = formatTimeInTz(sale.createdAt, { hour: '2-digit', minute: '2-digit' });
             const totalItems = (sale.items ?? []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
             const returnedQty = Number(sale.returnedQuantity ?? 0);
             const netQty = Number(sale.netQuantity ?? Math.max(0, totalItems - returnedQty));
-            const returnStatus = sale.returnStatus ?? (returnedQty >= totalItems && totalItems > 0 ? 'FULL' : returnedQty > 0 ? 'PARTIAL' : 'NONE');
+            const returnStatus = sale.returnStatus ?? (returnedQty>= totalItems && totalItems> 0 ? 'FULL' : returnedQty> 0 ? 'PARTIAL' : 'NONE');
             const displayTotal = sale.netTotal ?? sale.total;
             const origTotal = sale.originalTotal ?? sale.total;
             const returnedAmt = sale.returnedAmount;
-            const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0') > 0n;
-            const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+            const hasReturn = returnStatus !== 'NONE' && returnedAmt && BigInt(returnedAmt.amount || '0')> 0n;
+            const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
 
             const paymentPills = (sale.payments ?? []).map((payment) => {
               const method = payment.method;
@@ -2273,58 +2338,57 @@ function salesTable(sales) {
             }).join(' ');
 
             const statusBadge = returnStatus === 'FULL'
-              ? '<span class="status-pill status-low" style="font-size:11px;font-weight:800;">مرتجع بالكامل</span>'
+              ? '<span class="status-pill status-low">مرتجع بالكامل</span>'
               : returnStatus === 'PARTIAL'
-                ? '<span class="status-pill status-partial" style="font-size:11px;font-weight:800;">مرتجع جزئي</span>'
-                : '<span class="status-pill status-complete" style="font-size:11px;font-weight:800;">مكتملة</span>';
+                ? '<span class="status-pill status-partial">مرتجع جزئي</span>'
+                : '<span class="status-pill status-complete">مكتملة</span>';
 
             return `
               <tr>
                 <td>
                   <button type="button" class="invoice-id-btn invoice-open" data-sale-open="${sale.id}">
-                    #${escapeHtml(sale.saleNumber)}
+                    <bdi>#${escapeHtml(sale.saleNumber)}</bdi>
                   </button>
                 </td>
                 <td>
-                  <div class="sales-date-box">
-                    <strong>${dateStr}</strong>
-                    <small>${timeStr}</small>
-                  </div>
+                  <span>${dateStr} · <bdi>${timeStr}</bdi></span>
                 </td>
-                <td>
+                <td class="col-secondary">
                   <span class="sales-cashier-pill">${escapeHtml(sale.cashierName || 'كاشير')}</span>
                 </td>
-                <td>
-                  <span class="sales-qty-pill">${hasReturn ? `${netQty} متبقي (من ${totalItems})` : `${totalItems} قطعة`}</span>
+                <td class="num">
+                  <bdi>${hasReturn ? `${netQty}/${totalItems}` : `${totalItems}`}</bdi>
                 </td>
-                <td>
-                  <div style="display:inline-flex;gap:4px;flex-wrap:wrap;">
+                <td class="col-secondary">
+                  <div class="u-flex-wrap">
                     ${paymentPills}
                   </div>
                 </td>
-                <td>
+                <td class="table-total">
                   ${hasReturn ? `
                     <div class="sale-net-stack">
-                      <strong class="table-total">${money(displayTotal)}</strong>
+                      <strong class="table-total"><bdi>${money(displayTotal)}</bdi></strong>
                       <small class="sale-return-sub"><span class="line-through-muted"><bdi dir="ltr">${money(origTotal)}</bdi></span> · مرتجع <bdi dir="ltr">-${money(returnedAmt)}</bdi></small>
+                      ${BigInt(sale.laterReturnedAmount?.amount ?? '0') > 0n ? `<small class="sale-return-sub" style="color:var(--warning-ink);">مرتجع لاحق بعد الفترة: <bdi dir="ltr">-${money(sale.laterReturnedAmount)}</bdi></small>` : ''}
                     </div>
                   ` : `
-                    <strong class="table-total">${money(displayTotal)}</strong>
+                    <strong class="table-total"><bdi>${money(displayTotal)}</bdi></strong>
+                    ${BigInt(sale.laterReturnedAmount?.amount ?? '0') > 0n ? `<small class="sale-return-sub" style="display:block;color:var(--warning-ink);">مرتجع لاحق بعد الفترة: <bdi dir="ltr">-${money(sale.laterReturnedAmount)}</bdi></small>` : ''}
                   `}
                 </td>
                 ${canViewCogs ? `
-                  <td><span class="table-total">${sale.cogs ? money(sale.cogs) : '—'}</span></td>
-                  <td>${sale.grossProfit ? `<strong class="table-total ${BigInt(sale.grossProfit.amount) >= 0n ? 'text-green' : 'text-rose'}">${money(sale.grossProfit)}</strong>` : '—'}</td>
+                  <td class="table-total col-secondary"><bdi>${sale.cogs ? money(sale.cogs) : '—'}</bdi></td>
+                  <td class="table-total">${sale.grossProfit ? `<strong class="${BigInt(sale.grossProfit.amount)>= 0n ? 'text-green' : 'text-rose'}"><bdi>${money(sale.grossProfit)}</bdi></strong>` : '—'}</td>
                 ` : ''}
                 <td>${statusBadge}</td>
-                <td class="cell-center">
+                <td class="u-end">
                   <div class="table-actions-inline">
                     <button type="button" class="button button-secondary button-sm invoice-open" data-sale-open="${sale.id}">
-                      تفاصيل
+                      عرض
                     </button>
                     ${canReturn ? `
                       <button type="button" class="button button-secondary button-sm start-return text-rose" data-sale="${sale.id}">
-                        مرتجع
+                        إرجاع
                       </button>
                     ` : ''}
                   </div>
@@ -2339,7 +2403,7 @@ function salesTable(sales) {
 }
 
 function methodLabel(method) {
-  return ({ CASH: 'نقدي', CARD: 'بطاقة', MOBILE: 'محفظة', OTHER: 'أخرى', MIXED: 'دفع مجزأ (نقدي + إلكتروني)', CASH_DRAWER: 'درج النقدية', CASH_SAFE: 'الخزينة', BANK_TRANSFER: 'تحويل بنكي' })[method] ?? method;
+  return ({ CASH: 'نقدي', CARD: 'بطاقة', MOBILE: 'محفظة', OTHER: 'أخرى', MIXED: 'دفع مجزأ', CASH_DRAWER: 'الدرج النقدي', CASH_SAFE: 'الخزينة', BANK_TRANSFER: 'تحويل بنكي', ELECTRONIC: 'تحويل بنكي / إلكتروني' })[method] ?? method;
 }
 
 const COLOR_OPTION_NAMES = new Set(['color', 'colour', 'لون', 'اللون', 'الالوان', 'الألوان']);
@@ -2376,7 +2440,7 @@ function attributeValueToSkuCode(val, fallbackIdx = 1) {
   const lower = raw.toLowerCase();
   if (COLOR_CODE_MAP.has(lower)) return COLOR_CODE_MAP.get(lower);
   const ascii = raw.replace(/[^A-Za-z0-9.]/g, '').toUpperCase();
-  if (ascii.length >= 1) return ascii.slice(0, 6);
+  if (ascii.length>= 1) return ascii.slice(0, 6);
   let hash = 0;
   for (let i = 0; i < raw.length; i += 1) hash = ((hash * 31) + raw.charCodeAt(i)) % 900;
   return `C${String(100 + hash)}`;
@@ -2435,7 +2499,7 @@ function renderBarcodeSvg(codeText) {
   let rects = '';
   let x = 0;
   for (let i = 0; i < bitString.length; i += 1) {
-    if (bitString[i] === '1') rects += `<rect x="${x}" y="0" width="1.4" height="34" fill="#111827"/>`;
+    if (bitString[i] === '1') rects += `<rect x="${x}" y="0" width="1.4" height="34" fill="currentColor"/>`;
     x += 1.4;
   }
   return `<svg class="barcode-svg" viewBox="0 0 ${Math.ceil(x)} 36" preserveAspectRatio="none" aria-hidden="true">${rects}</svg>`;
@@ -2447,7 +2511,7 @@ function computeSerieWeight(sizes, sizeValue, mode = 'standard') {
   if (idx < 0) return 1;
   const midStart = Math.floor((sizes.length - 1) / 3);
   const midEnd = Math.ceil(((sizes.length - 1) * 2) / 3);
-  return idx >= midStart && idx <= midEnd ? 2 : 1;
+  return idx>= midStart && idx <= midEnd ? 2 : 1;
 }
 
 function extractProductMatrix(product) {
@@ -2455,7 +2519,7 @@ function extractProductMatrix(product) {
   const options = product.options ?? [];
   let colorOption = options.find((opt) => COLOR_OPTION_NAMES.has(String(opt.name ?? '').trim().toLowerCase()) || COLOR_OPTION_NAMES.has(String(opt.key ?? '').trim().toLowerCase()));
   let sizeOption = options.find((opt) => SIZE_OPTION_NAMES.has(String(opt.name ?? '').trim().toLowerCase()) || SIZE_OPTION_NAMES.has(String(opt.key ?? '').trim().toLowerCase()));
-  if (!colorOption && !sizeOption && options.length >= 2) {
+  if (!colorOption && !sizeOption && options.length>= 2) {
     colorOption = options[0];
     sizeOption = options[1];
   } else if (!colorOption && !sizeOption && options.length === 1) {
@@ -2476,8 +2540,8 @@ function extractProductMatrix(product) {
     if (cVal) addUnique(colors, String(cVal).trim());
     if (sVal) addUnique(sizes, String(sVal).trim());
   }
-  const hasAttributes = activeVariants.some((v) => Object.keys(v.attributes ?? {}).length > 0);
-  const isMatrix = hasAttributes && (colors.length > 0 || sizes.length > 0);
+  const hasAttributes = activeVariants.some((v) => Object.keys(v.attributes ?? {}).length> 0);
+  const isMatrix = hasAttributes && (colors.length> 0 || sizes.length> 0);
   const effectiveColors = colors.length ? colors : ['الأساسي'];
   const effectiveSizes = sizes.length ? sizes : ['موحد'];
   const matrixMap = new Map();
@@ -2487,8 +2551,8 @@ function extractProductMatrix(product) {
     const sVal = sizeOption ? (attrs[sizeOption.key] ?? attrs[sizeOption.name] ?? 'موحد') : 'موحد';
     matrixMap.set(`${String(cVal).trim()}:::${String(sVal).trim()}`, variant);
   }
-  const sizeRangeLabel = sizes.length > 2 ? `مقاس ${sizes[0]}–${sizes[sizes.length - 1]} (${sizes.length})` : sizes.length ? `مقاس ${sizes.join(' · ')}` : '';
-  const colorSummaryLabel = colors.length ? `${colors.slice(0, 4).join(' · ')}${colors.length > 4 ? ` +${colors.length - 4}` : ''}` : '';
+  const sizeRangeLabel = sizes.length> 2 ? `مقاس ${sizes[0]}–${sizes[sizes.length - 1]} (${sizes.length})` : sizes.length ? `مقاس ${sizes.join(' · ')}` : '';
+  const colorSummaryLabel = colors.length ? `${colors.slice(0, 4).join(' · ')}${colors.length> 4 ? ` +${colors.length - 4}` : ''}` : '';
   return {
     activeVariants,
     colorOption,
@@ -2507,15 +2571,15 @@ function extractProductMatrix(product) {
 function computeProductActualWac(variants) {
   const list = (variants ?? []).filter((v) => v?.isActive !== false && v.wac);
   if (!list.length) return null;
-  const weight = list.reduce((sum, v) => sum + (BigInt(v.quantity ?? 0) > 0n ? BigInt(v.quantity) : 0n), 0n);
-  if (weight > 0n) {
+  const weight = list.reduce((sum, v) => sum + (BigInt(v.quantity ?? 0)> 0n ? BigInt(v.quantity) : 0n), 0n);
+  if (weight> 0n) {
     const weighted = list.reduce((sum, v) => {
       const q = BigInt(v.quantity ?? 0);
-      return q > 0n ? sum + q * BigInt(v.wac.amount) : sum;
+      return q> 0n ? sum + q * BigInt(v.wac.amount) : sum;
     }, 0n) / weight;
     return { ...list[0].wac, amount: weighted.toString() };
   }
-  const nonZero = list.find((v) => BigInt(v.wac.amount) > 0n);
+  const nonZero = list.find((v) => BigInt(v.wac.amount)> 0n);
   return nonZero ? nonZero.wac : null;
 }
 
@@ -2524,14 +2588,14 @@ function summarizeProductPricing(product) {
   if (!activeVariants.length) {
     return { activeVariants, allUnpriced: true, samePrice: true, singlePrice: null, labelText: 'لم يُسعّر بعد', badgeHtml: '<span class="status-pill" style="background:var(--amber-soft);color:var(--amber);">بانتظار التسعير</span>' };
   }
-  const priced = activeVariants.filter((v) => BigInt(v.price?.amount ?? 0) > 0n);
+  const priced = activeVariants.filter((v) => BigInt(v.price?.amount ?? 0)> 0n);
   if (!priced.length) {
     return { activeVariants, allUnpriced: true, samePrice: true, singlePrice: activeVariants[0].price, labelText: 'لم يُسعّر بعد', badgeHtml: '<span class="status-pill" style="background:var(--amber-soft);color:var(--amber);">بانتظار التسعير</span>' };
   }
   const uniqueAmounts = new Set(priced.map((v) => String(v.price.amount)));
   const samePrice = uniqueAmounts.size === 1 && priced.length === activeVariants.length;
   const minVar = priced.reduce((m, v) => (BigInt(v.price.amount) < BigInt(m.price.amount) ? v : m), priced[0]);
-  const maxVar = priced.reduce((m, v) => (BigInt(v.price.amount) > BigInt(m.price.amount) ? v : m), priced[0]);
+  const maxVar = priced.reduce((m, v) => (BigInt(v.price.amount)> BigInt(m.price.amount) ? v : m), priced[0]);
   const labelText = uniqueAmounts.size === 1 ? money(minVar.price) : `${money(minVar.price)} – ${money(maxVar.price)}`;
   return {
     activeVariants,
@@ -2540,7 +2604,7 @@ function summarizeProductPricing(product) {
     singlePrice: minVar.price,
     labelText,
     badgeHtml: priced.length < activeVariants.length
-      ? `${escapeHtml(labelText)} <small style="color:var(--amber);display:block;font-size:10px;">بعض المقاسات بانتظار التسعير</small>`
+      ? `${escapeHtml(labelText)} <small style="color:var(--amber);display:block;font-size:var(--fs-12);">بعض المقاسات بانتظار التسعير</small>`
       : escapeHtml(labelText),
   };
 }
@@ -2564,7 +2628,7 @@ function inventoryView() {
       const q = BigInt(v.quantity);
       const rp = BigInt(v.reorderPoint ?? 0);
       if (q <= rp) modelHasLow = true;
-      if (q > 0n) {
+      if (q> 0n) {
         modelHasStock = true;
         totalStockUnits += q;
         if (v.wac) totalStockCostMinor += q * BigInt(v.wac.amount);
@@ -2573,6 +2637,9 @@ function inventoryView() {
     }
     if (modelHasLow) lowStockModelsCount += 1;
     if (modelHasStock) inStockModelsCount += 1;
+  }
+  if (data.capabilities.canViewCogs && data.inventoryBookValue) {
+    totalStockCostMinor = BigInt(data.inventoryBookValue.amount);
   }
   const expectedStockProfitMinor = totalStockRetailMinor - totalStockCostMinor;
   const isNegativeExpectedProfit = expectedStockProfitMinor < 0n;
@@ -2585,24 +2652,24 @@ function inventoryView() {
     const reorderPoint = variants.reduce((sum, variant) => sum + BigInt(variant.reorderPoint), 0n);
     const hasLowVariant = variants.some((variant) => BigInt(variant.quantity) <= BigInt(variant.reorderPoint));
     const cost = variants.length && variants.every((variant) => variant.wac) ? (() => {
-      const weight = variants.reduce((sum, variant) => sum + (BigInt(variant.quantity) > 0n ? BigInt(variant.quantity) : 0n), 0n);
+      const weight = variants.reduce((sum, variant) => sum + (BigInt(variant.quantity)> 0n ? BigInt(variant.quantity) : 0n), 0n);
       if (weight <= 0n) return variants[0]?.wac ?? null;
       const amount = variants.reduce((sum, variant) => {
         const q = BigInt(variant.quantity);
-        return q > 0n ? sum + q * BigInt(variant.wac.amount) : sum;
+        return q> 0n ? sum + q * BigInt(variant.wac.amount) : sum;
       }, 0n) / weight;
       return { ...variants[0].wac, amount: amount.toString() };
     })() : null;
     const unitRetail = (() => {
       const priced = variants.filter((variant) => variant.price ?? variant.retailPrice);
       if (!priced.length) return null;
-      const weight = priced.reduce((sum, variant) => sum + (BigInt(variant.quantity) > 0n ? BigInt(variant.quantity) : 0n), 0n);
+      const weight = priced.reduce((sum, variant) => sum + (BigInt(variant.quantity)> 0n ? BigInt(variant.quantity) : 0n), 0n);
       const firstPrice = priced[0].price ?? priced[0].retailPrice;
       if (weight <= 0n) return firstPrice;
       const amount = priced.reduce((sum, variant) => {
         const q = BigInt(variant.quantity);
         const p = variant.price ?? variant.retailPrice;
-        return q > 0n ? sum + q * BigInt(p.amount) : sum;
+        return q> 0n ? sum + q * BigInt(p.amount) : sum;
       }, 0n) / weight;
       return { ...firstPrice, amount: amount.toString() };
     })();
@@ -2628,46 +2695,46 @@ function inventoryView() {
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">مقاسات تحتاج طلب</small>
-        <strong class="inv-card-value ${lowStockModelsCount > 0 ? 'text-amber' : 'text-green'}">${lowStockModelsCount} موديل</strong>
+        <strong class="inv-card-value ${lowStockModelsCount> 0 ? 'text-amber' : 'text-green'}">${lowStockModelsCount} موديل</strong>
         <span class="inv-card-sub">وصلت لحد إعادة الطلب</span>
       </div>
     </div>` : `
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">إجمالي البضاعة بالمخزن</small>
-        <strong class="inv-card-value">${totalStockUnits} قطعة</strong>
+        <strong class="inv-card-value"><bdi>${totalStockUnits}</bdi> قطعة</strong>
         <span class="inv-card-sub">${catalogProducts.length} موديل مسجل</span>
       </div>
     </div>
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">سعر التكلفة الفعلي (رأس المال)</small>
-        <strong class="inv-card-value table-total">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong>
-        <span class="inv-card-sub">بسعر الشراء الفعلي (WAC)</span>
+        <strong class="inv-card-value table-total"><bdi>${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</bdi></strong>
+        <span class="inv-card-sub">بسعر الشراء الفعلي</span>
       </div>
     </div>
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">القيمة البيعية للبضاعة</small>
-        <strong class="inv-card-value table-total text-purple">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong>
+        <strong class="inv-card-value table-total text-purple"><bdi>${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</bdi></strong>
         <span class="inv-card-sub">إجمالي سعر البيع للقطع</span>
       </div>
     </div>
     <div class="inventory-summary-card">
       <div>
         <small class="inv-card-label">المكسب والربح المتوقع منها</small>
-        <strong class="inv-card-value table-total ${expectedProfitClass}">${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</strong>
-        <span class="inv-card-sub ${expectedProfitClass}">${isNegativeExpectedProfit ? 'عجز متوقع مقارنة بالتكلفة' : 'هامش ربح تقريبي عند البيع'}</span>
+        <strong class="inv-card-value table-total ${expectedProfitClass}"><bdi>${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</bdi></strong>
+        <span class="inv-card-sub">${isNegativeExpectedProfit ? 'عجز متوقع مقارنة بالتكلفة' : 'هامش ربح تقريبي عند البيع'}</span>
       </div>
     </div>`;
 
-  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون للموديلات والأصناف الحالية وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length > 1 ? '<button class="button button-secondary" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير CSV</a></div></div>
+  return `<div class="page-heading-row"><div><p class="page-lead">${isCashier ? 'متابعة أرصدة المخزون والمقاسات والأسعار المتاحة للبيع.' : 'متابعة وجرد أرصدة المخزون وتقييم رأس المال والأرباح المتوقعة.'}</p></div><div class="products-heading-actions">${data.capabilities.canTransferInventory && data.stores.length> 1 ? '<button class="button button-secondary button-sm" id="transfer-stock-btn">تحويل مخزون بين الفروع</button>' : ''}${data.capabilities.canAdjustInventory ? `${data.user.role === 'OWNER' && !data.openingInventoryEntry ? `<button class="button button-secondary button-sm" id="opening-inventory-import-btn">${icon('plus', 15)} إضافة المخزن الافتتاحي (إكسيل)</button>` : ''}<button class="button button-secondary button-sm" id="record-damage-btn">تسجيل تالف / هالك</button><button class="button button-secondary button-sm" id="adjust-stock-btn">تسوية سريعة لصنف</button>` : ''}<a class="button button-secondary button-sm" href="/api/reports/export.csv?type=inventory&storeId=${encodeURIComponent(data.selectedStoreId)}" download>تصدير إكسيل</a></div></div>
   <div class="inventory-summary ${isCashier ? '' : 'expense-summary-grid'}">${summaryCardsHtml}
   </div>
-  <section class="panel"><div class="panel-heading"><div><h3>أرصدة الموديلات والمقاسات</h3><p>اضغط على الموديل لعرض مصفوفة الألوان والمقاسات</p></div><label class="table-search">${icon('search', 17)}<input class="local-search" placeholder="ابحث عن الموديل أو الكود أو المقاس" value="${escapeHtml(state.query)}"></label></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>الموديل</th><th>كود الموديل</th><th>الألوان والمقاسات</th><th class="cell-center">إجمالي الرصيد</th>${!isCashier ? '<th>سعر التكلفة (الفعلي)</th><th>سعر البيع</th><th>المكسب المتوقع</th>' : '<th>سعر البيع</th>'}<th>حالة المقاسات</th></tr></thead><tbody>${items.map((product) => `<tr><td><button type="button" class="product-name-action inventory-product-details" data-product-id="${product.id}"><span class="product-avatar ${product.imagePath ? 'has-image' : ''}">${product.imagePath ? renderProductThumb(product) : escapeHtml(product.name.slice(0, 1))}</span><span class="product-name-stack"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || 'اضغط لعرض جدول المقاسات')}</small></span></button></td><td><span class="sku-code">${escapeHtml(product.sku)}</span></td><td>${product.matrix.isMatrix ? `<div class="model-sub-badges">${product.matrix.rawColors.length ? `<span class="model-chip model-chip-color">${escapeHtml(product.matrix.colorSummaryLabel)}</span>` : ''}${product.matrix.rawSizes.length ? `<span class="model-chip model-chip-size">${escapeHtml(product.matrix.sizeRangeLabel)}</span>` : ''}</div>` : `<small>${product.variants.length} نسخة</small>`}</td><td class="cell-center"><strong>${product.quantity}</strong> قطعة</td>${!isCashier ? (() => {
+  <section class="panel products-panel"><div class="panel-heading"><div><h3>أرصدة الموديلات والمقاسات</h3><p>اضغط على الموديل لعرض مصفوفة الألوان والمقاسات</p></div><label class="table-search">${icon('search', 17)}<input class="local-search" placeholder="بحث" value="${escapeHtml(state.query)}"></label></div>${items.length ? `<div class="table-scroll"><table><thead><tr><th>الموديل</th><th class="col-secondary">الكود</th><th class="col-secondary">الألوان والمقاسات</th><th class="num">الرصيد</th>${!isCashier ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">سعر البيع</th><th class="table-total col-secondary">المكسب</th>' : '<th class="table-total">سعر البيع</th>'}<th>الحالة</th></tr></thead><tbody>${items.map((product) => `<tr><td><button type="button" class="product-name-action inventory-product-details" data-product-id="${product.id}"><span class="product-avatar ${product.imagePath ? 'has-image' : ''}">${product.imagePath ? renderProductThumb(product) : escapeHtml(product.name.slice(0, 1))}</span><span class="product-name-stack"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || 'عرض المقاسات')}</small></span></button></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku)}</bdi></span></td><td class="col-secondary">${product.matrix.isMatrix ? `<div class="model-sub-badges">${product.matrix.rawColors.length ? `<span class="model-chip model-chip-color">${escapeHtml(product.matrix.colorSummaryLabel)}</span>` : ''}${product.matrix.rawSizes.length ? `<span class="model-chip model-chip-size">${escapeHtml(product.matrix.sizeRangeLabel)}</span>` : ''}</div>` : `<small>${product.variants.length} نسخة</small>`}</td><td class="num"><strong><bdi>${product.quantity}</bdi></strong></td>${!isCashier ? (() => {
   const unitRetail = product.unitRetail;
   const unitCost = product.cost;
-  const hasRetail = unitRetail && BigInt(unitRetail.amount) > 0n;
+  const hasRetail = unitRetail && BigInt(unitRetail.amount)> 0n;
   let unitProfitStr = '—';
   let unitProfitClass = 'text-green';
   if (hasRetail && unitCost) {
@@ -2676,13 +2743,13 @@ function inventoryView() {
     unitProfitStr = money({ amount: profitMinor.toString(), currency: unitRetail.currency, decimals: unitRetail.decimals });
   }
   return `
-    <td><span class="table-total">${unitCost ? money(unitCost) : '—'}</span></td>
-    <td>${hasRetail ? `<strong class="table-total text-purple">${money(unitRetail)}</strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
-    <td><strong class="table-total ${unitProfitClass}">${unitProfitStr}</strong>${hasRetail && unitCost ? '<br><small class="inv-unit-sub">لكل قطعة</small>' : ''}</td>
+    <td class="table-total col-secondary"><bdi>${unitCost ? money(unitCost) : '—'}</bdi></td>
+    <td class="table-total">${hasRetail ? `<strong><bdi>${money(unitRetail)}</bdi></strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
+    <td class="table-total col-secondary"><strong class="${unitProfitClass}"><bdi>${unitProfitStr}</bdi></strong></td>
   `;
 })() : `
-  <td>${product.unitRetail && BigInt(product.unitRetail.amount) > 0n ? `<strong class="table-total text-purple">${money(product.unitRetail)}</strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
-`}<td>${product.hasLowVariant ? '<span class="status-pill status-low">مقاسات تحتاج طلب</span>' : '<span class="status-pill status-complete">متوفر</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-chart"><div class="empty-illustration">${icon('box', 28)}</div><strong>مفيش منتجات في المخزون</strong><p>سجّل فاتورة شراء لإضافة البضاعة للمخزون.</p>${!isCashier ? '<button class="button button-primary" data-page="suppliers">فاتورة شراء</button>' : ''}</div>`}</section>`;
+  <td class="table-total">${product.unitRetail && BigInt(product.unitRetail.amount)> 0n ? `<strong><bdi>${money(product.unitRetail)}</bdi></strong>` : '<span class="status-pill status-pending-price">بانتظار التسعير</span>'}</td>
+`}<td>${product.hasLowVariant ? '<span class="status-pill status-low">مقاسات تحتاج طلب</span>' : '<span class="status-pill status-complete">متوفر</span>'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="state-block"><strong>لا توجد منتجات في المخزون</strong><p>سجّل فاتورة شراء لإضافة البضاعة للمخزون.</p>${!isCashier ? '<button class="button button-primary button-sm" data-page="suppliers">إضافة فاتورة شراء</button>' : ''}</div>`}</section>`;
 }
 
 function currentSalesFilterKey() {
@@ -2698,7 +2765,7 @@ function salesView() {
   const fallbackSales = (state.data.sales ?? []).filter((sale) => {
     if (!from || !to) return true;
     const itemDay = sale.createdAt ? localDateIso(new Date(sale.createdAt)) : '';
-    return Boolean(itemDay && itemDay >= from && itemDay <= to);
+    return Boolean(itemDay && itemDay>= from && itemDay <= to);
   });
   const sales = state.salesHistory ?? fallbackSales;
   const totalCount = state.salesHistoryTotal ?? sales.length;
@@ -2709,7 +2776,7 @@ function salesView() {
     ? allReturns.filter((item) => {
         if (from && to) {
           const itemDay = item.createdAt ? localDateIso(new Date(item.createdAt)) : '';
-          if (!itemDay || itemDay < from || itemDay > to) return false;
+          if (!itemDay || itemDay < from || itemDay> to) return false;
         }
         if (searchQuery) {
           const retNum = String(item.returnNumber ?? '').toLowerCase();
@@ -2729,106 +2796,83 @@ function salesView() {
   const isCashier = state.data.user.role === 'CASHIER' || Boolean(state.data.capabilities.cashierMode);
   const canViewCogs = Boolean(state.data.capabilities.canViewCogs);
   const sum = state.salesSummary;
-  const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount) >= 0n : true;
-  const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0') > 0n;
+  const isGrossProfit = sum?.grossProfit ? BigInt(sum.grossProfit.amount)>= 0n : true;
+  const hasReturnsAmt = sum?.returnsTotal && BigInt(sum.returnsTotal.amount ?? '0')> 0n;
   const summaryHtml = sum ? (!isCashier && canViewCogs ? `
-    <section class="panel compact-panel" style="margin-bottom:14px;">
-      <div class="panel-heading">
-        <div>
-          <h3>ملخص المبيعات</h3>
-          <p>ملخص المبيعات بعد المرتجعات وتكلفة البضاعة الأصلية والمكسب وعدد الفواتير</p>
-        </div>
-        <span class="status-pill status-complete">${sum.invoiceCount ?? totalCount} فاتورة${sum.returnsCount ? ` · ${sum.returnsCount} مرتجع` : ''}</span>
+    <div class="sales-pricing-summary-strip">
+      <div class="sales-pricing-item is-key-figure">
+        <small>صافي المبيعات</small>
+        <strong><bdi>${money(sum.netSales)}</bdi></strong>
+        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(sum.grossSales)}</bdi> · المرتجع: <bdi>-${money(sum.returnsTotal)}</bdi></small>` : ''}
       </div>
-      <div class="sales-pricing-summary-strip">
-        <div class="sales-pricing-item">
-          <small>إجمالي المبيعات (الصافي)</small>
-          <strong>${money(sum.netSales)}</strong>
-          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(sum.grossSales)}</bdi> · المرتجع: <bdi dir="ltr">-${money(sum.returnsTotal)}</bdi></small>` : ''}
-        </div>
-        <div class="sales-pricing-item">
-          <small>تكلفة البضاعة الأصلية</small>
-          <strong>${sum.cogs ? money(sum.cogs) : '—'}</strong>
-        </div>
-        <div class="sales-pricing-item ${isGrossProfit ? 'sales-pricing-profit' : 'sales-pricing-loss'}">
-          <small>مكسب المبيعات</small>
-          <strong>${sum.grossProfit ? money(sum.grossProfit) : '—'}</strong>
-        </div>
-        <div class="sales-pricing-item">
-          <small>عدد الفواتير</small>
-          <strong>${sum.invoiceCount ?? totalCount} فاتورة</strong>
-          <small class="sales-pricing-sub">الإجمالي: ${sum.netUnits ?? '0'} قطعة${sum.returnsCount ? ` · ${sum.returnsCount} مرتجع` : ''}</small>
-        </div>
+      <div class="sales-pricing-item">
+        <small>تكلفة البضاعة</small>
+        <strong><bdi>${sum.cogs ? money(sum.cogs) : '—'}</bdi></strong>
       </div>
-    </section>
+      <div class="sales-pricing-item ${isGrossProfit ? 'sales-pricing-profit' : 'sales-pricing-loss'}">
+        <small>${sum.hasSearch ? 'مكسب الفواتير المطابقة' : 'مكسب المبيعات'}</small>
+        <strong><bdi>${sum.grossProfit ? money(sum.grossProfit) : '—'}</bdi></strong>
+      </div>
+      <div class="sales-pricing-item">
+        <small>عدد الفواتير</small>
+        <strong><bdi>${sum.invoiceCount ?? totalCount}</bdi> فاتورة</strong>
+        <small class="sales-pricing-sub">الإجمالي: <bdi>${sum.netUnits ?? '0'}</bdi> قطعة${sum.returnsCount ? ` · <bdi>${sum.returnsCount}</bdi> مرتجع` : ''}</small>
+      </div>
+    </div>
   ` : `
-    <section class="panel compact-panel" style="margin-bottom:14px;">
-      <div class="panel-heading">
-        <div>
-          <h3>ملخص مبيعات الفترة</h3>
-        </div>
-        <span class="status-pill status-complete">${sum.invoiceCount ?? totalCount} فاتورة</span>
+    <div class="sales-pricing-summary-strip">
+      <div class="sales-pricing-item is-key-figure">
+        <small>صافي المبيعات</small>
+        <strong><bdi>${money(sum.netSales)}</bdi></strong>
+        ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi>${money(sum.grossSales)}</bdi></small>` : ''}
       </div>
-      <div class="sales-pricing-summary-strip">
-        <div class="sales-pricing-item">
-          <small>صافي المبيعات</small>
-          <strong>${money(sum.netSales)}</strong>
-          ${hasReturnsAmt ? `<small class="sales-pricing-sub">قبل المرتجع: <bdi dir="ltr">${money(sum.grossSales)}</bdi></small>` : ''}
-        </div>
-        <div class="sales-pricing-item">
-          <small>إجمالي المرتجعات</small>
-          <strong style="color:var(--rose, #be123c);">- ${money(sum.returnsTotal)}</strong>
-        </div>
-        <div class="sales-pricing-item">
-          <small>عدد الفواتير</small>
-          <strong>${sum.invoiceCount ?? totalCount} فاتورة</strong>
-          <small class="sales-pricing-sub">الإجمالي: ${sum.netUnits ?? '0'} قطعة</small>
-        </div>
+      <div class="sales-pricing-item sales-pricing-loss">
+        <small>إجمالي المرتجعات</small>
+        <strong><bdi>-${money(sum.returnsTotal)}</bdi></strong>
       </div>
-    </section>
+      <div class="sales-pricing-item">
+        <small>عدد الفواتير</small>
+        <strong><bdi>${sum.invoiceCount ?? totalCount}</bdi> فاتورة</strong>
+        <small class="sales-pricing-sub">الإجمالي: <bdi>${sum.netUnits ?? '0'}</bdi> قطعة</small>
+      </div>
+    </div>
   `) : '';
 
   return `
     <div class="page-heading-row">
       <div>
-        <p class="page-lead">كل فواتير البيع والمرتجعات محفوظة مع صافي المبيعات وتكلفة البضاعة الأصلية ومكسب البيع وعدد الفواتير. اختر فترة أو ابحث برقم الفاتورة أو اسم المنتج.</p>
+        <p class="page-lead">سجل فواتير البيع والمرتجعات مع البحث بالفترة أو رقم الفاتورة أو اسم المنتج.</p>
       </div>
-      <button class="button button-primary" data-page="pos">${icon('plus', 18)} بيع جديد</button>
+      <button class="button button-primary button-sm" data-page="pos">${icon('plus', 16)} بيع جديد</button>
     </div>
 
     <section class="pro-filter-card">
-      <div class="pro-filter-row pro-filter-row-presets">
-        <div class="pro-filter-pills">
-          <span class="pro-filter-label">
-            ${icon('filter', 15)} فترات المبيعات:
-          </span>
-          <button type="button" class="pro-filter-pill ${preset === 'today' ? 'active' : ''}" data-sales-preset="today">اليوم</button>
-          <button type="button" class="pro-filter-pill ${preset === 'week' ? 'active' : ''}" data-sales-preset="week">هذا الأسبوع</button>
-          <button type="button" class="pro-filter-pill ${preset === 'month' ? 'active' : ''}" data-sales-preset="month">هذا الشهر</button>
-          <button type="button" class="pro-filter-pill ${preset === 'year' ? 'active' : ''}" data-sales-preset="year">هذا العام</button>
-          <button type="button" class="pro-filter-pill ${preset === 'all' ? 'active' : ''}" data-sales-preset="all">كل المبيعات</button>
-        </div>
+      <div class="pro-filter-pills">
+        <button type="button" class="pro-filter-pill ${preset === 'today' ? 'active' : ''}" data-sales-preset="today">اليوم</button>
+        <button type="button" class="pro-filter-pill ${preset === 'week' ? 'active' : ''}" data-sales-preset="week">الأسبوع</button>
+        <button type="button" class="pro-filter-pill ${preset === 'month' ? 'active' : ''}" data-sales-preset="month">الشهر</button>
+        <button type="button" class="pro-filter-pill ${preset === 'year' ? 'active' : ''}" data-sales-preset="year">العام</button>
+        <button type="button" class="pro-filter-pill ${preset === 'all' ? 'active' : ''}" data-sales-preset="all">الكل</button>
       </div>
-      <form id="sales-history-search" class="pro-filter-row pro-filter-row-split">
+      <form id="sales-history-search" class="pro-date-inputs">
         <div class="pro-search-wrap">
-          ${icon('search', 16)}
-          <input name="search" value="${escapeHtml(state.salesHistorySearch ?? '')}" placeholder="ابحث برقم الفاتورة أو اسم الموديل أو الكود...">
+          ${icon('search', 14)}
+          <input name="search" value="${escapeHtml(state.salesHistorySearch ?? '')}" placeholder="بحث">
         </div>
-        <div class="pro-date-inputs">
-          <div class="pro-input-wrap">
-            <label>${icon('calendar', 14)} من:</label>
-            <input type="date" name="from" value="${from}">
-          </div>
-          <div class="pro-input-wrap">
-            <label>${icon('calendar', 14)} إلى:</label>
-            <input type="date" name="to" value="${to}">
-          </div>
-          <button class="button button-primary button-sm" type="submit" style="height:38px;padding:0 16px;">تطبيق الفلتر</button>
-          ${from || to || (state.salesHistorySearch ?? '').trim() ? '<button type="button" id="reset-sales-filter" class="text-action" style="font-size:12px;color:var(--rose, #be123c);font-weight:700;">مسح الفلتر</button>' : ''}
+        <div class="pro-input-wrap">
+          <label>من:</label>
+          <input type="date" name="from" value="${from}">
         </div>
+        <div class="pro-input-wrap">
+          <label>إلى:</label>
+          <input type="date" name="to" value="${to}">
+        </div>
+        <button class="button button-primary button-sm" type="submit">تطبيق</button>
+        ${from || to || (state.salesHistorySearch ?? '').trim() ? '<button type="button" id="reset-sales-filter" class="text-action delete-expense-btn">مسح</button>' : ''}
       </form>
     </section>
 
+    ${state.salesHistoryError ? renderInlineErrorState(state.salesHistoryError, 'data-retry-sales') : `
     ${summaryHtml}
 
     <section class="panel recent-panel">
@@ -2840,21 +2884,23 @@ function salesView() {
       </div>
       ${sales.length ? `${salesTable(sales)}${sales.length < totalCount ? '<div class="sales-history-more"><button class="button button-secondary" id="sales-history-more">عرض فواتير أقدم</button></div>' : ''}` : `<div class="empty-chart"><div class="empty-illustration">${icon('chart', 28)}</div><strong>${state.salesHistorySearch ? 'لا توجد فواتير مطابقة للبحث' : 'لا توجد مبيعات مسجلة في هذه الفترة'}</strong><button class="button button-primary" data-page="pos">ابدأ البيع</button></div>`}
     </section>
+    `}
 
     <div class="returns-section-divider">
       <div class="panel-heading">
         <div>
-          <h3 style="font-size: 15px; font-weight: 800; color: var(--ink);">سجل فواتير المرتجعات السابقة</h3>
-          <p style="font-size: 11px; color: var(--muted);">كل عمليات الاسترجاع المسجلة على فواتير المبيعات مع المبالغ المستردة والمخزون المرتجع</p>
+          <h3 style="font-size:var(--fs-14); font-weight:var(--fw-semibold); color: var(--ink);">سجل فواتير المرتجعات السابقة</h3>
+          <p style="font-size:var(--fs-12); color: var(--muted);">كل عمليات الاسترجاع المسجلة على فواتير المبيعات مع المبالغ المستردة والمخزون المرتجع</p>
         </div>
-        <span class="status-pill status-complete">${returns.length < returnsTotalCount ? `${returns.length} من ${returnsTotalCount} مرتجع` : `${returnsTotalCount} حركة مرتجع`}</span>
+        <span class="status-pill status-complete">${state.returnsHistoryError ? 'تعذر التحميل' : (returns.length < returnsTotalCount ? `${returns.length} من ${returnsTotalCount} مرتجع` : `${returnsTotalCount} حركة مرتجع`)}</span>
       </div>
     </div>
 
+    ${state.returnsHistoryError ? renderInlineErrorState(state.returnsHistoryError, 'data-retry-returns') : `
     <details class="panel compact-disclosure" ${returns.length ? 'open' : ''}>
-      <summary style="padding:12px 18px;">
-        <span style="font-size:13.5px;font-weight:750;color:var(--ink);">عرض جدول المرتجعات التفصيلي</span>
-        <div style="display:flex;align-items:center;gap:10px;">
+      <summary style="padding:var(--sp-12) var(--sp-16);">
+        <span style="font-size:var(--fs-13);font-weight:var(--fw-semibold);color:var(--ink);">عرض جدول المرتجعات التفصيلي</span>
+        <div style="display:flex;align-items:center;gap:var(--sp-8);">
           <span class="status-pill status-complete">${returnsTotalCount} مرتجع</span>
           <span class="disclosure-chevron" aria-hidden="true">${icon('chevron', 16)}</span>
         </div>
@@ -2868,7 +2914,7 @@ function salesView() {
                   <th>رقم المرتجع</th>
                   <th>الفاتورة الأصلية</th>
                   <th>تاريخ وتوقيت المرتجع</th>
-                  <th>طريقة رد المبلغ</th>
+                  <th>النوع / طريقة السداد</th>
                   <th>المبلغ المسترد</th>
                 </tr>
               </thead>
@@ -2877,9 +2923,9 @@ function salesView() {
                   <tr>
                     <td><strong>${escapeHtml(item.returnNumber)}</strong></td>
                     <td><span class="sku-code">${escapeHtml(item.saleNumber)}</span></td>
-                    <td>${new Date(item.createdAt).toLocaleString('ar-EG')}</td>
-                    <td><span class="payment-chip">${methodLabel(item.paymentMethod)}</span></td>
-                    <td class="table-total" style="color:var(--rose, #be123c);">${money(typeof item.refundAmount === 'object' ? item.refundAmount : { amount: item.refundAmount, currency: item.currency, decimals: currencyDecimals(item.currency) })}</td>
+                    <td>${formatDateTime(item.createdAt)}</td>
+                    <td>${item.isExchange ? '<span class="status-pill status-partial">استبدال</span>' : `<span class="payment-chip">${methodLabel(item.paymentMethod)}</span>`}</td>
+                    <td class="table-total" style="${item.isExchange ? 'color:var(--muted);' : 'color:var(--danger-ink);'}">${money(typeof item.refundAmount === 'object' ? item.refundAmount : { amount: item.refundAmount, currency: item.currency, decimals: currencyDecimals(item.currency) })}${item.isExchange ? '<small style="display:block;color:var(--muted);font-weight:400;">(قيمة الاستبدال)</small>' : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -2889,6 +2935,7 @@ function salesView() {
         ` : `<div class="empty-row">${hasReturnFilter ? 'لا توجد مرتجعات مطابقة للفلتر في هذه الفترة.' : 'لا توجد مرتجعات مسجلة في هذا المتجر حتى الآن.'}</div>`}
       </div>
     </details>
+    `}
   `;
 }
 
@@ -2926,24 +2973,30 @@ function shiftsView() {
 
   if (!shiftsData) {
     void loadShifts();
-    return `<div class="panel empty-chart" style="padding:60px 20px;"><div class="empty-illustration">${icon('clock', 32)}</div><strong>جاري تحميل سجل الشيفتات...</strong><p>يتم تجميع كافة الشيفتات ومبيعات كل كاشير.</p></div>`;
+    return `<section class="panel products-panel">${renderTableSkeleton(6)}</section>`;
+  }
+  if (shiftsData.loadError) {
+    return renderInlineErrorState(shiftsData.loadError, 'data-retry-shifts');
   }
 
-  const { shifts = [], summary = {} } = shiftsData;
+  const { shifts = [], summary = {}, hasMore = false } = shiftsData;
+  const totalShiftsCount = Number(shiftsData.totalCount ?? summary.totalShifts ?? shifts.length);
+  const scopeNote = hasMore ? `لآخر ${shifts.length} شيفت معروض من أصل ${totalShiftsCount}` : null;
 
   return `
     <div class="page-heading-row">
       <div>
-        <p class="page-lead">سجل شيفتات الموظفين: متابعة بدء وانتهاء الشفتات، جرد الأدراج، المبيعات المحققة، والتوريدات.</p>
+        <p class="page-lead">متابعة بدء وإغلاق الشيفتات، جرد الأدراج، والمبيعات المحققة.</p>
       </div>
-      <div>
+      <div class="table-actions-inline">
         ${state.data.activeShift ? `
+          ${canPerformCashDrop() ? `<button type="button" class="button button-secondary" id="shifts-cash-drop-btn" data-cash-drop>سحب للخزينة</button>` : ''}
           <button type="button" class="button button-primary" id="shifts-end-now-btn">
-            ${icon('clock', 16)} إنهاء الشيفت الحالي (${escapeHtml(state.data.activeShift.shiftNumber)})
+            ${icon('clock', 16)} إنهاء الشيفت (<bdi>${escapeHtml(state.data.activeShift.shiftNumber)}</bdi>)
           </button>
         ` : `
           <button type="button" class="button button-primary" id="shifts-start-now-btn">
-            ${icon('play', 16)} بدء شيفت جديد
+            ${icon('play', 16)} بدء شيفت
           </button>
         `}
       </div>
@@ -2978,58 +3031,64 @@ function shiftsView() {
       </div>
     </section>
 
+    ${hasMore ? `
+      <div class="callout-warning" style="margin-bottom:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--warning-ink);font-size:var(--fs-13);">
+        عرض آخر ${shifts.length} شيفت من أصل ${totalShiftsCount} شيفت — استخدم فلتر التاريخ لتضييق النطاق.
+      </div>
+    ` : ''}
+
     <div class="fm-card-grid">
       <div class="fm-kpi-card">
         <small>إجمالي عدد الشيفتات</small>
-        <strong>${summary.totalShifts ?? shifts.length} شيفت</strong>
-        <small>${shiftPeriodLabels[activePreset] ?? 'جميع الشيفتات المسجلة'}</small>
+        <strong>${totalShiftsCount} شيفت</strong>
+        <small>${hasMore ? `المعروض والمحتسب في المبالغ: آخر ${shifts.length} شيفت من أصل ${totalShiftsCount}` : (shiftPeriodLabels[activePreset] ?? 'جميع الشيفتات المسجلة')}</small>
       </div>
       <div class="fm-kpi-card">
         <small>صافي مبيعات الشيفتات</small>
         <strong class="table-total text-green">${format(summary.totalSales ?? '0')}</strong>
-        <small>${BigInt(summary.totalReturns ?? '0') > 0n ? `بعد خصم مرتجعات: <bdi dir="ltr">${format(summary.totalReturns)}</bdi>` : 'المحصل من كافة الفواتير'}</small>
+        <small>${scopeNote ? `${scopeNote}${BigInt(summary.totalReturns ?? '0') > 0n ? ` · بعد خصم مرتجعات: <bdi dir="ltr">${format(summary.totalReturns)}</bdi>` : ''}` : (BigInt(summary.totalReturns ?? '0') > 0n ? `بعد خصم مرتجعات: <bdi dir="ltr">${format(summary.totalReturns)}</bdi>` : 'المحصل من كافة الفواتير')}</small>
       </div>
       ${!isCashier ? `
         <div class="fm-kpi-card fm-kpi-profit">
           <small class="text-purple">إجمالي أرباح الشيفتات</small>
           <strong class="table-total">${format(summary.totalProfit ?? '0')}</strong>
-          <small>مجمل ربح البضاعة المباعة</small>
+          <small>${scopeNote ? `مجمل ربح ${scopeNote}` : 'مجمل ربح البضاعة المباعة'}</small>
         </div>
       ` : ''}
       <div class="fm-kpi-card">
         <small>صافي عجز / زيادة الأدراج</small>
-        <strong class="${BigInt(summary.totalVariance ?? '0') === 0n ? 'text-green' : BigInt(summary.totalVariance ?? '0') > 0n ? 'text-blue table-total' : 'text-rose table-total'}">
+        <strong class="${BigInt(summary.totalVariance ?? '0') === 0n ? 'text-green' : BigInt(summary.totalVariance ?? '0')> 0n ? 'text-blue table-total' : 'text-rose table-total'}">
           ${BigInt(summary.totalVariance ?? '0') === 0n ? 'متطابق (0.00)' : format(summary.totalVariance ?? '0')}
         </strong>
-        <small>${Number(summary.unverifiedShiftsCount ?? 0) > 0 ? `فروقات الجرد الفعلي (باستثناء ${Number(summary.unverifiedShiftsCount)} شيفت مغلق آليًا غير متحقق)` : 'فروقات الجرد الفعلي'}</small>
+        <small>${scopeNote ? `${scopeNote} · ` : ''}${Number(summary.unverifiedShiftsCount ?? 0)> 0 ? `فروقات الجرد الفعلي (باستثناء ${Number(summary.unverifiedShiftsCount)} شيفت مغلق آليًا غير متحقق)` : 'فروقات الجرد الفعلي'}</small>
       </div>
     </div>
 
     <section class="panel compact-panel">
       <div class="panel-heading">
         <div>
-          <h3>قائمة الشيفتات المسجلة (${shifts.length} شيفت)</h3>
+          <h3>${hasMore ? `قائمة الشيفتات المسجلة (عرض آخر ${shifts.length} من أصل ${totalShiftsCount} شيفت)` : `قائمة الشيفتات المسجلة (${shifts.length} شيفت)`}</h3>
           <p>تفاصيل كل شفت، توقيت الحضور والانصراف، مبيعات الكاشير، ورصيد التوريد والتسليم.</p>
         </div>
       </div>
 
       ${shifts.length ? `
         <div class="table-scroll analytics-scroll-box">
-          <table class="compact-table zebra-table">
+          <table class="compact-table">
             <thead>
               <tr>
                 <th>رقم الشيفت</th>
-                <th>الموظف المسؤول</th>
-                <th>البداية والانتهاء</th>
-                <th>مدة الشفت</th>
-                <th>الافتتاحي</th>
-                <th>إجمالي المبيعات</th>
-                ${!isCashier ? '<th>الأرباح</th>' : ''}
-                <th>المتوقع بالدرج</th>
-                <th>الفعلي المعدود</th>
-                <th class="cell-center">الفارق</th>
-                <th>المحول للخزينة</th>
-                <th class="cell-center">الفواتير</th>
+                <th>الموظف</th>
+                <th class="col-secondary">التوقيت</th>
+                <th class="col-secondary">المدة</th>
+                <th class="table-total col-secondary">الافتتاحي</th>
+                <th class="table-total">المبيعات</th>
+                ${!isCashier ? '<th class="table-total col-secondary">الأرباح</th>' : ''}
+                <th class="table-total col-secondary">المتوقع</th>
+                <th class="table-total col-secondary">الفعلي</th>
+                <th>الفارق</th>
+                <th class="table-total col-secondary">لـ الخزينة</th>
+                <th class="u-end">الإجراءات</th>
               </tr>
             </thead>
             <tbody>
@@ -3037,33 +3096,45 @@ function shiftsView() {
                 const isUnverified = s.reconciliationStatus === 'UNVERIFIED_AUTO_CLOSED' || (s.status === 'CLOSED' && s.isCashCountVerified === false);
                 const varianceNum = s.variance !== null && s.variance !== undefined ? BigInt(s.variance || '0') : 0n;
                 const varianceBadge = varianceNum === 0n
-                  ? '<span class="status-pill status-complete">متطابق ✓</span>'
-                  : varianceNum > 0n
-                  ? `<span class="status-pill status-complete"><bdi dir="ltr">+${format(s.variance)}</bdi> (زيادة)</span>`
-                  : `<span class="status-pill status-low"><bdi dir="ltr">${format(s.variance)}</bdi> (عجز)</span>`;
+                  ? '<span class="status-pill status-complete">متطابق</span>'
+                  : varianceNum> 0n
+                  ? `<span class="status-pill status-complete"><bdi dir="ltr">+${format(s.variance)}</bdi> زيادة</span>`
+                  : `<span class="status-pill status-low"><bdi dir="ltr">${format(s.variance)}</bdi> عجز</span>`;
                 return `
                   <tr>
-                    <td><strong class="text-purple sku-code">${escapeHtml(s.shiftNumber)}</strong></td>
-                    <td><strong>${escapeHtml(s.userName)}</strong><br><small class="text-muted">${roleLabel(s.userRole)}</small></td>
-                    <td>
-                      <div>${new Date(s.startedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} ${new Date(s.startedAt).toLocaleDateString('ar-EG', { month: 'numeric', day: 'numeric' })}</div>
-                      <div>${s.endedAt ? `<small class="text-muted">${new Date(s.endedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</small>` : '<small class="text-green"><strong>مفتوحة حالياً</strong></small>'}</div>
+                    <td><strong class="sku-code"><bdi>${escapeHtml(s.shiftNumber)}</bdi></strong></td>
+                    <td><strong>${escapeHtml(s.userName)}</strong> <small class="text-muted">· ${roleLabel(s.userRole)}</small></td>
+                    <td class="col-secondary">
+                      <bdi>${formatTimeInTz(s.startedAt)}</bdi> · ${formatDateInTz(s.startedAt, { month: 'numeric', day: 'numeric' })}
                     </td>
-                    <td><span class="sku-code">${escapeHtml(s.duration)}</span></td>
-                    <td class="table-total">${format(s.openingCash)}</td>
-                    <td>
-                      <strong class="table-total text-green">${format(s.salesRevenue)}</strong>
-                      <br><small class="text-muted">${s.salesCount} فاتورة${BigInt(s.returnedTotal || '0') > 0n ? ` · <span class="text-rose">مرتجع <bdi dir="ltr">-${format(s.returnedTotal)}</bdi></span>` : ''}</small>
+                    <td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(s.duration)}</bdi></span></td>
+                    <td class="table-total col-secondary"><bdi>${format(s.openingCash)}</bdi></td>
+                    <td class="table-total">
+                      <strong><bdi>${format(s.salesRevenue)}</bdi></strong>
                     </td>
-                    ${!isCashier ? `<td><strong class="table-total text-purple">${format(s.grossProfit ?? '0')}</strong></td>` : ''}
-                    <td class="table-total">${format(s.expectedCash)}</td>
-                    <td>${s.status === 'OPEN' ? '<strong>—</strong>' : isUnverified ? '<span class="text-muted">غير معدود</span>' : `<strong class="table-total">${format(s.actualCash)}</strong>`}</td>
-                    <td class="cell-center">${s.status === 'OPEN' ? '<span class="status-pill">قيد العمل</span>' : isUnverified ? '<span class="status-pill status-low" title="أُغلق آليًا عند الترقية بدون جرد فعلي ولا يدخل في إجمالي الفروقات">إغلاق آلي — غير متحقق نقديًا</span>' : varianceBadge}</td>
-                    <td>${s.status === 'OPEN' || isUnverified ? '<span class="text-muted">—</span>' : `<strong class="table-total">${format(s.handoverCash)}</strong>`}</td>
-                    <td class="cell-center">
-                      <button type="button" class="button button-sm button-secondary view-shift-sales-btn" data-shift-id="${s.id}" data-shift-number="${escapeHtml(s.shiftNumber)}">
-                        عرض الفواتير (${s.salesCount})
-                      </button>
+                    ${!isCashier ? `<td class="table-total col-secondary"><strong><bdi>${format(s.grossProfit ?? '0')}</bdi></strong></td>` : ''}
+                    <td class="table-total col-secondary"><bdi>${format(s.expectedCash)}</bdi></td>
+                    <td class="table-total col-secondary">${s.status === 'OPEN' ? '—' : isUnverified ? '<span class="text-muted">غير معدود</span>' : `<strong><bdi>${format(s.actualCash)}</bdi></strong>`}</td>
+                    <td>${s.status === 'OPEN' ? '<span class="status-pill">قيد العمل</span>' : isUnverified ? '<span class="status-pill status-low">إغلاق آلي</span>' : varianceBadge}</td>
+                    <td class="table-total col-secondary">${s.status === 'OPEN' || isUnverified ? '—' : `<strong><bdi>${format(s.handoverCash)}</bdi></strong>`}</td>
+                    <td class="u-end">
+                      <div class="table-actions-inline">
+                        <button type="button" class="row-expand-btn" data-expand-row="shift-${escapeHtml(s.id)}">تفاصيل</button>
+                        <button type="button" class="button button-sm button-secondary view-shift-sales-btn" data-shift-id="${s.id}" data-shift-number="${escapeHtml(s.shiftNumber)}">
+                          الفواتير (<bdi>${s.salesCount}</bdi>)
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr class="table-detail-row" data-detail-row="shift-${escapeHtml(s.id)}" hidden>
+                    <td colspan="${isCashier ? 11 : 12}">
+                      <div class="table-detail-grid">
+                        <span>الافتتاحي: <strong><bdi>${format(s.openingCash)}</bdi></strong></span>
+                        <span>المتوقع بالدرج: <strong><bdi>${format(s.expectedCash)}</bdi></strong></span>
+                        <span>الفعلي: <strong>${s.status === 'OPEN' ? '—' : isUnverified ? 'غير معدود' : `<bdi>${format(s.actualCash)}</bdi>`}</strong></span>
+                        <span>المحول للخزينة: <strong>${s.status === 'OPEN' || isUnverified ? '—' : `<bdi>${format(s.handoverCash)}</bdi>`}</strong></span>
+                        <span>المدة: <bdi>${escapeHtml(s.duration)}</bdi></span>
+                      </div>
                     </td>
                   </tr>
                 `;
@@ -3072,10 +3143,9 @@ function shiftsView() {
           </table>
         </div>
       ` : `
-        <div class="empty-chart" style="padding:40px 16px;">
-          <div class="empty-illustration">${icon('clock', 32)}</div>
+        <div class="state-block">
           <strong>لا توجد شيفتات مسجلة في هذه الفترة</strong>
-          <p>ابدأ شيفت جديد ليتم احتساب المبيعات وحركات الدرج تلقائياً.</p>
+          <p>افتح شيفت جديد لاحتساب المبيعات وحركات الدرج.</p>
         </div>
       `}
     </section>
@@ -3086,21 +3156,21 @@ async function showShiftSalesModal(shiftId, shiftNumber) {
   const root = getModalRoot();
   root.innerHTML = `
     <div class="modal-backdrop">
-      <section class="modal-card invoice-detail-card" role="dialog" aria-modal="true" style="width:min(980px, calc(100vw - 32px)); border-radius:16px;">
-        <div class="modal-heading" style="padding:18px 26px; border-bottom:1px solid var(--line);">
+      <section class="modal-card invoice-detail-card" role="dialog" aria-modal="true" style="width:min(980px, calc(100vw - 32px)); border-radius:var(--r-dialog);">
+        <div class="modal-heading" style="padding:var(--sp-16) var(--sp-24); border-bottom:1px solid var(--line);">
           <div>
             <span class="eyebrow eyebrow-dark">فواتير مبيعات الشيفت</span>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-              <h2 style="margin:0;font-size:18px;font-weight:800;">فواتير الشيفت</h2>
+            <div style="display:flex;align-items:center;gap:var(--sp-8);margin-top:var(--sp-2);">
+              <h2 style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);">فواتير الشيفت</h2>
               <span class="invoice-number-chip">#${escapeHtml(shiftNumber)}</span>
             </div>
           </div>
           <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
         </div>
-        <div id="shift-sales-content" class="modal-body" style="padding:22px 26px; overflow-y:auto;">
+        <div id="shift-sales-content" class="modal-body" style="padding:var(--sp-20) var(--sp-24); overflow-y:auto;">
           <p style="text-align:center;color:var(--muted);">جاري تحميل الفواتير...</p>
         </div>
-        <div class="modal-actions" style="margin:0; padding:16px 26px; border-top:1px solid var(--line); display:flex; justify-content:flex-end;">
+        <div class="modal-actions" style="margin:0; padding:var(--sp-16) var(--sp-24); border-top:1px solid var(--line); display:flex; justify-content:flex-end;">
           <button type="button" class="button button-secondary" data-close-modal>إغلاق</button>
         </div>
       </section>
@@ -3118,21 +3188,21 @@ async function showShiftSalesModal(shiftId, shiftNumber) {
     const sales = data.sales ?? [];
 
     if (!sales.length) {
-      content.innerHTML = `<div class="empty-row" style="text-align:center;padding:24px;">لم يتم تسجيل أي فواتير بيع خلال هذا الشيفت.</div>`;
+      content.innerHTML = `<div class="empty-row" style="text-align:center;padding:var(--sp-24);">لم يتم تسجيل أي فواتير بيع خلال هذا الشيفت.</div>`;
       return;
     }
 
     content.innerHTML = `
       <div class="invoice-table-container">
         <div class="table-scroll analytics-scroll-box" style="max-height:450px; overflow-y:auto; margin:0;">
-          <table class="compact-table zebra-table invoice-table" style="margin:0; width:100%;">
+          <table class="compact-table invoice-table" style="margin:0; width:100%;">
             <thead>
               <tr>
                 <th>رقم الفاتورة</th>
                 <th>التوقيت</th>
                 <th>العميل</th>
                 <th>طريقة السداد</th>
-                <th style="text-align:center;">الأصناف</th>
+                <th style="text-align:center;">القطع</th>
                 <th>صافي الفاتورة</th>
                 ${sales[0]?.grossProfit !== null && sales[0]?.grossProfit !== undefined ? '<th>الربح المحقق</th>' : ''}
                 <th>الحالة</th>
@@ -3141,27 +3211,28 @@ async function showShiftSalesModal(shiftId, shiftNumber) {
             </thead>
             <tbody>
               ${sales.map((s) => {
-                const hasRet = BigInt(s.returnedAmount || '0') > 0n;
+                const hasRet = BigInt(s.returnedAmount || '0')> 0n;
                 const retBadge = s.returnStatus === 'FULL'
-                  ? '<span class="status-pill status-low" style="font-size:10.5px;">مرتجع بالكامل</span>'
+                  ? '<span class="status-pill status-low" style="font-size:var(--fs-12);">مرتجع بالكامل</span>'
                   : s.returnStatus === 'PARTIAL'
-                    ? '<span class="status-pill status-partial" style="font-size:10.5px;">مرتجع جزئي</span>'
-                    : '<span class="status-pill status-complete" style="font-size:10.5px;">مكتملة</span>';
+                    ? '<span class="status-pill status-partial" style="font-size:var(--fs-12);">مرتجع جزئي</span>'
+                    : '<span class="status-pill status-complete" style="font-size:var(--fs-12);">مكتملة</span>';
                 return `
                 <tr>
-                  <td><span class="invoice-number-chip" style="font-size:11.5px;padding:2px 7px;">#${escapeHtml(s.saleNumber)}</span></td>
-                  <td>${new Date(s.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
+                  <td><span class="invoice-number-chip" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);">#${escapeHtml(s.saleNumber)}</span></td>
+                  <td>${formatTimeInTz(s.createdAt)}</td>
                   <td><strong>${escapeHtml(s.customerName)}</strong></td>
                   <td><span class="payment-badge">${methodLabel(s.paymentMethod)}</span></td>
-                  <td style="text-align:center;">${hasRet ? `${s.netQty ?? s.itemsCount} من ${s.soldQty ?? s.itemsCount}` : s.itemsCount}</td>
+                  <td style="text-align:center;">${hasRet ? `${s.netQty ?? s.soldQty ?? s.itemsCount} من ${s.soldQty ?? s.itemsCount}` : (s.soldQty ?? s.itemsCount)}</td>
                   <td>
-                    <strong style="color:var(--green, #15803d);">${format(s.total)}</strong>
+                    <strong style="color:var(--success-ink);">${format(s.total)}</strong>
                     ${hasRet ? `<br><small class="sale-return-sub"><span class="line-through-muted">${format(s.originalTotal)}</span> · -${format(s.returnedAmount)}</small>` : ''}
+                    ${BigInt(s.laterReturnedAmount || '0') > 0n ? `<br><small class="sale-return-sub" style="color:var(--warning-ink);">مرتجع لاحق: -${format(s.laterReturnedAmount)}</small>` : ''}
                   </td>
                   ${s.grossProfit !== null && s.grossProfit !== undefined ? `<td><strong style="color:var(--purple);">${format(s.grossProfit)}</strong></td>` : ''}
                   <td>${retBadge}</td>
                   <td style="text-align:center;">
-                    <button type="button" class="button button-sm button-secondary print-shift-sale-btn" data-sale-id="${s.id}" style="font-size:11px;padding:2px 8px;">
+                    <button type="button" class="button button-sm button-secondary print-shift-sale-btn" data-sale-id="${s.id}" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);">
                       معاينة الإيصال
                     </button>
                   </td>
@@ -3191,24 +3262,24 @@ function showStartShiftModal() {
 
   root.innerHTML = `
     <div class="modal-backdrop">
-      <section class="modal-card" role="dialog" aria-modal="true" style="width:min(460px, calc(100vw - 32px));margin:20px auto;">
-        <div class="modal-heading" style="padding:18px 24px;">
+      <section class="modal-card" role="dialog" aria-modal="true" style="width:min(460px, calc(100vw - 32px));margin:var(--sp-20) auto;">
+        <div class="modal-heading" style="padding:var(--sp-16) var(--sp-24);">
           <div>
             <span class="eyebrow eyebrow-dark">نظام الشيفتات والحضور</span>
             <h2>بدء الشيفت وتسجيل الحضور</h2>
           </div>
           <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
         </div>
-        <form id="start-shift-form" class="form-stack modal-form" style="padding:20px 24px;">
-          <p style="font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.6;">
+        <form id="start-shift-form" class="form-stack modal-form" style="padding:var(--sp-20) var(--sp-24);">
+          <p style="font-size:var(--fs-13);color:var(--muted);margin:0 0 var(--sp-12);line-height:1.6;">
             أدخل المبلغ المستلم في الدرج (عهدة البداية — القيمة الافتراضية هي المتبقي في الدرج من الشيفت السابق).
           </p>
-          <label style="font-weight:750;display:flex;flex-direction:column;gap:8px;">المبلغ المستلم في الدرج (${currency}) *
-            <input name="openingCash" id="start-shift-opening-cash" inputmode="decimal" value="${escapeHtml(suggestedVal)}" required placeholder="0.00" style="font-size:18px;font-weight:800;color:var(--ink);padding:10px 14px;" autofocus>
+          <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-8);">المبلغ المستلم في الدرج (${currency}) *
+            <input name="openingCash" id="start-shift-opening-cash" inputmode="decimal" value="${escapeHtml(suggestedVal)}" required placeholder="0.00" style="font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);padding:var(--sp-8) var(--sp-12);" autofocus>
           </label>
-          <div class="modal-actions" style="margin-top:16px;padding:16px 0 0;">
+          <div class="modal-actions" style="margin-top:var(--sp-16);padding:var(--sp-16) 0 0;">
             <button type="button" class="button button-secondary" data-close-modal>إلغاء</button>
-            <button type="submit" class="button shift-start-cta" style="padding:8px 20px;">بدء الشيفت الآن</button>
+            <button type="submit" class="button shift-start-cta" style="padding:var(--sp-8) var(--sp-20);">بدء الشيفت الآن</button>
           </div>
         </form>
       </section>
@@ -3264,16 +3335,16 @@ async function showEndShiftModal() {
 
   root.innerHTML = `
     <div class="modal-backdrop">
-      <section class="modal-card" role="dialog" aria-modal="true" style="width:min(600px, calc(100vw - 32px));margin:20px auto;">
-        <div class="modal-heading" style="padding:18px 24px;">
+      <section class="modal-card" role="dialog" aria-modal="true" style="width:min(600px, calc(100vw - 32px));margin:var(--sp-20) auto;">
+        <div class="modal-heading" style="padding:var(--sp-16) var(--sp-24);">
           <div>
             <span class="eyebrow eyebrow-dark">نظام الشيفتات والحسابات</span>
             <h2>تقفيل وتسليم الشيفت</h2>
           </div>
           <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
         </div>
-        <div id="end-shift-modal-body" class="modal-body" style="padding:20px 24px;">
-          <p style="text-align:center;color:var(--muted);padding:16px 0;">جاري تجميع حركات الشيفت الحالي...</p>
+        <div id="end-shift-modal-body" class="modal-body" style="padding:var(--sp-20) var(--sp-24);">
+          <p style="text-align:center;color:var(--muted);padding:var(--sp-16) 0;">جاري تجميع حركات الشيفت الحالي...</p>
         </div>
       </section>
     </div>
@@ -3290,59 +3361,90 @@ async function showEndShiftModal() {
 
     const modalBody = root.querySelector('#end-shift-modal-body');
     if (!modalBody) return;
+    const expectedCashBig = BigInt(currentShift.expectedCash || '0');
+    const expectedCashIsShortage = expectedCashBig < 0n;
 
     const shiftSummaryCard = `
-      <div style="background:var(--surface-soft);border:1px solid var(--line-strong, var(--line));border-radius:14px;padding:16px 18px;margin-bottom:18px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;font-size:13px;">
-          <span>الشيفت الحالي: <strong style="color:var(--purple);font-family:monospace;font-size:14px;">${escapeHtml(currentShift.shiftNumber)}</strong></span>
-          <span style="color:var(--muted);">بدأ الساعة: <strong style="color:var(--ink);">${new Date(currentShift.startedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</strong></span>
+      <div style="background:var(--surface-soft);border:1px solid var(--line-strong, var(--line));border-radius:var(--r-card);padding:var(--sp-16) var(--sp-16);margin-bottom:var(--sp-16);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-12);margin-bottom:var(--sp-12);font-size:var(--fs-13);">
+          <span>الشيفت الحالي: <strong style="color:var(--purple);font-family:var(--font-mono);font-size:var(--fs-14);">${escapeHtml(currentShift.shiftNumber)}</strong></span>
+          <span style="color:var(--muted);">بدأ الساعة: <strong style="color:var(--ink);">${formatTimeInTz(currentShift.startedAt)}</strong></span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:10px 16px;font-size:12.5px;border-top:1px dashed var(--line-strong, var(--line));padding-top:12px;">
-          <div style="display:flex;justify-content:space-between;gap:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:var(--sp-8) var(--sp-16);font-size:var(--fs-13);border-top:1px dashed var(--line-strong, var(--line));padding-top:var(--sp-12);">
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
             <span style="color:var(--muted);">كاش البداية:</span>
             <strong style="color:var(--ink);">${format(currentShift.openingCash)}</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;gap:8px;">
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
             <span style="color:var(--muted);">إجمالي المبيعات (${currentShift.salesCount || 0} فاتورة):</span>
             <strong style="color:var(--purple);">${format(currentShift.totalSales)}</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;gap:8px;">
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
             <span style="color:var(--muted);">مبيعات الكاش المحصلة:</span>
-            <strong style="color:var(--green, #15803d);">+${format(currentShift.cashSales)}</strong>
+            <strong style="color:var(--success-ink);">+${format(currentShift.cashSales)}</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;gap:8px;">
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
             <span style="color:var(--muted);">مبيعات البطاقة / المحفظة:</span>
             <strong style="color:var(--ink);">${format(currentShift.electronicSales)}</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;gap:8px;">
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
             <span style="color:var(--muted);">مرتجعات كاش مسددة:</span>
-            <strong style="color:var(--rose, #be123c);">-${format(currentShift.cashReturns)}</strong>
+            <strong style="color:var(--danger-ink);">-${format(currentShift.cashReturns)}</strong>
           </div>
+          ${BigInt(currentShift.cashExpenses || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">مصروفات نقدية من الدرج:</span>
+            <strong style="color:var(--danger-ink);">-${format(currentShift.cashExpenses)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashSupplierPayments || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">مدفوعات موردين من الدرج:</span>
+            <strong style="color:var(--danger-ink);">-${format(currentShift.cashSupplierPayments)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashSupplierRefunds || '0') > 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">استرداد نقدي من موردين:</span>
+            <strong style="color:var(--success-ink);">+${format(currentShift.cashSupplierRefunds)}</strong>
+          </div>` : ''}
+          ${BigInt(currentShift.cashTransfersNet || '0') !== 0n ? `
+          <div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+            <span style="color:var(--muted);">تحويلات وسحب للخزينة:</span>
+            <strong style="color:${BigInt(currentShift.cashTransfersNet) > 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${BigInt(currentShift.cashTransfersNet) > 0n ? '+' : '-'}${format((BigInt(currentShift.cashTransfersNet) >= 0n ? BigInt(currentShift.cashTransfersNet) : -BigInt(currentShift.cashTransfersNet)).toString())}</strong>
+          </div>` : ''}
+          ${(() => {
+            const totalOther = BigInt(currentShift.otherDrawerDelta || '0');
+            const explained = -BigInt(currentShift.cashExpenses || '0') - BigInt(currentShift.cashSupplierPayments || '0') + BigInt(currentShift.cashSupplierRefunds || '0') + BigInt(currentShift.cashTransfersNet || '0');
+            const residual = totalOther - explained;
+            if (residual === 0n) return '';
+            const absRes = residual >= 0n ? residual : -residual;
+            return `<div style="display:flex;justify-content:space-between;gap:var(--sp-8);">
+              <span style="color:var(--muted);">حركات درج أخرى:</span>
+              <strong style="color:${residual > 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${residual > 0n ? '+' : '-'}${format(absRes.toString())}</strong>
+            </div>`;
+          })()}
         </div>
-        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line-strong, var(--line));display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <strong style="font-size:13.5px;color:var(--ink);">النقدية المتوقع وجودها بالدرج:</strong>
-          <strong style="font-size:17px;color:var(--purple);">${format(currentShift.expectedCash)}</strong>
+        <div style="margin-top:var(--sp-12);padding-top:var(--sp-12);border-top:1px solid var(--line-strong, var(--line));display:flex;justify-content:space-between;align-items:center;gap:var(--sp-12);">
+          <strong style="font-size:var(--fs-13);color:${expectedCashIsShortage ? 'var(--danger-ink)' : 'var(--ink)'};">${expectedCashIsShortage ? 'العجز النقدي المتوقع:' : 'النقدية المتوقع وجودها بالدرج:'}</strong>
+          <strong style="font-size:var(--fs-16);color:${expectedCashIsShortage ? 'var(--danger-ink)' : 'var(--purple)'};">${format(currentShift.expectedCash)}</strong>
         </div>
       </div>
     `;
 
-    const expectedCashBig = BigInt(currentShift.expectedCash || '0');
-
     if (isCashier) {
       modalBody.innerHTML = `
         ${shiftSummaryCard}
-        <form id="end-shift-form" class="form-stack" style="gap:14px;">
-          <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">النقدية الفعلية المعدودة في الدرج عند الإغلاق (${currency}) *
-            <input name="actualCash" id="shift-actual-cash" inputmode="decimal" required placeholder="0.00" style="font-size:18px;font-weight:800;color:var(--ink);padding:10px 14px;" autofocus>
-            <small style="color:var(--muted);font-size:11.5px;">عِدّ النقدية الموجودة بالدرج واكتب القيمة الفعلية لإغلاق الشيفت.</small>
+        <form id="end-shift-form" class="form-stack" style="gap:var(--sp-12);">
+          <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-4);">النقدية الفعلية المعدودة في الدرج عند الإغلاق (${currency}) *
+            <input name="actualCash" id="shift-actual-cash" inputmode="decimal" required placeholder="0.00" style="font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);padding:var(--sp-8) var(--sp-12);" autofocus>
+            <small style="color:var(--muted);font-size:var(--fs-12);">عِدّ النقدية الموجودة بالدرج واكتب القيمة الفعلية لإغلاق الشيفت.</small>
           </label>
-          <div id="shift-variance-preview" style="display:none;padding:10px 14px;border-radius:10px;font-size:12px;font-weight:750;"></div>
-          <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">ملاحظات الإغلاق (اختياري)
-            <input name="notes" maxlength="250" placeholder="مثال: تم عدّ الدرج ومراجعة الفواتير" style="padding:10px 14px;">
+          <div id="shift-variance-preview" style="display:none;padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);font-size:var(--fs-12);font-weight:var(--fw-semibold);"></div>
+          <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-4);">ملاحظات الإغلاق (اختياري)
+            <input name="notes" maxlength="250" placeholder="مثال: تم عدّ الدرج ومراجعة الفواتير" style="padding:var(--sp-8) var(--sp-12);">
           </label>
-          <div class="modal-actions" style="margin-top:8px;padding:16px 0 0;">
+          <div class="modal-actions">
             <button type="button" class="button button-secondary" data-close-modal>إلغاء</button>
-            <button type="submit" class="button button-primary" style="background:#5948d8;border-color:#5948d8;font-weight:750;padding:8px 20px;">تأكيد عدّ الدرج وإنهاء الشيفت</button>
+            <button type="submit" class="button button-primary">تأكيد وإنهاء الشيفت</button>
           </div>
         </form>
       `;
@@ -3364,7 +3466,7 @@ async function showEndShiftModal() {
           variancePreview.style.display = 'block';
           if (diff === 0n) {
             variancePreview.className = 'variance-box variance-match';
-            variancePreview.textContent = '✓ النقدية الفعلية متطابقة تماماً مع مبيعات الشيفت والنقدية المتوقعة.';
+            variancePreview.textContent = 'النقدية الفعلية مطابقة للنقدية المتوقعة.';
           } else if (diff < 0n) {
             variancePreview.className = 'variance-box variance-shortage';
             variancePreview.textContent = `يوجد فرق عجز مقارنة بالمتوقع بمقدار: ${format(diff.toString())}`;
@@ -3414,28 +3516,28 @@ async function showEndShiftModal() {
 
     modalBody.innerHTML = `
       ${shiftSummaryCard}
-      <form id="end-shift-form" class="form-stack" style="gap:14px;">
-        <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">النقدية الفعلية المعدودة في الدرج الآن (${currency}) *
-          <input name="actualCash" id="shift-actual-cash" inputmode="decimal" required placeholder="المبلغ الفعلي بالدرج" style="font-size:16px;font-weight:800;color:var(--ink);padding:10px 14px;">
-          <small style="color:var(--muted);font-size:11px;">عِدّ النقدية الموجودة في الدرج بدقة واكتب المبلغ هنا</small>
+      <form id="end-shift-form" class="form-stack" style="gap:var(--sp-12);">
+        <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-4);">النقدية الفعلية المعدودة في الدرج الآن (${currency}) *
+          <input name="actualCash" id="shift-actual-cash" inputmode="decimal" required placeholder="المبلغ الفعلي بالدرج" style="font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);padding:var(--sp-8) var(--sp-12);">
+          <small style="color:var(--muted);font-size:var(--fs-12);">عِدّ النقدية الموجودة في الدرج بدقة واكتب المبلغ هنا</small>
         </label>
 
-        <div id="shift-variance-preview" style="display:none;padding:10px 14px;border-radius:10px;font-size:12px;font-weight:750;"></div>
+        <div id="shift-variance-preview" style="display:none;padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);font-size:var(--fs-12);font-weight:var(--fw-semibold);"></div>
 
-        <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">تحويل للخزنة (1015) (${currency})
-          <input name="transferToSafe" id="shift-transfer-to-safe" inputmode="decimal" placeholder="0.00" value="0.00" style="padding:10px 14px;">
-          <small style="color:var(--muted);font-size:11px;">يُرحَّل قيد تحويل فوري (من الدرج 1010 إلى الخزينة 1015) ويبقى الباقي كرصيد فتح للشيفت القادم</small>
+        <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-4);">تحويل للخزينة (${currency})
+          <input name="transferToSafe" id="shift-transfer-to-safe" inputmode="decimal" placeholder="0.00" value="0.00" style="padding:var(--sp-8) var(--sp-12);">
+          <small style="color:var(--muted);font-size:var(--fs-12);">يُحوَّل للخزينة ويبقى الباقي في الدرج للشيفت القادم.</small>
         </label>
 
-        <div id="shift-remaining-drawer-preview" style="display:none;padding:10px 14px;border-radius:10px;font-size:12.5px;font-weight:750;background:var(--surface-soft);border:1px solid var(--line);"></div>
+        <div id="shift-remaining-drawer-preview" style="display:none;padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);font-size:var(--fs-13);font-weight:var(--fw-semibold);background:var(--surface-soft);border:1px solid var(--line);"></div>
 
-        <label style="font-weight:750;display:flex;flex-direction:column;gap:6px;">ملاحظات التقفيل والتحويل (اختياري)
-          <input name="notes" maxlength="250" placeholder="مثال: تم تقفيل الدرج وتوريد الفائض للخزينة" style="padding:10px 14px;">
+        <label style="font-weight:var(--fw-semibold);display:flex;flex-direction:column;gap:var(--sp-4);">ملاحظات التقفيل والتحويل (اختياري)
+          <input name="notes" maxlength="250" placeholder="مثال: تم تقفيل الدرج وتوريد الفائض للخزينة" style="padding:var(--sp-8) var(--sp-12);">
         </label>
 
-        <div class="modal-actions" style="margin-top:8px;padding:16px 0 0;">
+        <div class="modal-actions">
           <button type="button" class="button button-secondary" data-close-modal>إلغاء</button>
-          <button type="submit" class="button button-primary" style="background:#5948d8;border-color:#5948d8;">تأكيد إنهاء الشيفت وتقفيل الدرج</button>
+          <button type="submit" class="button button-primary">تأكيد وإنهاء الشيفت</button>
         </div>
       </form>
     `;
@@ -3460,7 +3562,7 @@ async function showEndShiftModal() {
           variancePreview.style.display = 'block';
           if (diff === 0n) {
             variancePreview.className = 'variance-box variance-match';
-            variancePreview.textContent = '✓ رصيد الدرج متطابق تماماً مع المبيعات والنقدية المسجلة.';
+            variancePreview.textContent = 'رصيد الدرج مطابق للمبيعات والنقدية المسجلة.';
           } else if (diff < 0n) {
             variancePreview.className = 'variance-box variance-shortage';
             variancePreview.textContent = `يوجد عجز في الدرج بمقدار: ${format(diff.toString())}`;
@@ -3473,13 +3575,13 @@ async function showEndShiftModal() {
           const tStr = (transferInput?.value ?? '').trim() || '0';
           const transferMinor = BigInt(toMinor(tStr, decimals));
           remainingPreview.style.display = 'block';
-          if (transferMinor > actualMinor) {
+          if (transferMinor> actualMinor) {
             remainingPreview.className = 'variance-box variance-shortage';
             remainingPreview.textContent = 'مبلغ التحويل للخزنة يتجاوز النقدية الفعلية بالدرج.';
           } else {
             const left = actualMinor - transferMinor;
             remainingPreview.className = '';
-            remainingPreview.textContent = `المتبقي في الدرج (1010) لفتح الشيفت القادم: ${format(left.toString())}`;
+            remainingPreview.textContent = `المتبقي في الدرج للشيفت القادم: ${format(left.toString())}`;
           }
         }
       } catch {
@@ -3539,6 +3641,11 @@ function bindShifts() {
   document.querySelector('#shifts-end-now-btn')?.addEventListener('click', () => {
     showEndShiftModal();
   });
+  document.querySelector('[data-retry-shifts]')?.addEventListener('click', async () => {
+    state.shiftsData = null;
+    render();
+    await loadShifts();
+  });
   document.querySelectorAll('[data-shift-preset]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const preset = btn.dataset.shiftPreset;
@@ -3560,7 +3667,7 @@ function bindShifts() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -3636,7 +3743,7 @@ function groupPurchaseItemsByModel(purchase, productsCatalog) {
     group.totalQuantity += qty;
     group.totalReturnable += BigInt(item.returnableQuantity ?? item.quantity);
     group.totalCostMinor += qty * cost;
-    if (item.retailPrice && BigInt(item.retailPrice.amount) > 0n) {
+    if (item.retailPrice && BigInt(item.retailPrice.amount)> 0n) {
       group.totalRetailMinor += qty * BigInt(item.retailPrice.amount);
       group.retailPricedQuantity += qty;
     }
@@ -3656,12 +3763,12 @@ function showPurchaseModelVariantsModal(modelGroup, purchase, supplier) {
           <div>
             <span class="eyebrow eyebrow-dark">فاتورة شراء: ${escapeHtml(purchase.invoiceNumber || purchase.id.slice(0, 8))} · التاجر: ${escapeHtml(supplier.name)}</span>
             <h2 id="purchase-model-breakdown-title">${escapeHtml(modelGroup.name)} (كود الموديل: ${escapeHtml(modelGroup.modelSku)})</h2>
-            <p>إجمالي المستلم من هذا الموديل: <strong>${modelGroup.totalQuantity} قطعة</strong> · إجمالي الجملة: <strong>${money({ amount: modelGroup.totalCostMinor.toString(), currency, decimals })}</strong>${modelGroup.totalRetailMinor > 0n ? ` · إجمالي البيع: <strong>${money({ amount: modelGroup.totalRetailMinor.toString(), currency, decimals })}</strong>` : ''}</p>
+            <p>إجمالي المستلم من هذا الموديل: <strong>${modelGroup.totalQuantity} قطعة</strong> · إجمالي الجملة: <strong>${money({ amount: modelGroup.totalCostMinor.toString(), currency, decimals })}</strong>${modelGroup.totalRetailMinor> 0n ? ` · إجمالي البيع: <strong>${money({ amount: modelGroup.totalRetailMinor.toString(), currency, decimals })}</strong>` : ''}</p>
           </div>
           <button type="button" class="modal-close" data-close-breakdown>×</button>
         </div>
 
-        <div class="modal-body" style="padding:16px 20px;">
+        <div class="modal-body" style="padding:var(--sp-16) var(--sp-20);">
           <div class="table-scroll">
             <table class="invoice-table">
               <thead>
@@ -3682,7 +3789,7 @@ function showPurchaseModelVariantsModal(modelGroup, purchase, supplier) {
                   const attrLabel = matchedVariant
                     ? Object.entries(matchedVariant.attributes ?? {}).map(([k, val]) => `${modelGroup.product.options?.find((o) => o.key === k)?.name ?? k}: ${val}`).join(' · ')
                     : item.sku;
-                  const canReturn = BigInt(item.returnableQuantity ?? item.quantity) > 0n;
+                  const canReturn = BigInt(item.returnableQuantity ?? item.quantity)> 0n;
                   const itemLineTotal = (BigInt(item.quantity) * BigInt(item.unitCost.amount)).toString();
                   return `
                     <tr>
@@ -3695,10 +3802,10 @@ function showPurchaseModelVariantsModal(modelGroup, purchase, supplier) {
                       <td>${item.returnableQuantity} قطعة</td>
                       <td>
                         ${canReturn ? `
-                          <button type="button" class="text-action return-supplier-item-btn" data-purchase="${purchase.id}" data-item="${item.id}" data-name="${escapeHtml(attrLabel)}" data-quantity="${item.returnableQuantity}" style="color:var(--rose,var(--rose, #be123c));font-weight:700;">
+                          <button type="button" class="text-action return-supplier-item-btn" data-purchase="${purchase.id}" data-item="${item.id}" data-name="${escapeHtml(attrLabel)}" data-quantity="${item.returnableQuantity}" style="color:var(--danger-ink);font-weight:var(--fw-semibold);">
                             ↩️ إرجاع للتاجر
                           </button>
-                        ` : '<span style="color:var(--muted);font-size:11px;">تم الإرجاع</span>'}
+                        ` : '<span style="color:var(--muted);font-size:var(--fs-12);">تم الإرجاع</span>'}
                       </td>
                     </tr>
                   `;
@@ -3751,7 +3858,7 @@ function suppliersView() {
   const filterPurchaseFallback = (p) => {
     if (from && to) {
       const day = p.purchasedAt ? localDateIso(new Date(p.purchasedAt)) : '';
-      if (!day || day < from || day > to) return false;
+      if (!day || day < from || day> to) return false;
     }
     if (searchQuery) {
       const needle = searchQuery.toLowerCase();
@@ -3806,9 +3913,9 @@ function suppliersView() {
     const hasSupplierCredit = remainingMinor < 0n;
     const absRemaining = { ...purchase.remainingAmount, amount: (remainingMinor < 0n ? -remainingMinor : remainingMinor).toString() };
     const invoiceLabel = purchase.invoiceNumber || `PUR-${purchase.id.slice(0, 8).toUpperCase()}`;
-    const dateFormatted = new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(purchase.purchasedAt));
+    const dateFormatted = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(purchase.purchasedAt));
     const totalPieces = modelGroups.reduce((sum, g) => sum + g.totalQuantity, 0n);
-    const hasExpectedRetail = purchase.expectedRetailTotal && BigInt(purchase.expectedRetailTotal.amount) > 0n;
+    const hasExpectedRetail = purchase.expectedRetailTotal && BigInt(purchase.expectedRetailTotal.amount)> 0n;
     const expectedProfitMinor = hasExpectedRetail ? (BigInt(purchase.expectedRetailTotal.amount) - BigInt(purchase.totalAmount.amount)) : null;
 
     const isOpeningDebt = Boolean(purchase.isOpeningDebt || purchase.entryKind === 'OPENING_DEBT');
@@ -3817,7 +3924,7 @@ function suppliersView() {
         <summary class="purchase-summary-row">
           <div class="purchase-summary-info">
             <span class="purchase-inv-tag">${icon(isOpeningDebt ? 'wallet' : 'box', 14)} <bdi dir="ltr">#${escapeHtml(invoiceLabel)}</bdi></span>
-            ${isOpeningDebt ? '<span class="purchase-meta-pill" style="background:rgba(217,119,6,0.12);color:#92400e;">مديونية افتتاحية (بدون فاتورة)</span>' : ''}
+            ${isOpeningDebt ? '<span class="purchase-meta-pill" style="background:var(--warning-tint);color:var(--warning-ink);">مديونية افتتاحية (بدون فاتورة)</span>' : ''}
             <span class="purchase-date-pill">${icon('calendar', 14)} ${dateFormatted}</span>
             <span class="purchase-meta-pill">${isOpeningDebt ? 'سُجلت بواسطة' : 'المستلم'}: <strong>${escapeHtml(purchase.createdByName || 'المسؤول')}</strong></span>
             ${isOpeningDebt ? '' : `<span class="purchase-meta-pill"><strong>${totalPieces} قطعة</strong> في ${modelGroups.length} موديل</span>`}
@@ -3852,7 +3959,7 @@ function suppliersView() {
             ${hasExpectedRetail ? `
               <div class="purchase-finance-box">
                 <small>إجمالي البيع المتوقع / الربح الفعلي</small>
-                <strong class="text-purple"><bdi dir="ltr">${money(purchase.expectedRetailTotal)}</bdi> <span class="${expectedProfitMinor >= 0n ? 'text-green' : 'text-rose'}">(<bdi dir="ltr">${expectedProfitMinor >= 0n ? '+' : ''}${money({ ...purchase.expectedRetailTotal, amount: expectedProfitMinor.toString() })}</bdi>)</span></strong>
+                <strong class="text-purple"><bdi dir="ltr">${money(purchase.expectedRetailTotal)}</bdi> <span class="${expectedProfitMinor>= 0n ? 'text-green' : 'text-rose'}">(<bdi dir="ltr">${expectedProfitMinor>= 0n ? '+' : ''}${money({ ...purchase.expectedRetailTotal, amount: expectedProfitMinor.toString() })}</bdi>)</span></strong>
               </div>
             ` : `
               <div class="purchase-finance-box">
@@ -3864,7 +3971,7 @@ function suppliersView() {
 
           ${isOpeningDebt ? '' : `
           <div class="table-scroll">
-            <table class="invoice-table" style="margin:4px 0;">
+            <table class="invoice-table" style="margin:var(--sp-4) 0;">
               <thead>
                 <tr>
                   <th>الموديل الأساسي / المنتج</th>
@@ -3877,18 +3984,18 @@ function suppliersView() {
               </thead>
               <tbody>
                 ${modelGroups.map((group) => {
-                  const avgCost = group.totalQuantity > 0n ? (group.totalCostMinor / group.totalQuantity).toString() : '0';
-                  const avgRetail = group.retailPricedQuantity > 0n ? (group.totalRetailMinor / group.retailPricedQuantity).toString() : null;
+                  const avgCost = group.totalQuantity> 0n ? (group.totalCostMinor / group.totalQuantity).toString() : '0';
+                  const avgRetail = group.retailPricedQuantity> 0n ? (group.totalRetailMinor / group.retailPricedQuantity).toString() : null;
                   return `
                     <tr>
                       <td>
-                        <div style="display:flex;align-items:center;gap:10px;">
-                          <span class="product-avatar" style="width:36px;height:36px;border-radius:10px;background:var(--purple-soft);color:var(--purple);font-size:14px;font-weight:800;display:grid;place-items:center;">
+                        <div style="display:flex;align-items:center;gap:var(--sp-8);">
+                          <span class="product-avatar" style="width:36px;height:36px;border-radius:var(--r-control);background:var(--purple-soft);color:var(--purple);font-size:var(--fs-14);font-weight:var(--fw-semibold);display:grid;place-items:center;">
                             ${escapeHtml(group.name.slice(0, 1))}
                           </span>
                           <div>
-                            <strong style="font-size:13.5px;color:var(--ink);">${escapeHtml(group.name)}</strong>
-                            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">كود الموديل: <bdi class="sku-code">${escapeHtml(group.modelSku)}</bdi> · <bdi>${group.items.length}</bdi> فرع (مقاس ولون)</div>
+                            <strong style="font-size:var(--fs-13);color:var(--ink);">${escapeHtml(group.name)}</strong>
+                            <div style="font-size:var(--fs-12);color:var(--muted);margin-top:var(--sp-2);">كود الموديل: <bdi class="sku-code">${escapeHtml(group.modelSku)}</bdi> · <bdi>${group.items.length}</bdi> فرع (مقاس ولون)</div>
                           </div>
                         </div>
                       </td>
@@ -3899,7 +4006,7 @@ function suppliersView() {
                       <td>${avgRetail !== null ? `<strong class="table-total text-purple">${money({ amount: avgRetail, currency: group.currency, decimals: group.decimals })}</strong>` : '<span class="text-muted">—</span>'}</td>
                       <td class="table-total">${money({ amount: group.totalCostMinor.toString(), currency: group.currency, decimals: group.decimals })}</td>
                       <td>
-                        <button type="button" class="button button-secondary button-sm view-model-sizes-btn" data-purchase-id="${purchase.id}" data-model-key="${group.key}">
+                        <button type="button" class="button button-secondary button-sm view-model-sizes-btn" data-purchase-id="${purchase.id}" data-model-key="${escapeHtml(group.key)}">
                           عرض المقاسات والألوان (${group.items.length})
                         </button>
                       </td>
@@ -3913,7 +4020,7 @@ function suppliersView() {
 
           <div class="purchase-footer-bar">
             <div class="purchase-footer-buttons">
-              ${remainingMinor > 0n ? `
+              ${remainingMinor> 0n ? `
                 <button type="button" class="button button-primary button-sm pay-purchase" data-purchase="${purchase.id}" data-remaining="${purchase.remainingAmount.amount}">
                   ${icon('wallet', 15)} تسجيل سداد للتاجر
                 </button>
@@ -3938,19 +4045,19 @@ function suppliersView() {
               <div class="disclosure-content">
                 ${purchase.payments.map((p) => `
                   <div class="invoice-history-row">
-                    <span>سداد ${methodLabel(p.paymentMethod)} بواسطة <strong>${escapeHtml(p.createdByName || 'المسؤول')}</strong> · ${new Date(p.paidAt).toLocaleDateString('ar-EG')}${p.updatedAt ? ` <small style="color:var(--muted);">(عُدّلت في ${new Date(p.updatedAt).toLocaleDateString('ar-EG')})</small>` : ''}</span>
-                    <div style="display:flex;align-items:center;gap:10px;">
+                    <span>سداد ${methodLabel(p.paymentMethod)} بواسطة <strong>${escapeHtml(p.createdByName || 'المسؤول')}</strong> · ${formatDateInTz(p.paidAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}${p.updatedAt ? ` <small style="color:var(--muted);">(عُدّلت في ${formatDateInTz(p.updatedAt, { year: 'numeric', month: 'numeric', day: 'numeric' })})</small>` : ''}</span>
+                    <div style="display:flex;align-items:center;gap:var(--sp-8);">
                       <strong class="table-total text-green">${money(p.amount)}</strong>
                       ${['OWNER', 'STORE_MANAGER'].includes(state.data.user?.role) ? `
                         <button type="button" class="text-action edit-supplier-payment" data-purchase-id="${purchase.id}" data-payment-id="${escapeHtml(p.id)}">تعديل</button>
-                        <button type="button" class="text-action delete-supplier-payment" data-purchase-id="${purchase.id}" data-payment-id="${escapeHtml(p.id)}" style="color:var(--rose, #be123c);">إلغاء</button>
+                        <button type="button" class="text-action delete-supplier-payment" data-purchase-id="${purchase.id}" data-payment-id="${escapeHtml(p.id)}" style="color:var(--danger-ink);">إلغاء</button>
                       ` : ''}
                     </div>
                   </div>
                 `).join('')}
                 ${purchase.returns.map((r) => `
                   <div class="invoice-history-row text-rose">
-                    <span>مرتجع ${escapeHtml(r.returnNumber)} · ${new Date(r.createdAt).toLocaleDateString('ar-EG')}</span>
+                    <span>مرتجع ${escapeHtml(r.returnNumber)} · ${formatDateInTz(r.createdAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}</span>
                     <strong class="table-total">${money(r.creditAmount)}</strong>
                   </div>
                 `).join('')}
@@ -3973,7 +4080,7 @@ function suppliersView() {
         <button class="button button-secondary" id="new-category">إضافة فئة</button>
         <button class="button button-secondary" id="toggle-archived-suppliers">${state.showArchivedSuppliers ? 'عرض التجار النشطين' : 'أرشيف التجار'}</button>
         <button class="button button-primary" id="new-purchase">تسجيل فاتورة شراء</button>
-        ${state.data.developmentResetAvailable ? '<button class="button button-danger" id="open-development-reset">مسح بيانات Beta</button>' : ''}
+        ${state.data.developmentResetAvailable ? '<button class="button button-danger" id="open-development-reset">مسح البيانات التجريبية</button>' : ''}
       </div>
     </div>
 
@@ -4025,7 +4132,7 @@ function suppliersView() {
       </div>
       <div class="inventory-summary-card">
         <span class="summary-badge ${BigInt(totalDueAll) < 0n ? 'summary-green' : 'summary-amber'}">${icon('wallet', 18)}</span>
-        <div><small>${BigInt(totalDueAll) < 0n ? 'رصيد لصالح المحل عند التجار' : 'مستحق للتجار'} ${from || to || searchQuery ? '(في الفترة)' : ''}</small><strong class="table-total ${BigInt(totalDueAll) > 0n ? 'text-rose' : BigInt(totalDueAll) < 0n ? 'text-green' : ''}">${amount((BigInt(totalDueAll) < 0n ? -BigInt(totalDueAll) : BigInt(totalDueAll)).toString())}</strong></div>
+        <div><small>${BigInt(totalDueAll) < 0n ? 'رصيد لصالح المحل عند التجار' : 'مستحق للتجار'} ${from || to || searchQuery ? '(في الفترة)' : ''}</small><strong class="table-total ${BigInt(totalDueAll)> 0n ? 'text-rose' : BigInt(totalDueAll) < 0n ? 'text-green' : ''}">${amount((BigInt(totalDueAll) < 0n ? -BigInt(totalDueAll) : BigInt(totalDueAll)).toString())}</strong></div>
       </div>
     </div>
 
@@ -4050,19 +4157,19 @@ function suppliersView() {
               <span class="purchase-meta-pill text-green">مدفوع: <strong class="table-total text-green">${amount(supplier.filteredPaid)}</strong></span>
               ${dueMinor < 0n
                 ? `<span class="purchase-meta-pill text-green">لصالح المحل عند التاجر: <strong class="table-total text-green">${amount(absDueStr)}</strong></span>`
-                : `<span class="purchase-meta-pill ${dueMinor > 0n ? 'text-rose' : 'text-green'}">متبقي: <strong class="table-total ${dueMinor > 0n ? 'text-rose' : 'text-green'}">${amount(absDueStr)}</strong></span>`
+                : `<span class="purchase-meta-pill ${dueMinor> 0n ? 'text-rose' : 'text-green'}">متبقي: <strong class="table-total ${dueMinor> 0n ? 'text-rose' : 'text-green'}">${amount(absDueStr)}</strong></span>`
               }
             </div>
           </div>
           <div class="supplier-summary-actions">
             <button type="button" class="button button-secondary button-sm edit-supplier-btn" data-supplier="${supplier.id}">تعديل</button>
             <button type="button" class="button button-secondary button-sm toggle-supplier-archive" data-supplier="${supplier.id}" data-active="${supplier.isActive === false ? '0' : '1'}">${supplier.isActive === false ? 'إعادة تفعيل' : 'أرشفة'}</button>
-            ${creditAvailable > 0n ? `<button type="button" class="button button-primary button-sm collect-supplier-refund" data-supplier="${supplier.id}" data-supplier-name="${escapeHtml(supplier.name)}" data-credit="${creditAvailable.toString()}">استلام مرتجع نقدي</button>` : ''}
+            ${creditAvailable> 0n ? `<button type="button" class="button button-primary button-sm collect-supplier-refund" data-supplier="${supplier.id}" data-supplier-name="${escapeHtml(supplier.name)}" data-credit="${creditAvailable.toString()}">استلام مرتجع نقدي</button>` : ''}
             <span class="disclosure-chevron" aria-hidden="true">${icon('chevron', 16)}</span>
           </div>
         </summary>
-        ${refundsList.length ? `<div class="disclosure-content" style="padding:10px 16px;border-bottom:1px solid var(--line);">${refundsList.map((rf) => `<div class="invoice-history-row"><span>استرداد نقدي من التاجر (${rf.paymentMethod === 'CASH' ? 'درج النقدية' : rf.paymentMethod === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}) بواسطة <strong>${escapeHtml(rf.createdByName || 'المسؤول')}</strong> · ${new Date(rf.refundedAt).toLocaleDateString('ar-EG')}</span><strong class="table-total text-green">+${money(rf.amount)}</strong></div>`).join('')}</div>` : ''}
-        ${supplier.purchases.length ? `<div class="purchase-list-scroll">${supplier.purchases.map((purchase) => purchaseDisclosure(supplier, purchase)).join('')}</div>` : '<div class="empty-row" style="padding:16px;">لا توجد فواتير شراء في هذه الفترة المحددة لهذا التاجر.</div>'}
+        ${refundsList.length ? `<div class="disclosure-content" style="padding:var(--sp-8) var(--sp-16);border-bottom:1px solid var(--line);">${refundsList.map((rf) => `<div class="invoice-history-row"><span>استرداد نقدي من التاجر (${rf.paymentMethod === 'CASH' ? 'الدرج النقدي' : rf.paymentMethod === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}) بواسطة <strong>${escapeHtml(rf.createdByName || 'المسؤول')}</strong> · ${formatDateInTz(rf.refundedAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}</span><strong class="table-total text-green">+${money(rf.amount)}</strong></div>`).join('')}</div>` : ''}
+        ${supplier.purchases.length ? `<div class="purchase-list-scroll">${supplier.purchases.map((purchase) => purchaseDisclosure(supplier, purchase)).join('')}</div>` : '<div class="empty-row" style="padding:var(--sp-16);">لا توجد فواتير شراء في هذه الفترة المحددة لهذا التاجر.</div>'}
       </details>
     `; }).join('') : `
       <section class="panel empty-chart">
@@ -4088,7 +4195,9 @@ function profitLossView() {
   const decimals = currencyDecimals(currency);
 
   let contentHtml = '';
-  if (report) {
+  if (state.reportError) {
+    contentHtml = renderInlineErrorState(state.reportError, 'data-retry-pl');
+  } else if (report) {
     const directExpAmt = BigInt(report.profitLoss.directExpenses.amount);
     const monthlyExpAmt = BigInt(report.profitLoss.monthlyExpenses.amount);
     const totalExpAmt = directExpAmt + monthlyExpAmt;
@@ -4096,7 +4205,7 @@ function profitLossView() {
     const shiftVarLossAmt = BigInt(report.profitLoss.shiftCashVarianceLoss?.amount ?? '0');
     const totalDeductionsAmt = totalExpAmt + invAdjAmt + shiftVarLossAmt;
     const netProfitAmt = BigInt(report.profitLoss.operatingProfit.amount);
-    const isProfit = netProfitAmt >= 0n;
+    const isProfit = netProfitAmt>= 0n;
     const expenseItems = report.expenseItems ?? [];
     const pendingUnpaidAmt = BigInt(report.cashFlow?.pendingUnpaidObligations?.amount ?? '0');
     const missingMonthlyCount = (report.missingMonthlyActuals ?? []).length;
@@ -4114,74 +4223,74 @@ function profitLossView() {
           <small>سعر شراء البضاعة التي تم بيعها في الفترة</small>
         </article>
         <article class="compact-kpi-card">
-          <div class="compact-kpi-top"><span>إجمالي المصروفات والتشغيل</span><span class="kpi-tag kpi-tag-amber">مصروفات المتجر (${expenseItems.length})</span></div>
+          <div class="compact-kpi-top"><span>إجمالي المصروفات والتشغيل</span><span class="kpi-tag kpi-tag-amber">مصروفات المتجر (${report.pagination?.expenseItemsTotal ?? report.expenseItemsTotal ?? expenseItems.length})</span></div>
           <strong class="compact-kpi-value">${money({ amount: totalDeductionsAmt.toString(), currency, decimals })}</strong>
           <small>يومية: ${money(report.profitLoss.directExpenses)} · شهرية/إيجار: ${money(report.profitLoss.monthlyExpenses)}${invAdjAmt !== 0n ? ` · تسوية مخزون: ${money({ amount: invAdjAmt.toString(), currency, decimals })}` : ''}${shiftVarLossAmt !== 0n ? ` · فرق درج: ${money({ amount: shiftVarLossAmt.toString(), currency, decimals })}` : ''}</small>
         </article>
         <article class="compact-kpi-card ${isProfit ? 'compact-kpi-positive' : 'compact-kpi-negative'}" style="border-width:2px;">
           <div class="compact-kpi-top"><span>${isProfit ? 'الأرباح الصافية' : 'صافي الخسائر'}</span><span class="kpi-tag ${isProfit ? 'kpi-tag-green' : 'kpi-tag-red'}">${isProfit ? 'مكسب صافي' : 'خسارة صافية (-)'}</span></div>
-          <strong class="compact-kpi-value" style="font-size:21px;color:${isProfit ? 'var(--green, #15803d)' : 'var(--rose, #be123c)'};">${money(report.profitLoss.operatingProfit)}</strong>
-          <small>${isProfit ? 'صافي المكسب بعد خصم التكلفة وكل المصروفات' : 'صافي الخسارة بعد خصم التكلفة وكل المصروفات'}</small>
+          <strong class="compact-kpi-value" style="font-size:var(--fs-20);color:${isProfit ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(report.profitLoss.operatingProfit)}</strong>
+          <small>${isProfit ? 'صافي المكسب بعد خصم التكلفة وكل المصروفات' : 'صافي الخسارة بعد خصم التكلفة وكل المصروفات'}${report.cashPosition?.netCashRemaining ? ` · الرصيد النقدي المتبقي (رصيد تراكمي): <strong>${money(report.cashPosition.netCashRemaining)}</strong>` : ''}</small>
         </article>
       </div>
 
-      ${(pendingUnpaidAmt > 0n || missingMonthlyCount > 0) ? `
-        <div class="callout-warning" style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-          <span>تنبيه التزامات شهرية: ${pendingUnpaidAmt > 0n ? `توجد التزامات شهرية غير مسددة بقيمة <strong>${money(report.cashFlow.pendingUnpaidObligations)}</strong>` : ''}${pendingUnpaidAmt > 0n && missingMonthlyCount > 0 ? ' · ' : ''}${missingMonthlyCount > 0 ? `عدد ${missingMonthlyCount} بنود شهرية لم تُسجل فواتيرها الفعلية بعد` : ''} (لا تُخصم من صافي الربح إلا بعد السداد الفعلي).</span>
+      ${(pendingUnpaidAmt> 0n || missingMonthlyCount> 0) ? `
+        <div class="callout-warning" style="margin-bottom:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--warning-ink);font-size:var(--fs-13);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
+          <span>تنبيه التزامات شهرية: ${pendingUnpaidAmt> 0n ? `توجد التزامات شهرية غير مسددة بقيمة <strong>${money(report.cashFlow.pendingUnpaidObligations)}</strong>` : ''}${pendingUnpaidAmt> 0n && missingMonthlyCount> 0 ? ' · ' : ''}${missingMonthlyCount> 0 ? `عدد ${missingMonthlyCount} بنود شهرية لم تُسجل فواتيرها الفعلية بعد` : ''} (لا تُخصم من صافي الربح إلا بعد السداد الفعلي).</span>
           <button type="button" class="button button-secondary button-sm" data-page="expenses">مراجعة المصروفات</button>
         </div>
       ` : ''}
 
-      <section class="panel compact-panel" style="margin-top:14px;">
+      <section class="panel compact-panel" style="margin-top:var(--sp-12);">
         <div class="panel-heading"><div><h3>ملخص الأرباح والخسائر العام</h3><p>صافي المبيعات − تكلفة البضاعة المباعة = ربح البضاعة − كل مصروفات الفترة (يومية وإيجارات وفواتير) = صافي الربح أو الخسارة</p></div></div>
         <div class="table-scroll">
           <table class="compact-table">
             <thead>
-              <tr><th>البيان</th><th style="text-align:left;">المبلغ</th><th>الحالة</th></tr>
+              <tr><th>البيان</th><th style="text-align:end;">المبلغ</th><th>الحالة</th></tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>إجمالي المبيعات (الصافي بعد المرتجعات والخصومات)</strong><br><small>إجمالي الفواتير <span class="table-total">${money(report.profitLoss.grossSales)}</span> − خصومات <span class="table-total">${money(report.profitLoss.discounts)}</span> − مرتجعات <span class="table-total">${money(report.profitLoss.returns)}</span></small></td>
-                <td style="text-align:left;" class="table-total">${money(report.profitLoss.netSales)}</td>
+                <td><strong>إجمالي المبيعات (الصافي بعد المرتجعات والخصومات)</strong><br><small>إجمالي الفواتير (قبل الخصم) <span class="table-total">${money(report.profitLoss.grossSales)}</span> − خصومات <span class="table-total">${money(report.profitLoss.discounts)}</span> − مرتجعات <span class="table-total">${money(report.profitLoss.returns)}</span></small></td>
+                <td style="text-align:end;" class="table-total">${money(report.profitLoss.netSales)}</td>
                 <td><span class="status-pill status-complete">إيراد (+)</span></td>
               </tr>
               <tr>
                 <td><strong>يُخصم: تكلفة البضاعة المباعة</strong><br><small>التكلفة الأصلية للبضاعة التي تم بيعها في الفترة</small></td>
-                <td style="text-align:left;" class="table-total">${money(report.profitLoss.cogs)}</td>
+                <td style="text-align:end;" class="table-total">${money(report.profitLoss.cogs)}</td>
                 <td><span class="status-pill status-low">خصم (-)</span></td>
               </tr>
               <tr style="background:var(--surface-soft);">
                 <td><strong>مجمل ربح البضاعة</strong></td>
-                <td style="text-align:left;" class="table-total"><strong>${money(report.profitLoss.grossProfit)}</strong></td>
+                <td style="text-align:end;" class="table-total"><strong>${money(report.profitLoss.grossProfit)}</strong></td>
                 <td><span>ربح البيع قبل المصروفات</span></td>
               </tr>
               <tr>
                 <td><strong>يُخصم: المصروفات اليومية والتشغيلية</strong><br><small>نثريات، تشغيل، صيانة، ومصروفات يومية مسجلة</small></td>
-                <td style="text-align:left;" class="table-total">${money(report.profitLoss.directExpenses)}</td>
+                <td style="text-align:end;" class="table-total">${money(report.profitLoss.directExpenses)}</td>
                 <td><span class="status-pill status-low">خصم (-)</span></td>
               </tr>
               <tr>
                 <td><strong>يُخصم: المصروفات الشهرية والإيجارات</strong><br><small>إيجار، كهرباء، رواتب، والتزامات شهرية مسددة في الفترة</small></td>
-                <td style="text-align:left;" class="table-total">${money(report.profitLoss.monthlyExpenses)}</td>
+                <td style="text-align:end;" class="table-total">${money(report.profitLoss.monthlyExpenses)}</td>
                 <td><span class="status-pill status-low">خصم (-)</span></td>
               </tr>
               ${invAdjAmt !== 0n ? `
                 <tr>
-                  <td><strong>${invAdjAmt > 0n ? 'يُخصم: تالف وعجز تسويات المخزون' : 'يُضاف: فائض تسويات وجرد المخزون'}</strong><br><small>تعديلات المخزون والتالف المحسوبة بالتكلفة</small></td>
-                  <td style="text-align:left;" class="table-total">${money({ amount: (invAdjAmt >= 0n ? invAdjAmt : -invAdjAmt).toString(), currency, decimals })}</td>
-                  <td><span class="status-pill ${invAdjAmt > 0n ? 'status-low' : 'status-complete'}">${invAdjAmt > 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
+                  <td><strong>${invAdjAmt> 0n ? 'يُخصم: تالف وعجز تسويات المخزون' : 'يُضاف: فائض تسويات وجرد المخزون'}</strong><br><small>تعديلات المخزون والتالف المحسوبة بالتكلفة</small></td>
+                  <td style="text-align:end;" class="table-total">${money({ amount: (invAdjAmt>= 0n ? invAdjAmt : -invAdjAmt).toString(), currency, decimals })}</td>
+                  <td><span class="status-pill ${invAdjAmt> 0n ? 'status-low' : 'status-complete'}">${invAdjAmt> 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
                 </tr>
               ` : ''}
               ${shiftVarLossAmt !== 0n ? `
                 <tr>
-                  <td><strong>${shiftVarLossAmt > 0n ? 'يُخصم: عجز تقفيل درج النقدية' : 'يُضاف: فائض تقفيل درج النقدية'}</strong><br><small>فروق النقدية الفعلية عند إغلاق الشفتات</small></td>
-                  <td style="text-align:left;" class="table-total">${money({ amount: (shiftVarLossAmt >= 0n ? shiftVarLossAmt : -shiftVarLossAmt).toString(), currency, decimals })}</td>
-                  <td><span class="status-pill ${shiftVarLossAmt > 0n ? 'status-low' : 'status-complete'}">${shiftVarLossAmt > 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
+                  <td><strong>${shiftVarLossAmt> 0n ? 'يُخصم: عجز تقفيل الدرج النقدي' : 'يُضاف: فائض تقفيل الدرج النقدي'}</strong><br><small>فروق النقدية الفعلية عند إغلاق الشفتات</small></td>
+                  <td style="text-align:end;" class="table-total">${money({ amount: (shiftVarLossAmt>= 0n ? shiftVarLossAmt : -shiftVarLossAmt).toString(), currency, decimals })}</td>
+                  <td><span class="status-pill ${shiftVarLossAmt> 0n ? 'status-low' : 'status-complete'}">${shiftVarLossAmt> 0n ? 'خصم (-)' : 'إضافة (+)'}</span></td>
                 </tr>
               ` : ''}
               <tr style="border-top:2px solid var(--line);background:color-mix(in srgb,${isProfit ? 'var(--brand-soft)' : 'var(--rose-soft)'} 50%,var(--panel));">
-                <td><strong style="font-size:15px;">صافي الربح والخسارة (${isProfit ? 'مكسب' : 'خسارة'})</strong></td>
-                <td style="text-align:left;" class="table-total"><strong style="font-size:17px;color:${isProfit ? 'var(--green, #15803d)' : 'var(--rose, #be123c)'};">${money(report.profitLoss.operatingProfit)}</strong></td>
+                <td><strong style="font-size:var(--fs-14);">صافي الربح والخسارة (${isProfit ? 'مكسب' : 'خسارة'})</strong></td>
+                <td style="text-align:end;" class="table-total"><strong style="font-size:var(--fs-16);color:${isProfit ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(report.profitLoss.operatingProfit)}</strong></td>
                 <td><span class="status-pill ${isProfit ? 'status-complete' : 'status-low'}">${isProfit ? 'مكسب صافي' : 'خسارة (-)'}</span></td>
               </tr>
             </tbody>
@@ -4189,17 +4298,17 @@ function profitLossView() {
         </div>
       </section>
 
-      <section class="panel compact-panel" style="margin-top:14px;">
+      <section class="panel compact-panel" style="margin-top:var(--sp-12);">
         <div class="panel-heading">
           <div>
             <h3>تفاصيل المصروفات المسجلة خلال الفترة (${escapeHtml(report.from)} ← ${escapeHtml(report.to)})</h3>
             <p>كل المصروفات اليومية والشهرية (الإيجارات والرواتب والفواتير) المخصومة في تقرير الأرباح والخسائر</p>
           </div>
-          <span class="status-pill ${expenseItems.length ? 'status-low' : 'status-complete'}">الإجمالي: ${money({ amount: totalExpAmt.toString(), currency, decimals })}</span>
+          <span class="status-pill ${(report.pagination?.expenseItemsTotal ?? expenseItems.length) ? 'status-low' : 'status-complete'}">إجمالي الفترة: ${money({ amount: totalExpAmt.toString(), currency, decimals })}</span>
         </div>
         ${expenseItems.length ? `
           <div class="table-scroll">
-            <table class="compact-table zebra-table">
+            <table class="compact-table">
               <thead>
                 <tr>
                   <th>تاريخ المصروف</th>
@@ -4208,7 +4317,7 @@ function profitLossView() {
                   <th>طريقة الدفع</th>
                   <th>ملاحظات</th>
                   <th>المسؤول</th>
-                  <th style="text-align:left;">المبلغ</th>
+                  <th style="text-align:end;">المبلغ</th>
                 </tr>
               </thead>
               <tbody>
@@ -4216,38 +4325,50 @@ function profitLossView() {
                   <tr>
                     <td>${escapeHtml(item.expenseDate)}</td>
                     <td><strong>${escapeHtml(item.categoryName)}</strong></td>
-                    <td><span class="status-pill ${item.type === 'MONTHLY' ? 'status-partial' : 'status-low'}" style="font-size:11px;">${item.type === 'MONTHLY' ? 'التزام شهري / إيجار' : 'مصروف يومي'}</span></td>
-                    <td><span class="payment-badge">${methodLabel(item.paymentMethod === 'BANK_TRANSFER' ? 'OTHER' : item.paymentMethod)}</span></td>
+                    <td><span class="status-pill ${item.type === 'MONTHLY' ? 'status-partial' : 'status-low'}" style="font-size:var(--fs-12);">${item.type === 'MONTHLY' ? escapeHtml(item.obligationType || 'التزام شهري') : 'مصروف يومي'}</span></td>
+                    <td><span class="payment-badge">${methodLabel(item.paymentMethod)}</span></td>
                     <td>${item.notes ? escapeHtml(item.notes) : '—'}</td>
                     <td>${escapeHtml(item.actorName || 'المسؤول')}</td>
-                    <td style="text-align:left;" class="table-total"><strong style="color:var(--rose, #be123c);">${money(item.amount)}</strong></td>
+                    <td style="text-align:end;" class="table-total"><strong style="color:var(--danger-ink);">${money(item.amount)}</strong></td>
                   </tr>
                 `).join('')}
               </tbody>
               <tfoot>
-                <tr style="background:var(--surface-soft);font-weight:800;">
-                  <td colspan="6"><strong>إجمالي المصروفات المخصومة (${expenseItems.length} بند)</strong></td>
-                  <td style="text-align:left;" class="table-total"><strong style="color:var(--rose, #be123c);">${money({ amount: totalExpAmt.toString(), currency, decimals })}</strong></td>
+                <tr style="background:var(--surface-soft);font-weight:var(--fw-semibold);">
+                  <td colspan="6"><strong>إجمالي مصروفات الفترة (${report.pagination?.expenseItemsTotal ?? report.expenseItemsTotal ?? expenseItems.length} بند${expenseItems.length < (report.pagination?.expenseItemsTotal ?? report.expenseItemsTotal ?? expenseItems.length) ? ` — المعروض ${expenseItems.length}` : ''})</strong></td>
+                  <td style="text-align:end;" class="table-total"><strong style="color:var(--danger-ink);">${money({ amount: totalExpAmt.toString(), currency, decimals })}</strong></td>
                 </tr>
               </tfoot>
             </table>
           </div>
         ` : `<div class="empty-row">لا توجد مصروفات مسجلة خلال الفترة من ${escapeHtml(report.from)} إلى ${escapeHtml(report.to)}.</div>`}
+        ${(() => {
+          const expLimit = report.pagination?.expenseLimit ?? report.pagination?.limit ?? 100;
+          const expOffset = report.pagination?.expenseOffset ?? report.pagination?.offset ?? 0;
+          const expTotal = report.pagination?.expenseItemsTotal ?? report.expenseItemsTotal ?? expenseItems.length;
+          const expPageCount = Math.max(1, Math.ceil(expTotal / expLimit));
+          const expPageNum = Math.floor(expOffset / expLimit) + 1;
+          return expPageCount > 1
+            ? `<nav class="pl-pagination" aria-label="صفحات المصروفات"><button type="button" class="button button-secondary button-sm" data-pl-page="${Math.max(0, expOffset - expLimit)}" ${expOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${expPageNum} من ${expPageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-page="${expOffset + expLimit}" ${expPageNum >= expPageCount ? 'disabled' : ''}>التالي</button></nav>`
+            : '';
+        })()}
       </section>
 
-      <section class="panel compact-panel" style="margin-top:14px;">
-        <div class="panel-heading"><div><h3>مدفوعات التجار خلال الفترة</h3><p>الدفعات الابتدائية والأقساط والتعديلات المسجلة في الدفاتر</p></div><span class="status-pill">الإجمالي: ${money(report.supplierPayments?.totalPaid)}</span></div>
-        ${(report.supplierPayments?.items ?? []).length ? `<div class="table-scroll"><table class="compact-table zebra-table"><thead><tr><th>التاريخ</th><th>التاجر</th><th>رقم الفاتورة</th><th>نوع الدفعة</th><th>طريقة الدفع</th><th>المسؤول</th><th>المبلغ</th></tr></thead><tbody>${report.supplierPayments.items.map((item) => `<tr><td>${escapeHtml(String(item.paidAt ?? '').slice(0, 10))}</td><td>${escapeHtml(item.supplierName ?? 'تاجر')}</td><td><span class="invoice-number-chip"><bdi dir="ltr">#${escapeHtml(item.invoiceNumber ?? '')}</bdi></span></td><td>${item.type === 'INITIAL' ? 'دفعة أولى' : item.type === 'REVERSAL' ? 'عكس دفعة' : 'قسط'}</td><td>${methodLabel(item.paymentMethod === 'BANK_TRANSFER' ? 'OTHER' : item.paymentMethod)}</td><td>${escapeHtml(item.actorName ?? 'المسؤول')}</td><td class="table-total">${money(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مدفوعات للتجار خلال هذه الفترة.</div>'}
+      <section class="panel compact-panel" style="margin-top:var(--sp-12);">
+        <div class="panel-heading"><div><h3>مدفوعات التجار خلال الفترة</h3><p>الدفعات الابتدائية والأقساط والتعديلات المسجلة في الدفاتر</p></div><span class="status-pill">إجمالي الفترة: ${money(report.supplierPayments?.totalPaid)}</span></div>
+        ${(report.supplierPayments?.items ?? []).length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>التاريخ</th><th>التاجر</th><th>رقم الفاتورة</th><th>نوع الدفعة</th><th>طريقة الدفع</th><th>المسؤول</th><th>المبلغ</th></tr></thead><tbody>${report.supplierPayments.items.map((item) => `<tr><td>${escapeHtml(item.paidAt ? localDateIso(new Date(item.paidAt)) : '')}</td><td>${escapeHtml(item.supplierName ?? 'تاجر')}</td><td><span class="invoice-number-chip"><bdi dir="ltr">#${escapeHtml(item.invoiceNumber ?? '')}</bdi></span></td><td>${item.type === 'INITIAL' ? 'دفعة أولى' : item.type === 'REVERSAL' ? 'عكس دفعة' : 'قسط'}</td><td>${methodLabel(item.paymentMethod)}</td><td>${escapeHtml(item.actorName ?? 'المسؤول')}</td><td class="table-total">${money(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مدفوعات للتجار خلال هذه الفترة.</div>'}
+        ${(() => {
+          const supLimit = report.pagination?.supplierLimit ?? report.pagination?.limit ?? 100;
+          const supOffset = report.pagination?.supplierOffset ?? 0;
+          const supTotal = report.pagination?.supplierPaymentsTotal ?? report.supplierPayments?.count ?? 0;
+          const supPageCount = Math.max(1, Math.ceil(supTotal / supLimit));
+          const supPageNum = Math.floor(supOffset / supLimit) + 1;
+          return supPageCount > 1
+            ? `<nav class="pl-pagination" aria-label="صفحات مدفوعات التجار"><button type="button" class="button button-secondary button-sm" data-pl-supplier-page="${Math.max(0, supOffset - supLimit)}" ${supOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${supPageNum} من ${supPageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-supplier-page="${supOffset + supLimit}" ${supPageNum >= supPageCount ? 'disabled' : ''}>التالي</button></nav>`
+            : '';
+        })()}
       </section>
     `;
-    const pageSize = report.pagination?.limit ?? 100;
-    const pageOffset = report.pagination?.offset ?? 0;
-    const pageTotal = Math.max(report.pagination?.expenseItemsTotal ?? 0, report.pagination?.supplierPaymentsTotal ?? 0);
-    const pageCount = Math.max(1, Math.ceil(pageTotal / pageSize));
-    const pageNumber = Math.floor(pageOffset / pageSize) + 1;
-    if (pageCount > 1) {
-      contentHtml += `<nav class="pl-pagination" aria-label="صفحات تقرير الأرباح والخسائر"><button type="button" class="button button-secondary button-sm" data-pl-page="${Math.max(0, pageOffset - pageSize)}" ${pageOffset === 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${pageNumber} من ${pageCount}</span><button type="button" class="button button-secondary button-sm" data-pl-page="${pageOffset + pageSize}" ${pageNumber >= pageCount ? 'disabled' : ''}>التالي</button></nav>`;
-    }
   }
 
   return `
@@ -4269,7 +4390,7 @@ function profitLossView() {
     </div>
 
     <section class="panel compact-filter-panel">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-12);flex-wrap:wrap;">
         <div class="quick-date-pills">
           <button type="button" class="date-preset-chip ${activePlRange === 'today' ? 'active' : ''}" data-pl-range="today">اليوم</button>
           <button type="button" class="date-preset-chip ${activePlRange === '7d' ? 'active' : ''}" data-pl-range="7d">آخر 7 أيام</button>
@@ -4277,12 +4398,12 @@ function profitLossView() {
           <button type="button" class="date-preset-chip ${activePlRange === 'month' ? 'active' : ''}" data-pl-range="month">هذا الشهر</button>
           <button type="button" class="date-preset-chip ${activePlRange === 'year' ? 'active' : ''}" data-pl-range="year">هذا العام</button>
         </div>
-        <form id="profit-loss-filter" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:0;font-weight:700;color:var(--ink);">من:
-            <input id="report-from" type="date" value="${from}" required style="height:34px;padding:0 8px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:700;">
+        <form id="profit-loss-filter" style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;margin:0;">
+          <label style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-12);margin:0;font-weight:var(--fw-semibold);color:var(--ink);">من:
+            <input id="report-from" type="date" value="${from}" required style="height:34px;padding:0 var(--sp-8);border-radius:var(--r-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:var(--fw-semibold);">
           </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:0;font-weight:700;color:var(--ink);">إلى:
-            <input id="report-to" type="date" value="${to}" required style="height:34px;padding:0 8px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:700;">
+          <label style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-12);margin:0;font-weight:var(--fw-semibold);color:var(--ink);">إلى:
+            <input id="report-to" type="date" value="${to}" required style="height:34px;padding:0 var(--sp-8);border-radius:var(--r-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-weight:var(--fw-semibold);">
           </label>
           <button class="button button-primary button-sm" type="submit">تحديث</button>
         </form>
@@ -4290,7 +4411,7 @@ function profitLossView() {
     </section>
 
     <div id="pl-section-content">
-      ${contentHtml || '<div class="empty-chart"><div class="empty-illustration"></div><strong>جاري تحميل تقرير الأرباح والخسائر...</strong></div>'}
+      ${contentHtml || `<section class="panel products-panel">${renderTableSkeleton(6)}</section>`}
     </div>
   `;
 }
@@ -4318,13 +4439,11 @@ function topProductsView() {
   const topSizes = stats?.topSizes ?? [];
   const topColors = stats?.topColors ?? [];
   const topVariants = stats?.topVariants ?? [];
-  const maxUnitsSold = products.reduce((max, p) => BigInt(p.unitsSold) > max ? BigInt(p.unitsSold) : max, 1n);
-  const maxUnitsPurchased = mostPurchased.reduce((max, p) => BigInt(p.unitsOrdered) > max ? BigInt(p.unitsOrdered) : max, 1n);
-  const maxSizeUnits = topSizes.reduce((max, s) => BigInt(s.unitsSold) > max ? BigInt(s.unitsSold) : max, 1n);
-  const maxColorUnits = topColors.reduce((max, c) => BigInt(c.unitsSold) > max ? BigInt(c.unitsSold) : max, 1n);
+  const maxSizeUnits = topSizes.reduce((max, s) => BigInt(s.unitsSold)> max ? BigInt(s.unitsSold) : max, 1n);
+  const maxColorUnits = topColors.reduce((max, c) => BigInt(c.unitsSold)> max ? BigInt(c.unitsSold) : max, 1n);
 
   const catalogProducts = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive);
-  const soldProductIds = new Set(products.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id));
+  const soldProductIds = new Set(Array.isArray(stats?.soldProductIds) ? stats.soldProductIds : products.filter((p) => BigInt(p.unitsSold) > 0n).map((p) => p.id));
   const dormantProducts = catalogProducts.filter((p) => !soldProductIds.has(p.id));
   let totalStockUnits = 0n;
   let totalStockCostMinor = 0n;
@@ -4332,25 +4451,33 @@ function topProductsView() {
   for (const p of catalogProducts) {
     for (const v of p.variants.filter((item) => item.isActive)) {
       const q = BigInt(v.quantity);
-      if (q > 0n) {
+      if (q> 0n) {
         totalStockUnits += q;
         if (v.wac) totalStockCostMinor += q * BigInt(v.wac.amount);
         totalStockRetailMinor += q * BigInt(v.price.amount);
       }
     }
   }
-  const expectedStockProfitMinor = totalStockRetailMinor > totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
+  if (state.data.capabilities.canViewCogs && state.data.inventoryBookValue) {
+    totalStockCostMinor = BigInt(state.data.inventoryBookValue.amount);
+  }
+  const expectedStockProfitMinor = totalStockRetailMinor> totalStockCostMinor ? totalStockRetailMinor - totalStockCostMinor : 0n;
+
+  const canViewCogs = Boolean(state.data.capabilities.canViewCogs);
+  const totalSoldCount = Number(stats?.totalSoldProductsCount ?? products.length);
+  const totalPurchasedCount = Number(stats?.totalPurchasedProductsCount ?? mostPurchased.length);
+  const totalVariantsCount = Number(stats?.totalVariantsCount ?? topVariants.length);
 
   const mostPurchasedBlock = `
-    <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>أكثر الموديلات والمنتجات التي طلبناها من التجار وجاءت</h3><p>إحصائية البضاعة الواردة حسب عدد القطع المطلوبة والمستلم والتكلفة</p></div><span class="status-pill status-complete">${mostPurchased.length} موديل وارد</span></div>
-      ${mostPurchased.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل / المنتج</th><th>كود الموديل</th><th>الكمية المطلوبة</th><th>مرتجع للتاجر</th><th>المستلم بالمخزن</th><th>عدد الفواتير</th><th>متوسط تكلفة القطعة</th><th>إجمالي تكلفة الشراء</th></tr></thead><tbody>${mostPurchased.map((item, idx) => `<tr><td><span class="product-rank ${idx === 0 ? 'product-rank-first' : ''}">${idx + 1}</span></td><td><strong>${escapeHtml(item.name)}</strong></td><td><span class="sku-code">${escapeHtml(item.sku || '—')}</span></td><td><div class="product-units-cell"><strong>${item.unitsOrdered} قطعة</strong><span class="product-units-track"><i style="width:${Math.max(5, Number((BigInt(item.unitsOrdered) * 100n) / maxUnitsPurchased))}%"></i></span></div></td><td>${item.returnedUnits}</td><td><strong>${item.netUnitsReceived}</strong> قطعة</td><td>${item.invoiceCount} فاتورة</td><td class="table-total">${money(item.avgUnitCost)}</td><td class="table-total">${money(item.totalCost)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد فواتير مشتريات مسجلة في هذه الفترة.</div>'}
+    <section class="panel panel-flat-table">
+      <div class="panel-heading"><div><h3>أكثر الموديلات والمنتجات التي طلبناها من التجار وجاءت</h3></div><span class="status-pill status-complete"><bdi>${mostPurchased.length < totalPurchasedCount ? `${mostPurchased.length} من أصل ${totalPurchasedCount}` : totalPurchasedCount}</bdi> موديل وارد</span></div>
+      ${mostPurchased.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل / المنتج</th><th class="col-secondary">الكود</th><th class="num">المطلوب</th><th class="num col-secondary">مرتجع</th><th class="num">المستلم</th><th class="num col-secondary">الفواتير</th>${canViewCogs ? '<th class="table-total">متوسط التكلفة</th><th class="table-total">إجمالي الشراء</th>' : ''}</tr></thead><tbody>${mostPurchased.map((item, idx) => `<tr><td class="num"><bdi>${idx + 1}</bdi></td><td><strong>${escapeHtml(item.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(item.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${item.unitsOrdered}</bdi></strong></td><td class="num col-secondary"><bdi>${item.returnedUnits}</bdi></td><td class="num"><strong><bdi>${item.netUnitsReceived}</bdi></strong></td><td class="num col-secondary"><bdi>${item.invoiceCount}</bdi></td>${canViewCogs ? `<td class="table-total"><bdi>${money(item.avgUnitCost)}</bdi></td><td class="table-total"><bdi>${money(item.totalCost)}</bdi></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد فواتير مشتريات مسجلة في هذه الفترة.</div>'}
     </section>`;
 
   const topSellingBlock = `
-    <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3><p>ترتيب الموديلات حسب الكمية المباعة وقيمة المبيعات والأرباح</p></div><span class="status-pill status-complete">${products.length} موديل مباع</span></div>
-      ${products.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>الكود</th><th>الكمية المباعة</th><th>الفواتير</th><th>إجمالي المبيعات</th><th>تكلفة المباع</th><th>مجمل الربح</th><th>الهامش</th></tr></thead><tbody>${products.map((product, index) => `<tr><td><span class="product-rank ${index === 0 ? 'product-rank-first' : ''}">${index + 1}</span></td><td><strong>${escapeHtml(product.name)}</strong></td><td><span class="sku-code">${escapeHtml(product.sku || '—')}</span></td><td><div class="product-units-cell"><strong>${product.unitsSold}</strong><span class="product-units-track"><i style="width:${Math.max(5, Number((BigInt(product.unitsSold) * 100n) / maxUnitsSold))}%"></i></span></div></td><td>${product.orderCount}</td><td class="table-total">${money(product.netRevenue)}</td><td class="table-total">${product.cogs && BigInt(product.cogs.amount) > 0n ? money(product.cogs) : '—'}</td><td class="table-total">${product.grossProfit ? money(product.grossProfit) : '—'}</td><td><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent) >= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}">${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
+    <section class="panel panel-flat-table">
+      <div class="panel-heading"><div><h3>الموديلات والمنتجات الأكثر مبيعًا وربحية</h3></div><span class="status-pill status-complete"><bdi>${products.length < totalSoldCount ? `${products.length} من أصل ${totalSoldCount}` : totalSoldCount}</bdi> موديل مباع</span></div>
+      ${products.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th class="num">#</th><th>الموديل</th><th class="col-secondary">الكود</th><th class="num">المباع</th><th class="num col-secondary">الفواتير</th><th class="table-total">المبيعات</th>${canViewCogs ? '<th class="table-total col-secondary">التكلفة</th><th class="table-total">الربح</th><th class="num">الهامش</th>' : ''}</tr></thead><tbody>${products.map((product, index) => `<tr><td class="num"><bdi>${index + 1}</bdi></td><td><strong>${escapeHtml(product.name)}</strong></td><td class="col-secondary"><span class="sku-code"><bdi>${escapeHtml(product.sku || '—')}</bdi></span></td><td class="num"><strong><bdi>${product.unitsSold}</bdi></strong></td><td class="num col-secondary"><bdi>${product.orderCount}</bdi></td><td class="table-total"><bdi>${money(product.netRevenue)}</bdi></td>${canViewCogs ? `<td class="table-total col-secondary"><bdi>${product.cogs && BigInt(product.cogs.amount)> 0n ? money(product.cogs) : '—'}</bdi></td><td class="table-total"><bdi>${product.grossProfit ? money(product.grossProfit) : '—'}</bdi></td><td class="num"><span class="kpi-tag ${product.marginPercent === null ? '' : Number(product.marginPercent)>= 25 ? 'kpi-tag-green' : 'kpi-tag-indigo'}"><bdi>${product.marginPercent === null ? '—' : `${escapeHtml(product.marginPercent)}%`}</bdi></span></td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مبيعات في الفترة المحددة.</div>'}
     </section>`;
 
   const sizesColorsBlock = `
@@ -4364,24 +4491,25 @@ function topProductsView() {
         ${topColors.length ? `<div class="stat-bars-stack analytics-scroll-box">${topColors.map((item) => `<div class="stat-bar-row"><div class="stat-bar-label"><span>لون <strong>${escapeHtml(item.color)}</strong></span><strong>${item.unitsSold} قطعة</strong></div><div class="stat-bar-track"><i class="bar-fill-teal" style="width:${Math.max(6, Number((BigInt(item.unitsSold) * 100n) / maxColorUnits))}%"></i></div></div>`).join('')}</div>` : '<div class="empty-row">تظهر إحصائيات الألوان فور بيع موديلات بألوان.</div>'}
       </section>
     </div>
-    ${topVariants.length ? `<section class="panel compact-panel"><div class="panel-heading"><div><h3>أعلى التركيبات (لون × مقاس) مبيعًا</h3><p>أكثر الألوان والمقاسات حركة بالقطعة وإجمالي المبيعات</p></div></div><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th></tr></thead><tbody>${topVariants.slice(0, 12).map((v, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(v.productName)}</strong></td><td><span class="model-chip model-chip-size">${escapeHtml(v.label)}</span></td><td><span class="sku-code">${escapeHtml(v.sku)}</span></td><td><strong>${v.unitsSold}</strong> قطعة</td><td class="table-total">${money(v.netRevenue)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+    ${topVariants.length ? `<section class="panel compact-panel"><div class="panel-heading"><div><h3>أعلى التركيبات (لون × مقاس) مبيعًا</h3><p>أكثر الألوان والمقاسات حركة بالقطعة وإجمالي المبيعات</p></div><span class="status-pill status-complete"><bdi>${Math.min(12, topVariants.length) < totalVariantsCount ? `${Math.min(12, topVariants.length)} من أصل ${totalVariantsCount}` : totalVariantsCount}</bdi> تركيبة</span></div><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th></tr></thead><tbody>${topVariants.slice(0, 12).map((v, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(v.productName)}</strong></td><td><span class="model-chip model-chip-size">${escapeHtml(v.label)}</span></td><td><span class="sku-code">${escapeHtml(v.sku)}</span></td><td><strong>${v.unitsSold}</strong> قطعة</td><td class="table-total">${money(v.netRevenue)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
 
   const suppliersBlock = state.data.capabilities.canViewAccounting ? `
     <section class="panel compact-panel">
       <div class="panel-heading"><div><h3>إحصائيات التجار والموردين والمسحوبات</h3><p>إجمالي الطلبات وعدد القطع والمسدد والمتبقي لكل تاجر في الفترة</p></div><span class="status-pill status-complete">${vendors?.suppliers?.length ?? 0} تاجر</span></div>
-      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${s.balanceDue && BigInt(s.balanceDue.amount) > 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(s.balanceDue)}</bdi></span>` : s.balanceDue && BigInt(s.balanceDue.amount) < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...s.balanceDue, amount: (-BigInt(s.balanceDue.amount)).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
+      ${vendors?.suppliers?.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>#</th><th>اسم التاجر</th><th>عدد الفواتير</th><th>إجمالي القطع المطلوبة</th><th>إجمالي المشتريات</th><th>المدفوع</th><th>المرتجعات</th><th>الموقف المالي</th></tr></thead><tbody>${vendors.suppliers.map((s, idx) => { const openingDebtAmt = BigInt(s.openingDebt?.amount ?? '0'); const totalDueObj = s.totalBalanceDue ?? s.balanceDue; const totalDueAmt = BigInt(totalDueObj?.amount ?? '0'); return `<tr><td>${idx + 1}</td><td><strong>${escapeHtml(s.name)}</strong></td><td>${s.invoiceCount} فاتورة</td><td><strong>${s.unitsOrdered ?? '—'}</strong> قطعة</td><td class="table-total">${money(s.totalAmount)}</td><td class="table-total">${s.paidAmount ? money(s.paidAmount) : '—'}</td><td class="table-total">${s.returnedCredit ? money(s.returnedCredit) : '—'}</td><td>${totalDueAmt > 0n ? `<span class="status-pill status-low">متبقي للتاجر <bdi dir="ltr">${money(totalDueObj)}</bdi></span>` : totalDueAmt < 0n ? `<span class="status-pill status-complete">لصالح المحل +<bdi dir="ltr">${money({ ...totalDueObj, amount: (-totalDueAmt).toString() })}</bdi></span>` : '<span class="status-pill status-complete">مسدد</span>'}${openingDebtAmt > 0n ? `<br><small class="u-text-muted">يشمل مديونية افتتاحية: <bdi dir="ltr">${money(s.openingDebt)}</bdi></small>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">لا توجد مشتريات مسجلة من التجار في هذه الفترة.</div>'}
+      ${(vendors?.openingDebts?.suppliers?.length ?? 0) > 0 ? `<div class="callout-warning" style="margin-top:var(--sp-12);padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);font-size:var(--fs-13);"><strong>مديونية افتتاحية قائمة (${money(vendors.openingDebts.total)}):</strong> ${vendors.openingDebts.suppliers.map((od) => `${escapeHtml(od.name)} (<bdi dir="ltr">${money(od.remainingAmount)}</bdi>)`).join(' · ')}</div>` : ''}
     </section>` : '';
 
   const inventoryHealthBlock = `
     <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>تقييم المخزون الحالي والأصناف الراكدة</h3><p>القيمة المالية للبضاعة الموجودة على الرف والربح المتوقع منها + الموديلات التي لم تتحرك</p></div></div>
+      <div class="panel-heading"><div><h3>تقييم المخزون الحالي والأصناف الراكدة</h3><p>${canViewCogs ? 'القيمة المالية للبضاعة الموجودة على الرف والربح المتوقع منها + الموديلات التي لم تتحرك' : 'الكميات والقيمة البيعية للبضاعة الموجودة على الرف + الموديلات التي لم تتحرك'}</p></div></div>
       <div class="compact-kpi-grid">
         <article class="compact-kpi-card"><small>إجمالي القطع بالمخزن الآن</small><strong class="compact-kpi-value">${totalStockUnits} قطعة</strong><small>موزعة على ${catalogProducts.length} موديل أساسي</small></article>
-        <article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بسعر الشراء المرجح (WAC)</small></article>
-        <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong><small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small></article>
+        ${canViewCogs ? `<article class="compact-kpi-card"><small>تكلفة البضاعة الموجودة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockCostMinor.toString(), currency, decimals })}</strong><small>بمتوسط سعر الشراء</small></article>` : ''}
+        <article class="compact-kpi-card"><small>القيمة البيعية للبضاعة بالمخزن</small><strong class="compact-kpi-value">${money({ amount: totalStockRetailMinor.toString(), currency, decimals })}</strong>${canViewCogs ? `<small>ربح متوقع عند البيع: ${money({ amount: expectedStockProfitMinor.toString(), currency, decimals })}</small>` : '<small>حسب أسعار البيع الحالية</small>'}</article>
         <article class="compact-kpi-card"><small>موديلات راكدة (لم تُبع في الفترة)</small><strong class="compact-kpi-value">${dormantProducts.length} موديل</strong><small>موديلات بها نواقص: ${state.data.lowStock.length}</small></article>
       </div>
-      ${dormantProducts.length ? `<div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>الموديل الراكد في الفترة</th><th>كود الموديل</th><th>الرصيد الحالي بالمخزن</th><th>عدد المقاسات/الألوان</th></tr></thead><tbody>${dormantProducts.slice(0, 10).map((p) => { const activeVars = p.variants.filter((v) => v.isActive); const stock = activeVars.reduce((s, v) => s + BigInt(v.quantity), 0n); return `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td><span class="sku-code">${escapeHtml(p.sku)}</span></td><td><strong>${stock}</strong> قطعة</td><td>${activeVars.length} تركيبة</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">كل الموديلات المسجلة تحركت وحققت مبيعات في هذه الفترة!</div>'}
+      ${dormantProducts.length ? `<p style="margin:var(--sp-12) 0 var(--sp-8);font-size:var(--fs-13);color:var(--muted);">عرض ${Math.min(10, dormantProducts.length)} من أصل ${dormantProducts.length} موديل راكد</p><div class="table-scroll analytics-scroll-box"><table class="compact-table"><thead><tr><th>الموديل الراكد في الفترة</th><th>كود الموديل</th><th>الرصيد الحالي بالمخزن</th><th>عدد المقاسات/الألوان</th></tr></thead><tbody>${dormantProducts.slice(0, 10).map((p) => { const activeVars = p.variants.filter((v) => v.isActive); const stock = activeVars.reduce((s, v) => s + BigInt(v.quantity), 0n); return `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td><span class="sku-code">${escapeHtml(p.sku)}</span></td><td><strong>${stock}</strong> قطعة</td><td>${activeVars.length} تركيبة</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-row">كل الموديلات المسجلة تحركت وحققت مبيعات في هذه الفترة!</div>'}
     </section>`;
 
   const selectedContent = section === 'most_purchased' ? mostPurchasedBlock
@@ -4412,7 +4540,7 @@ function topProductsView() {
             <label>${icon('calendar', 14)} إلى:</label>
             <input name="to" id="analytics-to" type="date" value="${to}" required>
           </div>
-          <button class="button button-primary button-sm" type="submit" style="height:38px;padding:0 16px;">تطبيق</button>
+          <button class="button button-primary button-sm" type="submit" style="height:38px;padding:0 var(--sp-16);">تطبيق</button>
         </form>
       </div>
 
@@ -4426,12 +4554,12 @@ function topProductsView() {
       </div>
     </section>
 
-    ${!stats || !vendors ? '<section class="panel"><div class="empty-row">جاري تحميل الإحصائيات...</div></section>' : `
-      <div class="compact-kpi-grid">
-        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>أكثر موديل طلبناه من التجار</span><span class="kpi-tag kpi-tag-teal">الوارد</span></div><strong class="compact-kpi-value">${stats.topPurchasedByUnits ? escapeHtml(stats.topPurchasedByUnits.name) : '—'}</strong><small>${stats.topPurchasedByUnits ? `طلبنا ${stats.topPurchasedByUnits.unitsOrdered} قطعة (صافي ${stats.topPurchasedByUnits.netUnitsReceived})` : 'لا توجد مشتريات في الفترة'}</small></article>
-        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>الأكثر مبيعًا للعملاء</span><span class="kpi-tag kpi-tag-indigo">المبيعات</span></div><strong class="compact-kpi-value">${stats.topByUnits ? escapeHtml(stats.topByUnits.name) : '—'}</strong><small>${stats.topByUnits ? `${stats.topByUnits.unitsSold} قطعة مباعة · ${money(stats.topByUnits.netRevenue)}` : 'لا توجد مبيعات في الفترة'}</small></article>
-        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>الأعلى ربحية (مجمل ربح)</span><span class="kpi-tag kpi-tag-green">الربح</span></div><strong class="compact-kpi-value">${stats.topByProfit ? escapeHtml(stats.topByProfit.name) : '—'}</strong><small>${stats.topByProfit ? `ربح ${money(stats.topByProfit.grossProfit)} (هامش ${stats.topByProfit.marginPercent}%)` : 'تكلفة الشراء غير متاحة لحساب الربح'}</small></article>
-        <article class="compact-kpi-card"><div class="compact-kpi-top"><span>أكثر مقاس ولون مطلوبين</span><span class="kpi-tag kpi-tag-amber">المقاسات</span></div><strong class="compact-kpi-value">${topSizes[0] ? `مقاس ${escapeHtml(topSizes[0].size)}` : '—'} ${topColors[0] ? `· ${escapeHtml(topColors[0].color)}` : ''}</strong><small>${topSizes[0] ? `${topSizes[0].unitsSold} قطعة لأعلى مقاس` : 'بيانات المقاسات والألوان'}</small></article>
+    ${!stats || !vendors ? `<section class="panel products-panel">${renderTableSkeleton(6)}</section>` : `
+      <div class="inventory-summary">
+        <article class="inventory-summary-card"><div><small>أكثر موديل طلبناه من التجار</small><strong>${stats.topPurchasedByUnits ? escapeHtml(stats.topPurchasedByUnits.name) : '—'}</strong><small>${stats.topPurchasedByUnits ? `طلبنا <bdi>${stats.topPurchasedByUnits.unitsOrdered}</bdi> قطعة` : 'لا توجد مشتريات'}</small></div></article>
+        <article class="inventory-summary-card"><div><small>الأكثر مبيعًا للعملاء</small><strong>${stats.topByUnits ? escapeHtml(stats.topByUnits.name) : '—'}</strong><small>${stats.topByUnits ? `<bdi>${stats.topByUnits.unitsSold}</bdi> قطعة · <bdi>${money(stats.topByUnits.netRevenue)}</bdi>` : 'لا توجد مبيعات'}</small></div></article>
+        <article class="inventory-summary-card"><div><small>الأعلى ربحية</small><strong>${stats.topByProfit ? escapeHtml(stats.topByProfit.name) : '—'}</strong><small>${stats.topByProfit ? `ربح <bdi>${money(stats.topByProfit.grossProfit)}</bdi> (<bdi>${stats.topByProfit.marginPercent}%</bdi>)` : 'غير متاح'}</small></div></article>
+        <article class="inventory-summary-card"><div><small>أكثر مقاس مطلوب</small><strong>${topSizes[0] ? `مقاس <bdi>${escapeHtml(topSizes[0].size)}</bdi>` : '—'} ${topColors[0] ? `· ${escapeHtml(topColors[0].color)}` : ''}</strong><small>${topSizes[0] ? `<bdi>${topSizes[0].unitsSold}</bdi> قطعة` : 'بيانات المقاسات'}</small></div></article>
       </div>
       ${selectedContent}
       ${growthForecastWidget(state.growthForecast, currency)}
@@ -4440,8 +4568,8 @@ function topProductsView() {
 function formatCompactMajor(minorValue, decimals = 2) {
   const num = Number(minorValue || '0') / (10 ** decimals);
   if (!Number.isFinite(num) || num <= 0) return '0';
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1)}M`;
-  if (num >= 1_000) return `${(num / 1_000).toFixed(num >= 10_000 ? 0 : 1)}K`;
+  if (num>= 1_000_000) return `${(num / 1_000_000).toFixed(num>= 10_000_000 ? 0 : 1)}M`;
+  if (num>= 1_000) return `${(num / 1_000).toFixed(num>= 10_000 ? 0 : 1)}K`;
   return num < 100 && !Number.isInteger(num) ? num.toFixed(1).replace(/\.0$/, '') : String(Math.round(num));
 }
 
@@ -4468,14 +4596,15 @@ function buildSmoothAreaPaths(points, baseY) {
 }
 
 function growthForecastWidget(forecast, currency) {
+  if (state.growthForecastError) return renderInlineErrorState(state.growthForecastError, 'data-retry-growth');
   if (!forecast) return '';
   const decimals = currencyDecimals(currency);
   const format = (v) => money({ amount: v, currency, decimals });
 
   const { currentMonth, previousMonth, comparison, forecast: fc, monthlyHistory = [], selectedPeriod } = forecast;
   const isUp = comparison.isGrowth;
-  const growthSign = comparison.growthPercent >= 0 ? '+' : '';
-  const forecastSign = fc.forecastGrowthPercent >= 0 ? '+' : '';
+  const growthSign = comparison.growthPercent>= 0 ? '+' : '';
+  const forecastSign = fc.forecastGrowthPercent>= 0 ? '+' : '';
   const isCurrentMonthView = selectedPeriod?.isCurrent !== false;
 
   const currentSysYear = new Date().getFullYear();
@@ -4521,10 +4650,10 @@ function growthForecastWidget(forecast, currency) {
   for (const m of chartMonths) {
     const r = BigInt(m.revenue || '0');
     const p = BigInt(m.profit || '0');
-    if (r > maxValMinor) maxValMinor = r;
-    if (p > maxValMinor) maxValMinor = p;
+    if (r> maxValMinor) maxValMinor = r;
+    if (p> maxValMinor) maxValMinor = p;
   }
-  const hasAnySales = maxValMinor > 0n;
+  const hasAnySales = maxValMinor> 0n;
   const scaleMax = hasAnySales ? Number(maxValMinor) : 100;
 
   // SVG plot coordinates inside 1000x210 canvas; points centered over each equal-width month column
@@ -4557,7 +4686,7 @@ function growthForecastWidget(forecast, currency) {
     ?? currentMonth;
   const selRev = Number(selectedChartMonth?.revenue || '0');
   const selProfit = Number(selectedChartMonth?.profit || '0');
-  const selMarginPct = selRev > 0 ? Math.max(0, Math.min(100, (selProfit / selRev) * 100)) : 0;
+  const selMarginPct = selRev> 0 ? Math.max(0, Math.min(100, (selProfit / selRev) * 100)) : 0;
 
   const yTicks = [1, 0.66, 0.33, 0].map((ratio) => ({
     ratio,
@@ -4573,24 +4702,22 @@ function growthForecastWidget(forecast, currency) {
   let progressPct;
   let progressLabel;
   let targetRefLabel;
-  if (prevRevMinor > 0n) {
+  if (prevRevMinor> 0n) {
     progressPct = Number((curRevMinor * 100n) / prevRevMinor);
     progressLabel = `${progressPct}% من الشهر السابق`;
     targetRefLabel = `المرجع (${escapeHtml(previousMonth.name)})`;
   } else {
     const daysElapsed = Math.max(0, Number(currentMonth.daysElapsed || 0));
     const daysTotal = Math.max(1, Number(currentMonth.daysInMonth || 30));
-    progressPct = isCurrentMonthView ? Math.round((daysElapsed * 100) / daysTotal) : (curRevMinor > 0n ? 100 : 0);
+    progressPct = isCurrentMonthView ? Math.round((daysElapsed * 100) / daysTotal) : (curRevMinor> 0n ? 100 : 0);
     progressLabel = isCurrentMonthView ? `يوم ${daysElapsed} من ${daysTotal}` : 'الشهر مكتمل';
     targetRefLabel = 'بداية جديدة (لا توجد مبيعات للشهر السابق)';
   }
-  const progressBarWidth = Math.max(curRevMinor > 0n ? 4 : 0, Math.min(100, progressPct));
+  const progressBarWidth = Math.max(curRevMinor> 0n ? 4 : 0, Math.min(100, progressPct));
 
-  const curMarginPct = curRevMinor > 0n
+  const curMarginPct = curRevMinor> 0n
     ? Math.max(0, Math.min(100, Number((curProfitMinor * 1000n) / curRevMinor) / 10))
     : 0;
-
-  const gradSuffix = String(state.data?.selectedStoreId ?? 's').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
 
   return `
     <section class="panel compact-panel growth-pro-panel">
@@ -4607,13 +4734,13 @@ function growthForecastWidget(forecast, currency) {
             <button type="button" class="pro-filter-pill ${state.growthViewMode === 'year' ? 'active' : ''}" id="growth-view-year">السنة</button>
           </div>
 
-          <select id="growth-year-select" class="pro-select growth-pro-select" aria-label="اختر السنة">
+          <select id="growth-year-select" class="growth-pro-select" aria-label="اختر السنة">
             ${historyYears.map((yr) => `
               <option value="${yr}" ${Number(state.growthSelectedYear) === yr ? 'selected' : ''}>${yr}</option>
             `).join('')}
           </select>
 
-          <select id="growth-month-picker" class="pro-select growth-pro-select" aria-label="اختر الشهر">
+          <select id="growth-month-picker" class="growth-pro-select" aria-label="اختر الشهر">
             ${monthlyHistory.map((m) => `
               <option value="${m.yearMonth}" ${m.isSelected ? 'selected' : ''}>
                 ${escapeHtml(m.name)}${m.isCurrent ? ' (الحالي)' : ''}
@@ -4660,17 +4787,6 @@ function growthForecastWidget(forecast, currency) {
 
           <div class="growth-canvas-area">
             <svg class="growth-trend-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="salesFill_${gradSuffix}" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28" />
-                  <stop offset="100%" stop-color="#6366f1" stop-opacity="0.01" />
-                </linearGradient>
-                <linearGradient id="profitFill_${gradSuffix}" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.24" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.01" />
-                </linearGradient>
-              </defs>
-
               ${yTicks.map((t) => `<line x1="0" y1="${t.y.toFixed(1)}" x2="${svgW}" y2="${t.y.toFixed(1)}" class="growth-grid-line" />`).join('')}
 
               ${colPositions.map((col) => {
@@ -4679,12 +4795,12 @@ function growthForecastWidget(forecast, currency) {
               }).join('')}
 
               ${hasAnySales ? `
-                <path d="${salesPath.area}" fill="url(#salesFill_${gradSuffix})" />
-                <path d="${profitPath.area}" fill="url(#profitFill_${gradSuffix})" />
-                <path d="${salesPath.line}" fill="none" stroke="#6366f1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-                <path d="${profitPath.line}" fill="none" stroke="#10b981" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                <path d="${salesPath.area}" class="growth-area-sales" />
+                <path d="${profitPath.area}" class="growth-area-profit" />
+                <path d="${salesPath.line}" class="growth-line-sales" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                <path d="${profitPath.line}" class="growth-line-profit" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
               ` : `
-                <line x1="0" y1="${baseY}" x2="${svgW}" y2="${baseY}" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6" vector-effect="non-scaling-stroke" />
+                <line x1="0" y1="${baseY}" x2="${svgW}" y2="${baseY}" class="growth-baseline" vector-effect="non-scaling-stroke" />
               `}
             </svg>
 
@@ -4693,7 +4809,7 @@ function growthForecastWidget(forecast, currency) {
               const sDot = salesPoints[idx];
               const pDot = profitPoints[idx];
               return `
-                <button type="button" class="growth-node-hit ${active ? 'is-active' : ''}" data-chart-ym="${col.month.yearMonth}" style="left:${col.xPct}%;" title="${escapeHtml(col.month.name)} — مبيعات: ${format(col.month.revenue)} | ربح: ${format(col.month.profit)}" aria-label="${escapeHtml(col.month.name)}">
+                <button type="button" class="growth-node-hit ${active ? 'is-active' : ''}" data-chart-ym="${col.month.yearMonth}" style="inset-inline-start:${col.xPct}%;" title="${escapeHtml(col.month.name)} — مبيعات: ${format(col.month.revenue)} | ربح: ${format(col.month.profit)}" aria-label="${escapeHtml(col.month.name)}">
                   <span class="growth-dot dot-sales ${active ? 'is-active' : ''}" style="top:${sDot.yPct}%;"></span>
                   <span class="growth-dot dot-profit ${active ? 'is-active' : ''}" style="top:${pDot.yPct}%;"></span>
                 </button>
@@ -4771,7 +4887,7 @@ function growthForecastWidget(forecast, currency) {
               <small>صافي مجمل الربح ${format(currentMonth.profit)}</small>
             </div>
             <div class="growth-progress-track">
-              <div class="growth-progress-fill fill-profit" style="width:${Math.max(curProfitMinor > 0n ? 4 : 0, Math.min(100, curMarginPct))}%;"></div>
+              <div class="growth-progress-fill fill-profit" style="width:${Math.max(curProfitMinor> 0n ? 4 : 0, Math.min(100, curMarginPct))}%;"></div>
             </div>
           </div>
 
@@ -4821,12 +4937,17 @@ async function loadGrowthForecast(year = null, month = null) {
   if (state.growthForecastKey === key && state.growthForecast) return state.growthForecast;
   try {
     state.growthForecastKey = key;
+    state.growthForecastError = null;
     const result = await api(`/api/reports/growth-forecast?${query.toString()}`);
     state.growthForecast = result;
     render();
     return result;
-  } catch {
+  } catch (error) {
     state.growthForecastKey = null;
+    state.growthForecast = null;
+    state.growthForecastError = error?.message || 'تعذر تحميل تحليل النمو الشهري';
+    toast(state.growthForecastError, 'error');
+    render();
     return null;
   }
 }
@@ -4848,12 +4969,13 @@ async function loadFinancialMap(preset = state.financialMapRange || 'today', opt
   if (to) query.set('to', to);
 
   const key = `${storeId}:${from}:${to}`;
-  if (!append && offset === 0 && state.financialMapKey === key && state.financialMap) return state.financialMap;
+  if (!append && offset === 0 && state.financialMapKey === key && state.financialMap && !state.financialMapError) return state.financialMap;
 
   try {
     state.financialMapKey = key;
-    if (!(customFrom && customTo)) state.financialMapRange = preset;
+    state.financialMapError = null;
     const result = await api(`/api/reports/financial-map?${query.toString()}`);
+    if (!(customFrom && customTo)) state.financialMapRange = preset;
     if (append && state.financialMap) {
       state.financialMap = {
         ...result,
@@ -4865,8 +4987,13 @@ async function loadFinancialMap(preset = state.financialMapRange || 'today', opt
     render();
     return state.financialMap;
   } catch (e) {
-    if (!append) state.financialMapKey = null;
+    if (!append) {
+      state.financialMapKey = null;
+      state.financialMap = null;
+      state.financialMapError = e?.message || 'تعذر تحميل المسار المالي';
+    }
     toast(e.message, 'error');
+    render();
     return null;
   }
 }
@@ -4877,9 +5004,12 @@ function financialMapView() {
   const decimals = currencyDecimals(currency);
   const format = (value) => money({ amount: value, currency, decimals });
 
+  if (state.financialMapError) {
+    return renderInlineErrorState(state.financialMapError, 'data-retry-finmap');
+  }
   if (!mapData) {
     void loadFinancialMap();
-    return `<div class="panel empty-chart" style="padding:60px 20px;"><div class="empty-illustration">${icon('chart', 32)}</div><strong>جاري إعداد المسار المالي وتدفق الأرباح...</strong><p>يتم تجميع كافة عمليات البيع وسداد التجار والمصروفات بالترتيب الزمني.</p></div>`;
+    return `<section class="panel products-panel">${renderTableSkeleton(6)}</section>`;
   }
 
   const { summary, timeline, range, pagination } = mapData;
@@ -4891,97 +5021,91 @@ function financialMapView() {
   return `
     <div class="page-heading-row">
       <div>
-        <p class="page-lead">المسار المالي: سجل شامل لكل الحركات والعمليات من الأحدث للأقدم (مبيعات، فواتير وسداد تجار، مصروفات، مرتجعات، جرد، وتحويلات) مع حركة السيولة عند كل خطوة.</p>
+        <p class="page-lead">سجل الحركات المالية وحركة السيولة من الأحدث للأقدم.</p>
       </div>
       <div>
-        <button type="button" class="button button-secondary" data-page="reports">عرض تقرير الأرباح والخسائر ←</button>
+        <button type="button" class="button button-secondary button-sm" data-page="reports">تقرير الأرباح والخسائر</button>
       </div>
     </div>
 
     ${renderTreasuryOverviewPanel()}
 
-    <section class="pro-filter-card" style="margin-bottom:18px;">
-      <div class="pro-filter-row">
-        <div class="pro-filter-pills">
-          <span style="font-size:12px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;gap:6px;">
-            ${icon('filter', 15)} تصفية الحركات:
-          </span>
-          <button type="button" class="pro-filter-pill ${activePreset === 'all' ? 'active' : ''}" data-fm-preset="all">كل الحركات</button>
-          <button type="button" class="pro-filter-pill ${activePreset === 'today' ? 'active' : ''}" data-fm-preset="today">اليوم</button>
-          <button type="button" class="pro-filter-pill ${activePreset === 'week' ? 'active' : ''}" data-fm-preset="week">هذا الأسبوع</button>
-          <button type="button" class="pro-filter-pill ${activePreset === 'month' ? 'active' : ''}" data-fm-preset="month">هذا الشهر</button>
-          <button type="button" class="pro-filter-pill ${activePreset === 'year' ? 'active' : ''}" data-fm-preset="year">هذا العام</button>
-        </div>
-        <form id="fm-date-filter" class="pro-date-inputs">
-          <div class="pro-input-wrap">
-            <label>${icon('calendar', 14)} من:</label>
-            <input type="date" name="from" value="${range?.from ?? ''}">
-          </div>
-          <div class="pro-input-wrap">
-            <label>${icon('calendar', 14)} إلى:</label>
-            <input type="date" name="to" value="${range?.to ?? ''}">
-          </div>
-          <button type="submit" class="button button-primary button-sm" style="height:38px;padding:0 14px;">تطبيق</button>
-          ${fmFrom || fmTo ? '<button type="button" id="reset-fm-filter" class="text-action" style="font-size:12px;color:var(--rose, #be123c);font-weight:700;">مسح الفلتر</button>' : ''}
-        </form>
+    <section class="pro-filter-card">
+      <div class="pro-filter-pills">
+        <span class="pro-filter-label">
+          ${icon('filter', 14)} الفترة:
+        </span>
+        <button type="button" class="pro-filter-pill ${activePreset === 'all' ? 'active' : ''}" data-fm-preset="all">الكل</button>
+        <button type="button" class="pro-filter-pill ${activePreset === 'today' ? 'active' : ''}" data-fm-preset="today">اليوم</button>
+        <button type="button" class="pro-filter-pill ${activePreset === 'week' ? 'active' : ''}" data-fm-preset="week">هذا الأسبوع</button>
+        <button type="button" class="pro-filter-pill ${activePreset === 'month' ? 'active' : ''}" data-fm-preset="month">هذا الشهر</button>
+        <button type="button" class="pro-filter-pill ${activePreset === 'year' ? 'active' : ''}" data-fm-preset="year">هذا العام</button>
       </div>
+      <form id="fm-date-filter" class="pro-date-inputs">
+        <div class="pro-input-wrap">
+          <label>من:</label>
+          <input type="date" name="from" value="${range?.from ?? ''}">
+        </div>
+        <div class="pro-input-wrap">
+          <label>إلى:</label>
+          <input type="date" name="to" value="${range?.to ?? ''}">
+        </div>
+        <button type="submit" class="button button-primary button-sm">تطبيق</button>
+        ${fmFrom || fmTo ? '<button type="button" id="reset-fm-filter" class="text-action delete-expense-btn">مسح الفلتر</button>' : ''}
+      </form>
     </section>
 
-    <div class="compact-kpi-grid compact-kpi-grid-5 fm-card-grid" style="margin-bottom: 16px;">
+    <div class="compact-kpi-grid compact-kpi-grid-5 fm-card-grid">
       <div class="fm-kpi-card">
         <small>إجمالي المبيعات (الصافي +)</small>
-        <strong style="color:var(--green, #15803d);font-size:18px;">${format(summary.netSales ?? summary.totalSales)}</strong>
-        <small style="color:var(--muted);">${BigInt(summary.totalRefunds ?? '0') > 0n ? `قبل المرتجع: <bdi dir="ltr" style="display:inline-block;">${format(summary.totalSales)}</bdi> · مرتجع: <bdi dir="ltr" style="display:inline-block;">-${format(summary.totalRefunds)}</bdi>` : 'إجمالي الفلوس المحصلة من المبيعات'}</small>
+        <strong class="text-green"><bdi>${format(summary.netSales ?? summary.totalSales)}</bdi></strong>
       </div>
       <div class="fm-kpi-card">
-        <small>تكلفة البضاعة الأصلي (مرجعي)</small>
-        <strong style="color:var(--ink, #1e293b);font-size:18px;">${format(summary.totalCogs ?? '0')}</strong>
-        <small style="color:var(--muted);">سعر شراء البضاعة المباعة (لا يُخصم مع سداد التجار)</small>
+        <small>تكلفة البضاعة المباعة</small>
+        <strong><bdi>${format(summary.totalCogs ?? '0')}</bdi></strong>
       </div>
       <div class="fm-kpi-card">
-        <small>إجمالي المصروفات المسددة (-)</small>
-        <strong style="color:var(--rose, #be123c);font-size:18px;">${format(summary.totalExpensesPaid)}</strong>
-        <small style="color:var(--muted);">يومية وإيجارات والتزامات مؤكدة</small>
+        <small>المصروفات المسددة (-)</small>
+        <strong class="text-rose"><bdi>${format(summary.totalExpensesPaid)}</bdi></strong>
       </div>
       <div class="fm-kpi-card">
-        <small>الدفعات المسددة للتجار (-)</small>
-        <strong style="color:var(--rose, #be123c);font-size:18px;">${format(summary.totalSupplierPaid)}</strong>
-        <small style="color:var(--muted);">${BigInt(summary.totalPurchasesBilled ?? '0') > 0n ? `فواتير الشراء بالفترة: <bdi dir="ltr">${format(summary.totalPurchasesBilled)}</bdi>` : 'مقدم فواتير + دفعات سداد التجار'}</small>
+        <small>دفعات التجار (-)</small>
+        <strong class="text-rose"><bdi>${format(summary.totalSupplierPaid)}</bdi></strong>
       </div>
       ${(() => {
         const cashMinor = BigInt(summary.netCashFlow ?? summary.realizedCashProfit ?? '0');
         const shiftVar = BigInt(summary.shiftCashVariance ?? '0');
-        const isCashPositive = cashMinor >= 0n;
+        const isCashPositive = cashMinor>= 0n;
         return `
-          <div class="fm-kpi-card" style="border-right:3px solid ${isCashPositive ? 'var(--blue, #2563eb)' : 'var(--rose, #be123c)'};">
-            <small style="color:${isCashPositive ? 'var(--blue, #2563eb)' : 'var(--rose, #be123c)'};font-weight:750;">صافي المسار المالي / المتبقي (=)</small>
-            <strong style="color:${isCashPositive ? 'var(--green, #15803d)' : 'var(--rose, #be123c)'};font-size:19px;">${format(summary.netCashFlow ?? summary.realizedCashProfit)}</strong>
-            <small style="color:var(--muted);">${isCashPositive ? 'فائض حركة نقدية' : 'عجز / منصرف أكثر من المحصل'}${shiftVar !== 0n ? ' · يشمل تسوية الدرج' : ''}</small>
+          <div class="fm-kpi-card fm-kpi-profit">
+            <small>صافي المسار المالي (تدفق الفترة)</small>
+            <strong class="${isCashPositive ? 'text-purple' : 'text-rose'}"><bdi>${format(summary.netCashFlow ?? summary.realizedCashProfit)}</bdi></strong>
+            <small>${isCashPositive ? 'فائض حركة نقدية' : 'عجز نقدي'}${shiftVar !== 0n ? ' · يشمل تسوية الدرج' : ''}</small>
           </div>
         `;
       })()}
     </div>
 
-    <section class="panel compact-panel">
+    <section class="panel panel-flat-table">
       <div class="panel-heading">
         <div>
-          <h3 style="font-size:16px;font-weight:800;color:var(--ink);">المسار المالي خطوة بخطوة (الأحدث أولاً)</h3>
-          <p>عرض ${timeline.length} من أصل ${totalEvents} حركة مسجلة من أحدث حركة نزولاً حتى البداية مع الرصيد بعد كل حركة</p>
+          <h3>المسار المالي خطوة بخطوة</h3>
+          <p>عرض ${timeline.length} من أصل ${totalEvents} حركة مسجلة</p>
         </div>
       </div>
 
       ${timeline.length ? `
-        <div class="table-scroll analytics-scroll-box" style="max-height:650px;">
+        <div class="table-scroll">
           <table class="compact-table fm-timeline-table">
             <thead>
               <tr>
-                <th style="width:42px;text-align:center;">#</th>
-                <th style="width:126px;">نوع الحركة</th>
+                <th class="num">#</th>
+                <th>نوع الحركة</th>
                 <th>البيان والتفاصيل</th>
-                <th style="width:104px;">التاريخ والوقت</th>
-                <th style="width:118px;">المسؤول والطرف</th>
-                <th style="width:116px;text-align:left;">أثر الحركة</th>
-                <th style="width:118px;text-align:center;">الرصيد بعد الحركة</th>
+                <th class="col-secondary">التاريخ</th>
+                <th class="col-secondary">الطرف / المسؤول</th>
+                <th class="table-total">أثر الحركة</th>
+                <th class="table-total">الرصيد بعد الحركة</th>
               </tr>
             </thead>
             <tbody>
@@ -4997,60 +5121,62 @@ function financialMapView() {
                 if (item.type === 'SALE') {
                   badgeClass = 'fm-sale';
                   badgeIcon = '+';
-                  flowColor = 'var(--green, #15803d)';
+                  flowColor = 'var(--success-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
                 } else if (item.type === 'SUPPLIER_PURCHASE') {
                   badgeClass = 'fm-purchase';
                   badgeIcon = '↓';
-                  flowColor = '#0369a1';
+                  flowColor = 'var(--accent)';
                   flowHtml = `فاتورة <bdi dir="ltr" style="display:inline-block;">${format(item.billAmount ?? '0')}</bdi>`;
                 } else if (item.type === 'SUPPLIER_PAYMENT') {
-                  badgeClass = 'fm-supplier';
-                  badgeIcon = '-';
-                  flowColor = 'var(--rose, #be123c)';
-                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
+                  const isReversalIn = BigInt(item.amountIn || '0') > 0n;
+                  badgeClass = isReversalIn ? 'fm-sale' : 'fm-supplier';
+                  badgeIcon = isReversalIn ? '+' : '-';
+                  flowColor = isReversalIn ? 'var(--success-ink)' : 'var(--danger-ink)';
+                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">${isReversalIn ? '+' : '-'}${format(isReversalIn ? item.amountIn : item.amountOut)}</bdi>`;
                 } else if (item.type === 'SUPPLIER_RETURN') {
                   badgeClass = 'fm-purchase';
                   badgeIcon = '↺';
-                  flowColor = '#0369a1';
+                  flowColor = 'var(--accent)';
                   flowHtml = 'تخفيض دين تاجر';
                 } else if (item.type === 'SUPPLIER_REFUND') {
                   badgeClass = 'fm-sale';
                   badgeIcon = '+';
-                  flowColor = 'var(--green, #15803d)';
+                  flowColor = 'var(--success-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
                 } else if (item.type === 'OPENING_BALANCE') {
-                  badgeClass = 'fm-sale';
-                  badgeIcon = '+';
-                  flowColor = 'var(--green, #15803d)';
-                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
+                  const isNegativeOut = BigInt(item.amountOut || '0') > 0n;
+                  badgeClass = isNegativeOut ? 'fm-expense' : 'fm-sale';
+                  badgeIcon = isNegativeOut ? '-' : '+';
+                  flowColor = isNegativeOut ? 'var(--danger-ink)' : 'var(--success-ink)';
+                  flowHtml = `<bdi dir="ltr" style="display:inline-block;">${isNegativeOut ? '-' : '+'}${format(isNegativeOut ? item.amountOut : item.amountIn)}</bdi>`;
                 } else if (item.type === 'EXPENSE') {
                   badgeClass = 'fm-expense';
                   badgeIcon = '-';
-                  flowColor = 'var(--rose, #be123c)';
+                  flowColor = 'var(--danger-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
                 } else if (item.type === 'CUSTOMER_RETURN') {
                   badgeClass = 'fm-return';
                   badgeIcon = '-';
-                  flowColor = 'var(--rose, #be123c)';
+                  flowColor = 'var(--danger-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
                 } else if (item.type === 'INVENTORY_EVENT') {
                   badgeClass = 'fm-inv';
-                  badgeIcon = '!';
+                  badgeIcon = '−';
                   const costDelta = BigInt(item.nonCashCostImpact ?? '0');
-                  flowColor = costDelta >= 0n ? 'var(--rose, #be123c)' : 'var(--green, #15803d)';
-                  const absCost = costDelta >= 0n ? costDelta : -costDelta;
-                  flowHtml = `مخزون: <bdi dir="ltr" style="display:inline-block;">${costDelta >= 0n ? '-' : '+'}${format(absCost.toString())}</bdi>`;
+                  flowColor = costDelta>= 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
+                  const absCost = costDelta>= 0n ? costDelta : -costDelta;
+                  flowHtml = `مخزون: <bdi dir="ltr" style="display:inline-block;">${costDelta>= 0n ? '-' : '+'}${format(absCost.toString())}</bdi>`;
                 } else if (item.type === 'SHIFT_CASH_ADJUSTMENT') {
-                  if (inAmt > 0n) {
+                  if (inAmt> 0n) {
                     badgeClass = 'fm-surplus';
                     badgeIcon = '+';
-                    flowColor = 'var(--green, #15803d)';
+                    flowColor = 'var(--success-ink)';
                     flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
                   } else {
                     badgeClass = 'fm-shortage';
                     badgeIcon = '-';
-                    flowColor = 'var(--rose, #be123c)';
+                    flowColor = 'var(--danger-ink)';
                     flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
                   }
                 } else if (item.type === 'TREASURY_TRANSFER') {
@@ -5058,42 +5184,40 @@ function financialMapView() {
                   badgeIcon = '⇄';
                   flowColor = 'var(--muted)';
                   flowHtml = 'تحويل داخلي (±0)';
-                } else if (inAmt > 0n) {
+                } else if (inAmt> 0n) {
                   badgeClass = 'fm-sale';
                   badgeIcon = '+';
-                  flowColor = 'var(--green, #15803d)';
+                  flowColor = 'var(--success-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">+${format(item.amountIn)}</bdi>`;
-                } else if (outAmt > 0n) {
+                } else if (outAmt> 0n) {
                   badgeClass = 'fm-return';
                   badgeIcon = '-';
-                  flowColor = 'var(--rose, #be123c)';
+                  flowColor = 'var(--danger-ink)';
                   flowHtml = `<bdi dir="ltr" style="display:inline-block;">-${format(item.amountOut)}</bdi>`;
                 }
 
                 return `
                   <tr>
-                    <td style="text-align:center;font-weight:800;color:var(--muted);font-size:11.5px;">#${item.stepNumber ?? (totalEvents - index)}</td>
+                    <td class="num u-text-muted"><bdi>#${item.stepNumber ?? (totalEvents - index)}</bdi></td>
                     <td>
                       <span class="fm-badge ${badgeClass}">
                         <span>${badgeIcon}</span> ${escapeHtml(item.category)}
                       </span>
                     </td>
                     <td>
-                      <strong style="font-size:13px;color:var(--ink);">${escapeHtml(item.title)}</strong>
-                      <div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(item.details)}</div>
+                      <strong>${escapeHtml(item.title)}</strong>${item.details ? ` <small>· ${escapeHtml(item.details)}</small>` : ''}
                     </td>
-                    <td>
-                      <span style="font-size:11.5px;color:var(--ink-soft);font-weight:600;">${formattedDate}</span>
+                    <td class="col-secondary u-fs-12 u-text-secondary">
+                      <bdi>${formattedDate}</bdi>
                     </td>
-                    <td>
-                      <strong>${escapeHtml(item.party)}</strong>
-                      <div style="font-size:11px;color:var(--muted);">${escapeHtml(item.actor)}</div>
+                    <td class="col-secondary">
+                      ${escapeHtml(item.party)}${item.actor ? `<br><small class="u-text-muted">${escapeHtml(item.actor)}</small>` : ''}
                     </td>
-                    <td style="text-align:left;">
-                      <strong style="font-size:12.5px;color:${flowColor};">${flowHtml}</strong>
+                    <td class="table-total">
+                      <strong style="color:${flowColor};">${flowHtml}</strong>
                     </td>
-                    <td style="text-align:center;">
-                      <span class="running-chip">${format(item.runningCash)}</span>
+                    <td class="table-total">
+                      <span class="running-chip"><bdi>${format(item.runningCash)}</bdi></span>
                     </td>
                   </tr>
                 `;
@@ -5102,12 +5226,12 @@ function financialMapView() {
           </table>
         </div>
         ${pagination?.hasMore ? `
-          <div style="text-align:center;margin-top:14px;">
+          <div style="text-align:center;margin-top:var(--sp-12);">
             <button type="button" id="load-more-fm-btn" class="button button-secondary">عرض المزيد من الحركات (${timeline.length} / ${totalEvents})</button>
           </div>
         ` : ''}
       ` : `
-        <div class="empty-chart" style="padding:40px 15px;">
+        <div class="empty-chart" style="padding:var(--sp-40) var(--sp-16);">
           <div class="empty-illustration">${icon('chart', 28)}</div>
           <strong>لا توجد حركات مالية في الفترة المحددة</strong>
           <p>سجل مبيعات أو مصروفات أو فواتير وسداد تجار لتظهر في المسار المالي.</p>
@@ -5117,10 +5241,35 @@ function financialMapView() {
   `;
 }
 
+async function loadMonthlyDirectExpenses(storeId, year, month) {
+  const days = new Date(year, month, 0).getDate();
+  const ym = `${year}-${String(month).padStart(2, '0')}`;
+  const from = `${ym}-01`;
+  const to = `${ym}-${String(days).padStart(2, '0')}`;
+  const key = `${storeId}:${ym}`;
+  if (state.monthlyDirectExpensesKey === key && !state.monthlyDirectExpensesError) return;
+  state.monthlyDirectExpensesKey = key;
+  state.monthlyDirectExpensesError = null;
+  try {
+    const res = await api(`/api/expenses?storeId=${encodeURIComponent(storeId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=200&offset=0`);
+    state.monthlyDirectExpenses = res.payload.expenses ?? [];
+    state.monthlyDirectExpensesTotal = Number(res.payload.total ?? state.monthlyDirectExpenses.length);
+    state.monthlyDirectExpensesTotalAmount = res.payload.totalAmount?.amount ?? '0';
+    render();
+  } catch (error) {
+    state.monthlyDirectExpensesKey = null;
+    state.monthlyDirectExpenses = null;
+    state.monthlyDirectExpensesTotal = 0;
+    state.monthlyDirectExpensesTotalAmount = null;
+    state.monthlyDirectExpensesError = error?.message || 'تعذر تحميل المصروفات المباشرة';
+    toast(state.monthlyDirectExpensesError, 'error');
+    render();
+  }
+}
+
 function expensesView() {
   const items = state.data.monthlyExpenses ?? [];
   const period = state.data.monthlyPeriod || { year: new Date().getFullYear(), month: new Date().getMonth() + 1 };
-  const allExpenses = state.data.expenses ?? [];
   const currency = state.data.company.currency;
   const decimals = currencyDecimals(currency);
   const format = (value) => money({ amount: value, currency, decimals });
@@ -5128,6 +5277,13 @@ function expensesView() {
   const currentYear = Number(period.year);
   const currentMonth = Number(period.month);
   const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
+  const expectedExpensesKey = `${state.data.selectedStoreId}:${currentYear}-${String(currentMonth).padStart(2, '0')}`;
+  if (state.monthlyDirectExpensesKey !== expectedExpensesKey && !state.monthlyDirectExpensesError) {
+    void loadMonthlyDirectExpenses(state.data.selectedStoreId, currentYear, currentMonth);
+  }
+  const hasServerDirectExpenses = state.monthlyDirectExpensesKey === expectedExpensesKey && Array.isArray(state.monthlyDirectExpenses);
+  const currentMonthExpenses = hasServerDirectExpenses ? state.monthlyDirectExpenses : [];
+  const directExpensesTotalCount = hasServerDirectExpenses ? Number(state.monthlyDirectExpensesTotal ?? currentMonthExpenses.length) : 0;
 
   const arabicMonths = [
     'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -5139,7 +5295,7 @@ function expensesView() {
   let prevYear = currentYear, prevMonth = currentMonth - 1;
   if (prevMonth < 1) { prevMonth = 12; prevYear -= 1; }
   let nextYear = currentYear, nextMonth = currentMonth + 1;
-  if (nextMonth > 12) { nextMonth = 1; nextYear += 1; }
+  if (nextMonth> 12) { nextMonth = 1; nextYear += 1; }
 
   const now = new Date();
   const isActualCurrentMonth = (currentYear === now.getFullYear() && currentMonth === (now.getMonth() + 1));
@@ -5156,24 +5312,20 @@ function expensesView() {
   }
   const sortedMonths = Array.from(allMonthsMap.values()).sort((a, b) => (b.year - a.year) || (b.month - a.month));
 
-  // Filter direct expenses by current selected month
-  const monthPrefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}`;
-  const currentMonthExpenses = allExpenses.filter((e) => (e.date || '').startsWith(monthPrefix));
-
   const confirmed = items.filter((item) => item.actual);
   const due = confirmed.reduce((sum, item) => sum + BigInt(item.actual.remainingAmount.amount), 0n).toString();
   const accrued = confirmed.reduce((sum, item) => sum + BigInt(item.actual.amount.amount), 0n).toString();
   const totalPaid = confirmed.reduce((sum, item) => sum + BigInt(item.actual.paidAmount.amount), 0n).toString();
-  const totalDirectExpenses = currentMonthExpenses.reduce((sum, item) => sum + BigInt(item.amount.amount), 0n).toString();
+  const totalDirectExpenses = hasServerDirectExpenses ? String(state.monthlyDirectExpensesTotalAmount ?? '0') : null;
 
   return `
     <div class="page-heading-row">
       <div>
-        <h2 class="expense-page-title">المصروفات والالتزامات</h2>
+        <p class="page-lead">متابعة المصروفات اليومية والالتزامات الشهرية للفرع.</p>
       </div>
       <div class="expense-page-actions">
-        <button type="button" class="button button-secondary" id="new-monthly-obligation">+ إضافة التزام (إيجار/مرتبات)</button>
-        <button type="button" class="button button-primary" id="new-expense">+ إضافة مصروف (كهرباء/نثريات)</button>
+        <button type="button" class="button button-secondary button-sm" id="new-monthly-obligation">+ إضافة التزام (إيجار/مرتبات)</button>
+        <button type="button" class="button button-primary button-sm" id="new-expense">+ إضافة مصروف (كهرباء/نثريات)</button>
       </div>
     </div>
 
@@ -5182,9 +5334,8 @@ function expensesView() {
       <div class="expense-month-info">
         <span class="expense-month-icon">${icon('calendar', 20)}</span>
         <div class="expense-month-meta">
-          <span class="expense-month-kicker">فترة عرض المصروفات</span>
-          <div class="expense-month-title-row">
-            <strong class="expense-month-title">${monthName} ${currentYear}</strong>
+          <div class="u-flex">
+            <strong class="u-fs-14">${monthName} <bdi>${currentYear}</bdi></strong>
             ${isActualCurrentMonth ? '<span class="status-pill status-complete expense-month-pill">الشهر الجاري</span>' : '<span class="status-pill status-low expense-month-pill">أرشيف سابق</span>'}
           </div>
         </div>
@@ -5218,20 +5369,16 @@ function expensesView() {
     <!-- ملخص أرقام الشهر -->
     <div class="inventory-summary expense-summary-grid">
       <div class="inventory-summary-card">
-        <span class="summary-badge summary-indigo">${icon('chart', 18)}</span>
-        <div><small>إجمالي الإيجار والالتزامات</small><strong>${format(accrued)}</strong></div>
+        <div><small>إجمالي الالتزامات الشهرية</small><strong><bdi>${format(accrued)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
-        <span class="summary-badge summary-badge-green">${icon('check', 18)}</span>
-        <div><small>المسدد من الالتزامات</small><strong class="expense-val-green">${format(totalPaid)}</strong></div>
+        <div><small>المسدد من الالتزامات</small><strong class="expense-val-green"><bdi>${format(totalPaid)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
-        <span class="summary-badge summary-amber">${icon('wallet', 18)}</span>
-        <div><small>الباقي غير المسدد</small><strong class="${BigInt(due) > 0n ? 'expense-val-rose' : 'expense-val-green'}">${format(due)}</strong></div>
+        <div><small>الباقي غير المسدد</small><strong class="${BigInt(due)> 0n ? 'expense-val-rose' : 'expense-val-green'}"><bdi>${format(due)}</bdi></strong></div>
       </div>
       <div class="inventory-summary-card">
-        <span class="summary-badge summary-badge-rose">${icon('wallet', 18)}</span>
-        <div><small>المصروفات المباشرة المسجلة</small><strong class="expense-val-rose">${format(totalDirectExpenses)}</strong></div>
+        <div><small>المصروفات المباشرة المسجلة</small><strong class="key-figure"><bdi>${state.monthlyDirectExpensesError ? 'تعذر التحميل' : (totalDirectExpenses !== null ? format(totalDirectExpenses) : '…')}</bdi></strong></div>
       </div>
     </div>
 
@@ -5249,35 +5396,35 @@ function expensesView() {
         const suggestedFormatted = decimalPrice({ amount: suggestedMinor.toString(), decimals });
 
         return `
-          <details class="supplier-card" style="margin-bottom:12px !important;">
-            <summary class="supplier-summary-bar" style="padding:12px 18px;">
-              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                <span class="product-avatar" style="width:36px;height:36px;border-radius:10px;background:var(--purple-soft);color:var(--purple);font-size:15px;font-weight:800;display:grid;place-items:center;">
+          <details class="supplier-card" style="margin-bottom:var(--sp-12) !important;">
+            <summary class="supplier-summary-bar" style="padding:var(--sp-12) var(--sp-16);">
+              <div style="display:flex;align-items:center;gap:var(--sp-12);flex-wrap:wrap;">
+                <span class="product-avatar" style="width:36px;height:36px;border-radius:var(--r-control);background:var(--purple-soft);color:var(--purple);font-size:var(--fs-14);font-weight:var(--fw-semibold);display:grid;place-items:center;">
                   ${escapeHtml(item.name.slice(0, 1))}
                 </span>
                 <div>
-                  <h3 style="margin:0;font-size:15px;font-weight:800;color:var(--ink);">${escapeHtml(item.name)}</h3>
-                  <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted);">${escapeHtml(item.category)} · موعد الاستحقاق: يوم ${item.dueDay} في الشهر</p>
+                  <h3 style="margin:0;font-size:var(--fs-14);font-weight:var(--fw-semibold);color:var(--ink);">${escapeHtml(item.name)}</h3>
+                  <p style="margin:var(--sp-2) 0 0;font-size:var(--fs-12);color:var(--muted);">${escapeHtml(item.category)} · موعد الاستحقاق: يوم ${item.dueDay} في الشهر</p>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;margin-inline-start:6px;flex-wrap:wrap;">
-                  <span class="purchase-meta-pill">الإيجار: <strong>${money(item.actual.amount)}</strong></span>
+                <div style="display:flex;align-items:center;gap:var(--sp-8);margin-inline-start:var(--sp-4);flex-wrap:wrap;">
+                  <span class="purchase-meta-pill">القيمة الشهرية: <strong>${money(item.actual.amount)}</strong></span>
                   <span class="purchase-meta-pill" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green);">المقسومة (اليوم): <strong>${suggestedFormatted} ${currency}</strong></span>
-                  <span class="purchase-meta-pill" style="color:var(--green, #15803d);">مسدد: <strong>${money(item.actual.paidAmount)}</strong></span>
-                  <span class="purchase-meta-pill" style="color:${remainingMinor > 0n ? 'var(--rose, #be123c)' : 'var(--green, #15803d)'};">متبقي: <strong>${money(item.actual.remainingAmount)}</strong></span>
+                  <span class="purchase-meta-pill" style="color:var(--success-ink);">مسدد: <strong>${money(item.actual.paidAmount)}</strong></span>
+                  <span class="purchase-meta-pill" style="color:${remainingMinor> 0n ? 'var(--danger-ink)' : 'var(--success-ink)'};">متبقي: <strong>${money(item.actual.remainingAmount)}</strong></span>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
                 <button type="button" class="button button-secondary button-sm edit-obligation-btn" data-obligation="${item.id}">تعديل</button>
-                ${remainingMinor > 0n ? `
+                ${remainingMinor> 0n ? `
                   <button type="button" class="button button-primary button-sm pay-monthly"
                           data-actual="${item.actual.id}"
                           data-remaining="${item.actual.remainingAmount.amount}"
                           data-daily="${suggestedFormatted}"
                           data-name="${escapeHtml(item.name)}"
-                          style="font-size:12px;padding:5px 16px;font-weight:700;">
+                          style="font-size:var(--fs-12);padding:var(--sp-4) var(--sp-16);font-weight:var(--fw-semibold);">
                     سداد
                   </button>
-                ` : `<span class="status-pill status-complete" style="font-size:11.5px;padding:3px 8px;">✓ مسدد بالكامل</span>`}
+                ` : `<span class="status-pill status-complete" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);">✓ مسدد بالكامل</span>`}
                 ${item.actual.payments.length ? `<span class="disclosure-chevron" aria-hidden="true">${icon('chevron', 14)}</span>` : ''}
               </div>
             </summary>
@@ -5291,9 +5438,9 @@ function expensesView() {
                   ${item.actual.payments.map((p) => `
                     <div class="obligation-payment-row">
                       <div class="obligation-payment-info">
-                        <span class="payment-badge-chip">${p.method === 'CASH_DRAWER' ? 'درج النقدية' : p.method === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}</span>
-                        <span style="color:var(--muted);">${new Date(p.paidAt).toLocaleDateString('ar-EG')}</span>
-                        ${p.referenceNumber ? `<span style="font-weight:600;color:var(--ink);">${escapeHtml(p.referenceNumber)}</span>` : ''}
+                        <span class="payment-badge-chip">${methodLabel(p.method)}</span>
+                        <span style="color:var(--muted);">${formatDateInTz(p.paidAt, { year: 'numeric', month: 'numeric', day: 'numeric' })}</span>
+                        ${p.referenceNumber ? `<span style="font-weight:var(--fw-semibold);color:var(--ink);">${escapeHtml(p.referenceNumber)}</span>` : ''}
                       </div>
                       <strong class="obligation-payment-amount">${money(p.amount)}</strong>
                     </div>
@@ -5307,27 +5454,27 @@ function expensesView() {
 
       const pastAmountDec = item.suggestedPastAmount ? decimalPrice(item.suggestedPastAmount) : '';
       return `
-        <details class="supplier-card" style="margin-bottom:12px !important;">
-          <summary class="supplier-summary-bar" style="padding:12px 18px;">
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <span class="product-avatar" style="width:36px;height:36px;border-radius:10px;background:var(--purple-soft);color:var(--purple);font-size:15px;font-weight:800;display:grid;place-items:center;">
+        <details class="supplier-card" style="margin-bottom:var(--sp-12) !important;">
+          <summary class="supplier-summary-bar" style="padding:var(--sp-12) var(--sp-16);">
+            <div style="display:flex;align-items:center;gap:var(--sp-12);flex-wrap:wrap;">
+              <span class="product-avatar" style="width:36px;height:36px;border-radius:var(--r-control);background:var(--purple-soft);color:var(--purple);font-size:var(--fs-14);font-weight:var(--fw-semibold);display:grid;place-items:center;">
                 ${escapeHtml(item.name.slice(0, 1))}
               </span>
               <div>
-                <h3 style="margin:0;font-size:15px;font-weight:800;color:var(--ink);">${escapeHtml(item.name)}</h3>
-                <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted);">${escapeHtml(item.category)} · موعد الاستحقاق: يوم ${item.dueDay} في الشهر</p>
+                <h3 style="margin:0;font-size:var(--fs-14);font-weight:var(--fw-semibold);color:var(--ink);">${escapeHtml(item.name)}</h3>
+                <p style="margin:var(--sp-2) 0 0;font-size:var(--fs-12);color:var(--muted);">${escapeHtml(item.category)} · موعد الاستحقاق: يوم ${item.dueDay} في الشهر</p>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-inline-start:6px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:var(--sp-8);margin-inline-start:var(--sp-4);flex-wrap:wrap;">
                 <span class="purchase-meta-pill" style="color:var(--muted);">لم يتم تحديد قيمة شهر ${monthName}</span>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
               <button type="button" class="button button-secondary button-sm edit-obligation-btn" data-obligation="${item.id}">تعديل</button>
               <button type="button" class="button button-primary button-sm confirm-monthly"
                       data-obligation="${item.id}"
                       data-name="${escapeHtml(item.name)}"
                       data-suggested="${pastAmountDec}"
-                      style="font-size:12px;padding:5px 14px;font-weight:700;">
+                      style="font-size:var(--fs-12);padding:var(--sp-4) var(--sp-12);font-weight:var(--fw-semibold);">
                 تحديد قيمة الشهر
               </button>
             </div>
@@ -5335,23 +5482,21 @@ function expensesView() {
         </details>
       `;
     }).join('') : `
-      <section class="panel empty-chart" style="padding:28px;">
-        <div class="empty-illustration">${icon('wallet', 28)}</div>
-        <strong>لا توجد التزامات مسجلة بعد</strong>
-        <p>استخدم زر «+ إضافة التزام» في أعلى الصفحة لتسجيل إيجار المحل أو المرتبات.</p>
-      </section>
+      <div class="callout">
+        <span><strong>الالتزامات الشهرية:</strong> لا توجد التزامات مسجلة بعد.</span>
+        <span class="u-text-muted u-fs-12">استخدم «+ إضافة التزام» لتسجيل الإيجار أو المرتبات</span>
+      </div>
     `}
 
     <!-- سجل المصروفات المباشرة (مثل الكهرباء والصيانة) -->
     <section class="panel compact-panel expense-direct-panel">
       <div class="panel-heading">
         <div>
-          <h3>سجل المصروفات المباشرة لشهر ${monthName} (${currentMonthExpenses.length} مصروف)</h3>
-          <p>المصروفات التي تم تسجيلها (كهرباء، فواتير، مستلزمات، صيانة...).</p>
+          <h3>سجل المصروفات المباشرة لشهر ${monthName} (<bdi>${currentMonthExpenses.length < directExpensesTotalCount ? `عرض ${currentMonthExpenses.length} من أصل ${directExpensesTotalCount}` : directExpensesTotalCount}</bdi> مصروف)</h3>
         </div>
       </div>
 
-      ${currentMonthExpenses.length ? `
+      ${state.monthlyDirectExpensesError ? renderInlineErrorState(state.monthlyDirectExpensesError, 'data-retry-expenses') : (currentMonthExpenses.length ? `
         <div class="table-scroll">
           <table class="compact-table">
             <thead>
@@ -5360,29 +5505,30 @@ function expensesView() {
                 <th>التصنيف</th>
                 <th>البيان والملاحظات</th>
                 <th>طريقة الدفع</th>
-                <th style="text-align:left;">المبلغ</th>
-                ${state.data.capabilities.canDeleteExpenses ? '<th style="text-align:center;">إجراء</th>' : ''}
+                <th class="table-total">المبلغ</th>
+                ${state.data.capabilities.canDeleteExpenses ? '<th class="cell-center">إجراء</th>' : ''}
               </tr>
             </thead>
             <tbody>
               ${currentMonthExpenses.map((expense) => `
                 <tr>
-                  <td><strong>${escapeHtml(expense.date)}</strong></td>
+                  <td><strong><bdi>${escapeHtml(expense.date)}</bdi></strong></td>
                   <td><span class="status-pill status-complete">${escapeHtml(expense.category)}</span></td>
-                  <td><strong>${escapeHtml(expense.notes || 'مصروف مباشر')}</strong>${expense.referenceNumber ? ` · <span class="sku-code">${escapeHtml(expense.referenceNumber)}</span>` : ''}</td>
-                  <td>${expense.paymentMethod === 'CASH_DRAWER' ? 'درج النقدية' : expense.paymentMethod === 'CASH_SAFE' ? 'الخزينة' : 'تحويل بنكي'}</td>
-                  <td class="table-total expense-table-amount">${money(expense.amount)}</td>
-                  ${state.data.capabilities.canDeleteExpenses ? `<td style="text-align:center;"><div style="display:inline-flex;gap:10px;align-items:center;"><button type="button" class="text-action edit-expense-btn" data-edit-expense="${expense.id}" style="font-weight:700;">تعديل</button><button type="button" class="text-action delete-expense-btn" data-delete-expense="${expense.id}" aria-label="حذف مصروف ${escapeHtml(expense.notes || expense.category)}" style="color:var(--rose, #be123c);font-weight:700;">حذف</button></div></td>` : ''}
+                  <td><strong>${escapeHtml(expense.notes || 'مصروف مباشر')}</strong>${expense.referenceNumber ? ` · <span class="sku-code"><bdi>${escapeHtml(expense.referenceNumber)}</bdi></span>` : ''}</td>
+                  <td>${methodLabel(expense.paymentMethod)}</td>
+                  <td class="table-total expense-table-amount"><bdi>${money(expense.amount)}</bdi></td>
+                  ${state.data.capabilities.canDeleteExpenses ? `<td class="cell-center"><div class="table-actions-inline"><button type="button" class="text-action edit-expense-btn" data-edit-expense="${expense.id}">تعديل</button><button type="button" class="text-action delete-expense-btn" data-delete-expense="${expense.id}" aria-label="حذف مصروف ${escapeHtml(expense.notes || expense.category)}">حذف</button></div></td>` : ''}
                 </tr>
               `).join('')}
             </tbody>
           </table>
         </div>
       ` : `
-        <div class="empty-row" style="padding:22px;text-align:center;font-size:12.5px;color:var(--muted);">
-          لا توجد مصروفات مباشرة مسجلة في شهر ${monthName}. اضغط على «+ إضافة مصروف» لتسجيل فاتورة كهرباء أو صيانة.
+        <div class="state-block">
+          <strong>لا توجد مصروفات مباشرة مسجلة في شهر ${monthName}</strong>
+          <p>اضغط على «+ إضافة مصروف» لتسجيل فاتورة كهرباء أو صيانة.</p>
         </div>
-      `}
+      `)}
     </section>
   `;
 }
@@ -5414,7 +5560,7 @@ function computePosCartState() {
       continue;
     }
     const qBig = BigInt(raw);
-    if (item.stockTracked && qBig > BigInt(item.available)) {
+    if (item.stockTracked && qBig> BigInt(item.available)) {
       qtyErrors.push(`الكمية المطلوبة من "${item.name}" (${raw}) أكبر من الرصيد المتاح (${item.available})`);
       continue;
     }
@@ -5425,42 +5571,42 @@ function computePosCartState() {
   let discountMinor = 0n;
   let discountError = '';
   const rawDisc = normalizeLocalizedNumberInput(state.cartDiscountRaw);
-  if (rawDisc && state.cart.length > 0 && state.data?.capabilities?.canDiscount) {
+  if (rawDisc && state.cart.length> 0 && state.data?.capabilities?.canDiscount) {
     if (/^\d{12,14}$/.test(rawDisc)) {
       discountError = 'يبدو أنه تم مسح باركود بالخطأ داخل حقل الخصم — يرجى المسح في خانة البحث';
     } else {
       try {
         discountMinor = BigInt(toMinor(rawDisc, decimals));
         if (discountMinor < 0n) discountError = 'الخصم لا يمكن أن يكون سالباً';
-        else if (discountMinor >= subtotalMinor && subtotalMinor > 0n) discountError = 'الخصم يجب أن يكون أقل من إجمالي الفاتورة';
+        else if (discountMinor>= subtotalMinor && subtotalMinor> 0n) discountError = 'الخصم يجب أن يكون أقل من إجمالي الفاتورة';
       } catch (err) {
         discountError = err.message || 'قيمة الخصم غير صالحة';
       }
     }
-  } else if (rawDisc && state.cart.length > 0 && !state.data?.capabilities?.canDiscount) {
+  } else if (rawDisc && state.cart.length> 0 && !state.data?.capabilities?.canDiscount) {
     discountError = 'غير مصرح بتطبيق خصم على الفاتورة';
   }
 
-  const totalMinor = subtotalMinor > discountMinor ? subtotalMinor - discountMinor : 0n;
+  const totalMinor = subtotalMinor> discountMinor ? subtotalMinor - discountMinor : 0n;
   let splitCashMinor = 0n;
   let splitElectronicMinor = 0n;
   let splitError = '';
 
-  if (state.paymentMethod === 'SPLIT' && state.cart.length > 0 && totalMinor > 0n && !qtyErrors.length && !discountError) {
+  if (state.paymentMethod === 'SPLIT' && state.cart.length> 0 && totalMinor> 0n && !qtyErrors.length && !discountError) {
     try {
       if (state.splitLastEdited === 'electronic') {
         const rawElec = normalizeLocalizedNumberInput(state.splitElectronicRaw);
         if (!rawElec) throw new Error('أدخل قيمة الدفع الإلكتروني');
         splitElectronicMinor = BigInt(toMinor(rawElec, decimals));
         if (splitElectronicMinor <= 0n) throw new Error('المبلغ الإلكتروني في الدفع المجزأ يجب أن يكون أكبر من صفر');
-        if (splitElectronicMinor >= totalMinor) throw new Error('المبلغ الإلكتروني يجب أن يكون أقل من صافي الفاتورة');
+        if (splitElectronicMinor>= totalMinor) throw new Error('المبلغ الإلكتروني يجب أن يكون أقل من صافي الفاتورة');
         splitCashMinor = totalMinor - splitElectronicMinor;
       } else {
         const rawCash = normalizeLocalizedNumberInput(state.splitCashRaw);
         if (!rawCash) throw new Error('أدخل قيمة الدفع النقدي');
         splitCashMinor = BigInt(toMinor(rawCash, decimals));
         if (splitCashMinor <= 0n) throw new Error('المبلغ النقدي في الدفع المجزأ يجب أن يكون أكبر من صفر');
-        if (splitCashMinor >= totalMinor) throw new Error('المبلغ النقدي يجب أن يكون أقل من صافي الفاتورة');
+        if (splitCashMinor>= totalMinor) throw new Error('المبلغ النقدي يجب أن يكون أقل من صافي الفاتورة');
         splitElectronicMinor = totalMinor - splitCashMinor;
       }
     } catch (err) {
@@ -5503,25 +5649,28 @@ function posView() {
       <div class="pos-shift-meta">
         <span class="pos-shift-dot pos-shift-dot-active"></span>
         <div>
-          <span style="font-size:13px;color:var(--ink);font-weight:750;">الشيفت نشطة: <strong style="color:var(--purple);font-family:monospace;">${escapeHtml(activeShift.shiftNumber)}</strong></span>
-          <span style="font-size:11.5px;color:var(--muted);margin-right:8px;">(بدأت: ${new Date(activeShift.startedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})</span>
+          <span>الشيفت نشطة: <strong><bdi>${escapeHtml(activeShift.shiftNumber)}</bdi></strong></span>
+          <small class="u-text-muted"> · بدأت <bdi>${formatTimeInTz(activeShift.startedAt)}</bdi></small>
         </div>
       </div>
-      <button type="button" id="pos-end-shift-now-btn" class="button button-sm shift-end-cta">
-        إنهاء الشيفت وتسليم النقدية
-      </button>
+      <div class="table-actions-inline">
+        ${canPerformCashDrop() ? '<button type="button" id="pos-cash-drop-btn" class="button button-secondary button-sm" data-cash-drop>سحب للخزينة</button>' : ''}
+        <button type="button" id="pos-end-shift-now-btn" class="button button-secondary button-sm shift-end-cta">
+          إنهاء الشيفت
+        </button>
+      </div>
     </div>
   ` : `
     <div class="pos-shift-banner pos-shift-banner-inactive">
       <div class="pos-shift-meta">
         <span class="pos-shift-dot pos-shift-dot-inactive"></span>
         <div>
-          <strong style="font-size:13.5px;color:var(--ink);display:block;">لم يتم بدء الشيفت بعد</strong>
-          <span style="font-size:12px;color:var(--ink-soft);">${mustStartShift ? 'نقطة البيع مقفولة — ابدأ الشيفت أولاً لتتمكن من تنفيذ أي عملية بيع' : 'اضغط هنا لإدخال عهدة البداية لتسجيل الحضور وتفعيل الكاشير'}</span>
+          <strong>لم يبدأ الشيفت بعد</strong>
+          <span> · ${mustStartShift ? 'افتح الشيفت لتفعيل البيع' : 'أدخل عهدة البداية لتفعيل الكاشير'}</span>
         </div>
       </div>
-      <button type="button" id="pos-start-shift-now-btn" class="button button-sm shift-start-cta">
-        ${icon('play', 15)}<span>بدء الشيفت الآن</span>
+      <button type="button" id="pos-start-shift-now-btn" class="button button-primary button-sm shift-start-cta">
+        ${icon('play', 15)}<span>بدء الشيفت</span>
       </button>
     </div>
   `;
@@ -5531,38 +5680,59 @@ function posView() {
   }
   const isCheckoutLocked = Boolean(state.pendingCheckout);
   const pendingBanner = isCheckoutLocked ? `
-    <div id="pending-checkout-banner" role="alert" style="margin-bottom:12px;padding:12px;border-radius:10px;background:rgba(217,119,6,0.12);border:1px solid rgba(217,119,6,0.45);color:var(--ink);">
-      <strong style="display:block;font-size:13px;color:#b45309;margin-bottom:4px;">توجد عملية بيع معلّقة غير مؤكدة (${escapeHtml(String(state.pendingCheckout.idempotencyKey).slice(0, 8))})</strong>
-      <p style="margin:0 0 8px;font-size:12px;color:var(--ink-soft);">تم قفل السلة لحماية المخزون ومنع تكرار الفاتورة. أعد المحاولة بنفس المفتاح بأمان أو راجع سجل المبيعات قبل التجاهل.</p>
-      ${state.pendingCheckout.lastError ? `<div style="font-size:11.5px;color:#be123c;margin-bottom:8px;font-weight:700;">${escapeHtml(state.pendingCheckout.lastError)}</div>` : ''}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="retry-pending-checkout-btn" class="button button-primary button-sm" ${state.isSaving ? 'disabled' : ''}>${state.isSaving ? 'جاري إعادة المحاولة...' : 'إعادة المحاولة بنفس الفاتورة بأمان'}</button>
+    <div id="pending-checkout-banner" role="alert" style="margin-bottom:var(--sp-12);padding:var(--sp-12);border-radius:var(--r-control);background:var(--warning-tint);border:1px solid var(--warning);color:var(--ink);">
+      <strong style="display:block;font-size:var(--fs-13);color:var(--warning-ink);margin-bottom:var(--sp-4);">توجد فاتورة بيع معلّقة لم يتأكد حفظها</strong>
+      <p style="margin:0 0 var(--sp-8);font-size:var(--fs-12);color:var(--ink-soft);">السلة مقفولة لمنع تكرار الفاتورة. أعد المحاولة أو راجع سجل المبيعات قبل المسح.</p>
+      ${state.pendingCheckout.lastError ? `<div style="font-size:var(--fs-12);color:var(--danger-ink);margin-bottom:var(--sp-8);font-weight:var(--fw-semibold);">${escapeHtml(state.pendingCheckout.lastError)}</div>` : ''}
+      <div style="display:flex;gap:var(--sp-8);flex-wrap:wrap;">
+        <button type="button" id="retry-pending-checkout-btn" class="button button-primary button-sm" ${state.isSaving ? 'disabled' : ''}>${state.isSaving ? 'جاري إعادة المحاولة...' : 'إعادة محاولة الحفظ'}</button>
         <button type="button" id="discard-pending-checkout-btn" class="button button-secondary button-sm" ${state.isSaving ? 'disabled' : ''}>تجاهل بعد مراجعة الفواتير</button>
       </div>
     </div>
   ` : '';
   const splitPanel = state.paymentMethod === 'SPLIT' && state.cart.length ? `
-    <div id="pos-split-panel" style="margin-bottom:12px;padding:10px;border-radius:10px;background:var(--surface-soft);border:1px solid var(--line);display:grid;gap:8px;">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <label style="font-size:11.5px;font-weight:700;display:grid;gap:4px;">نقدي (${currency})
-          <input type="text" id="pos-split-cash" inputmode="decimal" value="${escapeHtml(state.splitCashRaw)}" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--surface);color:var(--ink);font-weight:700;">
+    <div id="pos-split-panel" style="margin-bottom:var(--sp-12);padding:var(--sp-8);border-radius:var(--r-control);background:var(--surface-soft);border:1px solid var(--line);display:grid;gap:var(--sp-8);">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-8);">
+        <label style="font-size:var(--fs-12);font-weight:var(--fw-semibold);display:grid;gap:var(--sp-4);">نقدي (${currency})
+          <input type="text" id="pos-split-cash" inputmode="decimal" value="${escapeHtml(state.splitCashRaw)}" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:34px;border:1px solid var(--line);border-radius:var(--r-control);padding:0 var(--sp-8);background:var(--surface);color:var(--ink);font-weight:var(--fw-semibold);">
         </label>
-        <label style="font-size:11.5px;font-weight:700;display:grid;gap:4px;">إلكتروني (${currency})
-          <input type="text" id="pos-split-electronic" inputmode="decimal" value="${escapeHtml(state.splitElectronicRaw)}" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--surface);color:var(--ink);font-weight:700;">
+        <label style="font-size:var(--fs-12);font-weight:var(--fw-semibold);display:grid;gap:var(--sp-4);">إلكتروني (${currency})
+          <input type="text" id="pos-split-electronic" inputmode="decimal" value="${escapeHtml(state.splitElectronicRaw)}" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:34px;border:1px solid var(--line);border-radius:var(--r-control);padding:0 var(--sp-8);background:var(--surface);color:var(--ink);font-weight:var(--fw-semibold);">
         </label>
       </div>
-      <label style="font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>قناة التحصيل الإلكتروني</span>
-        <select id="pos-split-elec-method" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:32px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--surface);color:var(--ink);font-weight:700;">
-          <option value="CARD" ${state.splitElectronicMethod === 'CARD' ? 'selected' : ''}>بطاقة (1020)</option>
-          <option value="MOBILE" ${state.splitElectronicMethod === 'MOBILE' ? 'selected' : ''}>محفظة إلكترونية (1020)</option>
+      <label style="font-size:var(--fs-12);font-weight:var(--fw-semibold);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);"><span>قناة التحصيل الإلكتروني</span>
+        <select id="pos-split-elec-method" ${isCheckoutLocked || mustStartShift ? 'disabled' : ''} style="height:32px;border:1px solid var(--line);border-radius:var(--r-control);padding:0 var(--sp-8);background:var(--surface);color:var(--ink);font-weight:var(--fw-semibold);">
+          <option value="CARD" ${state.splitElectronicMethod === 'CARD' ? 'selected' : ''}>بطاقة</option>
+          <option value="MOBILE" ${state.splitElectronicMethod === 'MOBILE' ? 'selected' : ''}>محفظة إلكترونية</option>
         </select>
       </label>
     </div>
   ` : '';
-  return `<div class="pos-layout"><section class="pos-catalog">${shiftBanner}<div class="pos-page-title"><div><span class="eyebrow eyebrow-dark">نقطة البيع</span><h2>عملية بيع جديدة</h2><p>${mustStartShift ? 'ابدأ الشيفت أولاً لإتاحة اختيار المنتجات وإتمام البيع.' : 'ابحث باسم الموديل أو الكود ثم اختر اللون والمقاس المطلوب بضغطة واحدة.'}</p></div><div class="pos-shortcut">${icon('scan', 18)}<span>نقطة بيع الفرع</span><kbd>F2</kbd></div></div><label class="pos-search">${icon('search', 20)}<input id="pos-search" placeholder="${mustStartShift ? 'ابدأ الشيفت أولاً لتفعيل نقطة البيع...' : 'ابحث باسم الموديل أو كود الموديل أو الباركود'}" value="${escapeHtml(state.query)}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : 'autofocus'}><kbd>Enter</kbd></label><div class="pos-category-row"><button type="button" class="category-chip ${!selectedCategory ? 'active' : ''}" data-pos-cat="" ${isCheckoutLocked ? 'disabled' : ''}>كل الموديلات <span>${state.data.products.filter((p) => p.isActive).length}</span></button>${state.data.categories.map((category) => { const count = state.data.products.filter((p) => p.isActive && p.categoryId === category.id).length; return `<button type="button" class="category-chip ${selectedCategory === category.id ? 'active' : ''}" data-pos-cat="${category.id}" ${isCheckoutLocked ? 'disabled' : ''}>${escapeHtml(category.name)} <span>${count}</span></button>`; }).join('')}</div><div class="pos-products" style="${mustStartShift ? 'opacity:0.55;' : ''}">${products.map((product, index) => { const stock = product.variants.reduce((sum, variant) => sum + BigInt(variant.quantity), 0n); const pricingSummary = summarizeProductPricing(product); const price = pricingSummary.labelText; const subMeta = product.matrix.isMatrix ? `${product.matrix.rawColors.length ? `${product.matrix.rawColors.length} لون` : ''}${product.matrix.rawColors.length && product.matrix.rawSizes.length ? ' · ' : ''}${product.matrix.sizeRangeLabel}` : `${product.variants.length} نسخة`; return `<button class="pos-product-card" data-pick-product="${product.id}" ${(mustStartShift || isCheckoutLocked || (product.itemKind === 'PRODUCT' && stock <= 0n)) ? 'disabled' : ''}><span class="pos-product-art ${product.imagePath ? 'has-image' : `art-${index % 6}`}">${product.imagePath ? renderProductThumb(product, '', 'pos-product-thumb') : icon('box', 27)}</span><span class="pos-product-info"><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.sku)} · ${escapeHtml(subMeta)} · ${product.itemKind === 'SERVICE' ? 'خدمة' : `${stock} متاح`}</small><b>${escapeHtml(price)}</b></span><span class="add-product-mark">${icon('plus', 16)}</span></button>`; }).join('') || `<div class="pos-no-products"><div class="empty-illustration">${icon('search', 27)}</div><strong>${state.data.products.length ? 'مفيش منتج مطابق للبحث' : 'أضف منتجاتك الأول'}</strong><span>المدير يضيف المنتجات من صفحة المشتريات عند تسجيل فاتورة شراء.</span></div>`}</div></section><aside class="cart-panel"><div class="cart-header"><div><span class="eyebrow eyebrow-dark">الفاتورة الحالية</span><h3>فاتورة جديدة</h3></div><button id="clear-cart" class="text-action" ${(state.cart.length && !isCheckoutLocked) ? '' : 'disabled'}>مسح الكل</button></div>${pendingBanner}<div class="cart-store-name">${icon('store', 16)} ${escapeHtml(state.data.stores.find((store) => store.id === state.data.selectedStoreId)?.name ?? '')}<span class="live-dot"></span></div><div class="cart-items" id="cart-items">${mustStartShift ? `<div class="cart-empty"><span class="cart-empty-icon cart-empty-icon-shift">${icon('clock', 23)}</span><strong>يجب بدء الشيفت أولاً</strong><p>لا يمكن إجراء أي عملية بيع قبل تسجيل بدء الشيفت واستلام الدرج.</p><button type="button" id="cart-start-shift-btn" class="button button-sm shift-start-cta" style="margin-top:12px;">${icon('play', 15)}<span>بدء الشيفت الآن</span></button></div>` : state.cart.length ? state.cart.map((item) => { const matchedProd = productByVariantId.get(item.variantId); const valAttr = item.rawQuantity !== undefined ? item.rawQuantity : String(item.quantity); const normalizedLineQty = normalizeLocalizedNumberInput(valAttr); const lineTotalMinor = (/^[1-9]\d{0,5}$/.test(normalizedLineQty)) ? (BigInt(item.price.amount) * BigInt(normalizedLineQty)).toString() : '0'; return `<div class="cart-line"><div class="cart-line-main"><span class="cart-line-art ${matchedProd?.imagePath ? 'has-image' : ''}">${matchedProd?.imagePath ? renderProductThumb(matchedProd, icon('box', 16), 'cart-line-thumb') : icon('box', 16)}</span><div><strong>${escapeHtml(item.name)}</strong><small>${money(item.price)} × ${item.quantity}</small></div><button class="remove-line" data-remove="${item.variantId}" aria-label="حذف" ${isCheckoutLocked ? 'disabled' : ''}>×</button></div><div class="cart-line-bottom"><div class="quantity-control"><button type="button" aria-label="إنقاص الكمية" data-qty="${item.variantId}" data-delta="-1" ${isCheckoutLocked ? 'disabled' : ''}>−</button><input type="text" inputmode="numeric" class="cart-qty-input" data-qty-input="${item.variantId}" aria-label="كمية ${escapeHtml(item.name)}" value="${escapeHtml(valAttr)}" ${isCheckoutLocked ? 'disabled' : ''} style="width:46px;text-align:center;font-weight:800;border:1px solid var(--line);border-radius:7px;padding:2px 4px;background:var(--surface);color:var(--ink);font-size:13px;"><button type="button" aria-label="زيادة الكمية" data-qty="${item.variantId}" data-delta="1" ${isCheckoutLocked ? 'disabled' : ''}>+</button></div><strong data-line-total="${item.variantId}">${money({ ...item.price, amount: lineTotalMinor })}</strong></div></div>`; }).join('') : `<div class="cart-empty"><span class="cart-empty-icon">${icon('bag', 23)}</span><strong>الفاتورة لسه فاضية</strong><p>اختار منتج من القائمة بالبحث أو اللمس (أو بالباركود إن وجد) عشان تضيفه.</p></div>`}</div><div class="cart-footer"><div class="cart-totals"><div><span>عدد القطع</span><strong id="pos-total-pieces">${totalPieces.toString()}</strong></div><div><span>الإجمالي الفرعي</span><strong id="pos-subtotal-summary">${money({ amount: subtotalMinor.toString(), currency, decimals })}</strong></div>${canDiscount ? `<div style="align-items:center;"><span>خصم الفاتورة (${currency})</span><input type="text" id="pos-discount-input" inputmode="decimal" aria-label="خصم الفاتورة" placeholder="0.00" value="${escapeHtml(state.cartDiscountRaw)}" ${(!mustStartShift && state.cart.length && !isCheckoutLocked) ? '' : 'disabled'} style="width:110px;text-align:left;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface);color:var(--ink);"></div>` : `<div><span>الخصم</span><strong id="pos-discount-summary">${money(discountMoneyObj)}</strong></div>`}<div class="cart-grand-total"><span>الإجمالي المستحق</span><strong id="pos-grand-total">${money(total)}</strong></div></div><div id="pos-input-error" role="alert" style="${hasError ? 'display:block;' : 'display:none;'}margin-bottom:10px;padding:8px 10px;border-radius:8px;background:rgba(190,18,60,0.09);border:1px solid rgba(190,18,60,0.3);color:#be123c;font-size:12px;font-weight:700;">${escapeHtml(errorMessage)}</div><div class="payment-heading"><span>طريقة الدفع</span></div><div class="payment-methods">${[['CASH', 'نقدي', '◉'], ['CARD', 'بطاقة', '▤'], ['MOBILE', 'محفظة', '▦'], ['SPLIT', 'دفع مجزأ (نقدي + إلكتروني)', '⇄']].map(([method, label, mark]) => `<button class="payment-method ${state.paymentMethod === method ? 'selected' : ''}" data-method="${method}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : ''}><span>${mark}</span>${label}</button>`).join('')}</div>${splitPanel}<button id="checkout-button" class="button button-primary checkout-button ${mustStartShift ? 'checkout-button-locked' : ''}" ${(!mustStartShift && !isCheckoutLocked && state.cart.length && !state.isSaving && !hasError) ? '' : 'disabled'}><span>${mustStartShift ? 'ابدأ الشيفت أولاً' : isCheckoutLocked ? 'بانتظار حسم العملية المعلقة' : 'إتمام البيع'}</span><strong>${money(total)}</strong></button><p class="secure-checkout">${icon('wallet', 14)} العملية هتتحفظ مباشرة في قاعدة بيانات المتجر</p></div></div>`;
+  return `<div class="pos-layout"><section class="pos-catalog">${shiftBanner}<div class="pos-filter-sticky"><label class="pos-search">${icon('search', 18)}<input id="pos-search" placeholder="${mustStartShift ? 'ابدأ الشيفت أولاً' : 'بحث بالاسم أو الكود أو الباركود'}" value="${escapeHtml(state.query)}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : 'autofocus'}><kbd><bdi>Enter</bdi></kbd></label><div class="pos-category-row"><button type="button" class="category-chip ${!selectedCategory ? 'active' : ''}" data-pos-cat="" ${isCheckoutLocked ? 'disabled' : ''}>الكل <span>${state.data.products.filter((p) => p.isActive).length}</span></button>${state.data.categories.map((category) => { const count = state.data.products.filter((p) => p.isActive && p.categoryId === category.id).length; return `<button type="button" class="category-chip ${selectedCategory === category.id ? 'active' : ''}" data-pos-cat="${category.id}" ${isCheckoutLocked ? 'disabled' : ''}>${escapeHtml(category.name)} <span>${count}</span></button>`; }).join('')}</div></div><div class="pos-products">${products.map((product, index) => { const stock = product.variants.reduce((sum, variant) => sum + BigInt(variant.quantity), 0n); const pricingSummary = summarizeProductPricing(product); const price = pricingSummary.labelText; const subMeta = product.matrix.isMatrix ? `${product.matrix.rawColors.length ? `${product.matrix.rawColors.length} لون` : ''}${product.matrix.rawColors.length && product.matrix.rawSizes.length ? ' · ' : ''}${product.matrix.sizeRangeLabel}` : `${product.variants.length} نسخة`; return `<button class="pos-product-card" data-pick-product="${product.id}" ${(mustStartShift || isCheckoutLocked || (product.itemKind === 'PRODUCT' && stock <= 0n)) ? 'disabled' : ''}><span class="pos-product-art ${product.imagePath ? 'has-image' : `art-${index % 6}`}">${product.imagePath ? renderProductThumb(product, '', 'pos-product-thumb') : icon('box', 22)}</span><span class="pos-product-info"><strong>${escapeHtml(product.name)}</strong><small><bdi>${escapeHtml(product.sku)}</bdi> · ${escapeHtml(subMeta)} · ${product.itemKind === 'SERVICE' ? 'خدمة' : `${stock} متاح`}</small><b><bdi>${escapeHtml(price)}</bdi></b></span><span class="add-product-mark">${icon('plus', 16)}</span></button>`; }).join('') || `<div class="pos-no-products"><strong>${state.data.products.length ? 'لا توجد أصناف مطابقة للبحث' : 'لا توجد منتجات مسجلة'}</strong><p>${state.data.products.length ? 'جرّب كلمة بحث أخرى أو اختر تصنيفًا مختلفًا.' : 'يضيف المدير المنتجات عند تسجيل فاتورة شراء من صفحة التجار.'}</p></div>`}</div></section><aside class="cart-panel"><div class="cart-header"><h3>الفاتورة الحالية</h3><button id="clear-cart" class="text-action" ${(state.cart.length && !isCheckoutLocked) ? '' : 'disabled'}>مسح الكل</button></div>${pendingBanner}<div class="cart-store-name">${icon('store', 16)} ${escapeHtml(state.data.stores.find((store) => store.id === state.data.selectedStoreId)?.name ?? '')}<span class="live-dot"></span></div><div class="cart-items" id="cart-items">${mustStartShift ? `<div class="cart-empty"><span class="cart-empty-icon cart-empty-icon-shift">${icon('clock', 20)}</span><strong>الشيفت غير مفتوحة</strong><p>افتح الشيفت واستلم الدرج لتسجيل المبيعات.</p><button type="button" id="cart-start-shift-btn" class="button button-primary button-sm shift-start-cta">${icon('play', 15)}<span>بدء الشيفت</span></button></div>` : state.cart.length ? state.cart.map((item) => { const matchedProd = productByVariantId.get(item.variantId); const valAttr = item.rawQuantity !== undefined ? item.rawQuantity : String(item.quantity); const normalizedLineQty = normalizeLocalizedNumberInput(valAttr); const lineTotalMinor = (/^[1-9]\d{0,5}$/.test(normalizedLineQty)) ? (BigInt(item.price.amount) * BigInt(normalizedLineQty)).toString() : '0'; return `<div class="cart-line"><div class="cart-line-main"><span class="cart-line-art ${matchedProd?.imagePath ? 'has-image' : ''}">${matchedProd?.imagePath ? renderProductThumb(matchedProd, icon('box', 16), 'cart-line-thumb') : icon('box', 16)}</span><div><strong>${escapeHtml(item.name)}</strong><small><bdi>${money(item.price)}</bdi> × <bdi>${item.quantity}</bdi></small></div><button class="remove-line" data-remove="${item.variantId}" aria-label="حذف" ${isCheckoutLocked ? 'disabled' : ''}>×</button></div><div class="cart-line-bottom"><div class="quantity-control"><button type="button" aria-label="إنقاص الكمية" data-qty="${item.variantId}" data-delta="-1" ${isCheckoutLocked ? 'disabled' : ''}>−</button><input type="text" inputmode="numeric" class="cart-qty-input" data-qty-input="${item.variantId}" aria-label="كمية ${escapeHtml(item.name)}" value="${escapeHtml(valAttr)}" ${isCheckoutLocked ? 'disabled' : ''}><button type="button" aria-label="زيادة الكمية" data-qty="${item.variantId}" data-delta="1" ${isCheckoutLocked ? 'disabled' : ''}>+</button></div><strong data-line-total="${item.variantId}"><bdi>${money({ ...item.price, amount: lineTotalMinor })}</bdi></strong></div></div>`; }).join('') : `<div class="cart-empty"><span class="cart-empty-icon">${icon('bag', 20)}</span><strong>الفاتورة فارغة</strong><p>اختر منتجًا من القائمة أو امسح الباركود للإضافة.</p></div>`}</div><div class="cart-footer"><div class="cart-totals"><div><span>عدد القطع</span><strong id="pos-total-pieces"><bdi>${totalPieces.toString()}</bdi></strong></div><div><span>الإجمالي الفرعي</span><strong id="pos-subtotal-summary"><bdi>${money({ amount: subtotalMinor.toString(), currency, decimals })}</bdi></strong></div>${canDiscount ? `<div><span>خصم الفاتورة (<bdi>${currency}</bdi>)</span><input type="text" id="pos-discount-input" inputmode="decimal" aria-label="خصم الفاتورة" placeholder="0.00" value="${escapeHtml(state.cartDiscountRaw)}" ${(!mustStartShift && state.cart.length && !isCheckoutLocked) ? '' : 'disabled'}></div>` : `<div><span>الخصم</span><strong id="pos-discount-summary"><bdi>${money(discountMoneyObj)}</bdi></strong></div>`}<div class="cart-grand-total"><span>الإجمالي المستحق</span><strong id="pos-grand-total"><bdi>${money(total)}</bdi></strong></div></div><div id="pos-input-error" role="alert" class="callout callout-danger" ${hasError ? '' : 'hidden'}>${escapeHtml(errorMessage)}</div><div class="payment-heading"><span>طريقة الدفع</span></div><div class="payment-methods">${[['CASH', 'نقدي'], ['CARD', 'بطاقة'], ['MOBILE', 'محفظة'], ['SPLIT', 'دفع مجزأ']].map(([method, label]) => `<button class="payment-method ${state.paymentMethod === method ? 'selected' : ''}" data-method="${method}" ${(mustStartShift || isCheckoutLocked) ? 'disabled' : ''}>${label}</button>`).join('')}</div>${splitPanel}<button id="checkout-button" class="button button-primary checkout-button ${mustStartShift ? 'checkout-button-locked' : ''}" ${(!mustStartShift && !isCheckoutLocked && state.cart.length && !state.isSaving && !hasError) ? '' : 'disabled'}><span>${mustStartShift ? 'ابدأ الشيفت أولاً' : isCheckoutLocked ? 'بانتظار العملية المعلقة' : 'إتمام البيع'}</span><strong><bdi>${money(total)}</bdi></strong></button></div></aside></div>`;
 }
 
-function supplierModal(html, formId, endpoint, convert = (data) => data, successMessage = 'تم حفظ الحركة في سجل التاجر', method = 'POST') {
+function willBankTransferOverdraw(outflowMinor, existingBankOutflowMinor = 0n) {
+  const rawBank = state.data?.treasuryBalances?.bank?.amount;
+  if (rawBank === undefined || rawBank === null) return false;
+  const bankMinor = BigInt(String(rawBank));
+  const netOutflow = BigInt(outflowMinor ?? '0') - BigInt(existingBankOutflowMinor ?? '0');
+  return netOutflow> 0n && (bankMinor - netOutflow) < 0n;
+}
+
+async function confirmBankTransferIfInsufficient(paymentMethod, outflowMinor, existingBankOutflowMinor = 0n) {
+  if (paymentMethod !== 'BANK_TRANSFER') return true;
+  if (!willBankTransferOverdraw(outflowMinor, existingBankOutflowMinor)) return true;
+  const accepted = await showConfirmModal({
+    title: 'تحذير رصيد البنك',
+    message: 'رصيد البنك مش كافي. تكمل؟',
+    confirmText: 'كمّل',
+    cancelText: 'إلغاء',
+    danger: true,
+  });
+  return accepted ? 'confirmed' : false;
+}
+
+function supplierModal(html, formId, endpoint, convert = (data) => data, successMessage = 'تم حفظ الحركة في سجل التاجر', method = 'POST', options = {}) {
   const root = getModalRoot();
   const isPayment = formId === 'monthly-payment-form' || formId === 'purchase-payment-form';
   const submitText = isPayment ? 'تأكيد السداد' : 'حفظ';
@@ -5579,8 +5749,8 @@ function supplierModal(html, formId, endpoint, convert = (data) => data, success
     'monthly-obligation-form': 'إضافة التزام شهري',
     'edit-obligation-form': 'تعديل بيانات الالتزام الشهري',
     'monthly-actual-form': 'تأكيد المصروف الفعلي',
-    'opening-cash-form': 'رصيد الكاش الافتتاحي',
-    'treasury-transfer-form': 'تحويل نقدية بين الدرج والخزينة والبنك',
+    'opening-cash-form': 'الرصيد النقدي الافتتاحي',
+    'treasury-transfer-form': 'تحويل بين الحسابات',
     'transfer-form': 'تحويل مخزون بين الفروع',
     'damage-form': 'تسجيل تالف أو إعدام مخزون',
     'adjust-form': 'تسوية رصيد المخزون',
@@ -5597,7 +5767,17 @@ function supplierModal(html, formId, endpoint, convert = (data) => data, success
     const button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
     try {
       const data = convert(Object.fromEntries(new FormData(event.currentTarget)));
-      await api(endpoint, { method, body: JSON.stringify(data) });
+      let skipConfirm = false;
+      if (typeof options?.confirmBeforeSubmit === 'function') {
+        const verdict = await options.confirmBeforeSubmit(data);
+        if (verdict === false) {
+          isSubmitting = false;
+          button.disabled = false;
+          return;
+        }
+        if (verdict === 'confirmed') skipConfirm = true;
+      }
+      await api(endpoint, { method, skipConfirm, body: JSON.stringify(data) });
       root.innerHTML = '';
       invalidateFinancialCaches();
       await loadData(state.data.selectedStoreId);
@@ -5625,7 +5805,7 @@ function bindFinancialMap() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -5677,7 +5857,7 @@ function bindExpenses() {
   const openExpenseModal = () => {
     const decimals = currencyDecimals(state.data.company.currency);
     const date = localDateIso();
-    supplierModal(`<label>تصنيف المصروف<select name="categoryCode"><option value="UTILITIES">مرافق وفواتير (كهرباء/ماء/إنترنت)</option><option value="RENT">إيجار المحل</option><option value="TRANSPORT">نقل ومواصلات</option><option value="MAINTENANCE">صيانة</option><option value="SUPPLIES">مستلزمات تشغيل</option><option value="OTHER">مصروفات أخرى</option></select></label><div class="form-grid"><label>المبلغ (${state.data.company.currency})<input name="amount" inputmode="decimal" required autofocus></label><label>تاريخ المصروف<input name="expenseDate" type="date" value="${date}" required></label></div><label>طريقة الدفع<select name="paymentMethod"><option value="CASH_DRAWER">درج النقدية</option><option value="CASH_SAFE">الخزينة</option><option value="BANK_TRANSFER">تحويل بنكي</option></select></label><label>ملاحظات وبيان المصروف (كهرباء، بوفيه...)<input name="notes" maxlength="500" placeholder="مثال: فاتورة كهرباء"></label><label>رقم مرجعي (اختياري)<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="storeId" value="${state.data.selectedStoreId}"><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'expense-form', '/api/expenses', (data) => ({ ...data, amount: toMinor(data.amount, decimals) }), 'تم تسجيل المصروف بنجاح وخصمه من الخزينة والمكسب');
+    supplierModal(`<label>تصنيف المصروف<select name="categoryCode"><option value="UTILITIES">مرافق وفواتير (كهرباء/ماء/إنترنت)</option><option value="RENT">إيجار المحل</option><option value="TRANSPORT">نقل ومواصلات</option><option value="MAINTENANCE">صيانة</option><option value="SUPPLIES">مستلزمات تشغيل</option><option value="OTHER">مصروفات أخرى</option></select></label><div class="form-grid"><label>المبلغ (${state.data.company.currency})<input name="amount" inputmode="decimal" required autofocus></label><label>تاريخ المصروف<input name="expenseDate" type="date" value="${date}" required></label></div><label>طريقة الدفع<select name="paymentMethod"><option value="CASH_DRAWER">الدرج النقدي</option><option value="CASH_SAFE">الخزينة</option><option value="BANK_TRANSFER">تحويل بنكي</option></select></label><label>ملاحظات وبيان المصروف (كهرباء، بوفيه...)<input name="notes" maxlength="500" placeholder="مثال: فاتورة كهرباء"></label><label>رقم مرجعي (اختياري)<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="storeId" value="${state.data.selectedStoreId}"><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'expense-form', '/api/expenses', (data) => ({ ...data, amount: toMinor(data.amount, decimals) }), 'تم تسجيل المصروف بنجاح وخصمه من الخزينة والمكسب');
   };
 
   document.querySelector('#new-expense')?.addEventListener('click', openExpenseModal);
@@ -5705,7 +5885,7 @@ function bindExpenses() {
       ['OTHER', 'مصروفات أخرى'],
     ].map(([code, label]) => `<option value="${code}" ${code === catCode ? 'selected' : ''}>${label}</option>`).join('');
     const methodOptions = [
-      ['CASH_DRAWER', 'درج النقدية'],
+      ['CASH_DRAWER', 'الدرج النقدي'],
       ['CASH_SAFE', 'الخزينة'],
       ['BANK_TRANSFER', 'تحويل بنكي'],
     ].map(([code, label]) => `<option value="${code}" ${code === expense.paymentMethod ? 'selected' : ''}>${label}</option>`).join('');
@@ -5787,7 +5967,7 @@ function showDevelopmentResetModal() {
   const root = getModalRoot();
   const isZeroLoginBeta = Boolean(state.data?.betaAutoLogin);
   const expectedPhrase = isZeroLoginBeta ? 'مسح جميع البيانات' : 'مسح بيانات التطوير';
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="development-reset-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">إجراء خاص بنسخة Beta</span><h2 id="development-reset-title">مسح جميع البيانات التشغيلية</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="development-reset-form" class="form-stack modal-form"><div class="license-expiry-banner license-expiry-banner-critical"><span>سيتم مسح جميع المنتجات والمخزون والمبيعات والمشتريات والتجار والمصروفات والقيود والشيفتات لتبدأ من جديد على نظافة.</span></div><label>أعد كتابة عبارة التأكيد: <strong>${expectedPhrase}</strong><input name="confirmation" required autocomplete="off" placeholder="${expectedPhrase}"></label>${isZeroLoginBeta ? '' : '<label>كلمة مرور مدير النظام الحالية<input name="currentPassword" type="password" required autocomplete="current-password"></label>'}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-danger">مسح جميع البيانات</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="development-reset-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">النسخة التجريبية</span><h2 id="development-reset-title">مسح جميع البيانات التشغيلية</h2></div><button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button></div><form id="development-reset-form" class="form-stack modal-form"><div class="license-expiry-banner license-expiry-banner-critical"><span>سيتم مسح جميع المنتجات والمخزون والمبيعات والمشتريات والتجار والمصروفات والقيود والشيفتات لتبدأ من جديد على نظافة.</span></div><label>أعد كتابة عبارة التأكيد: <strong>${expectedPhrase}</strong><input name="confirmation" required autocomplete="off" placeholder="${expectedPhrase}"></label>${isZeroLoginBeta ? '' : '<label>كلمة مرور مدير النظام الحالية<input name="currentPassword" type="password" required autocomplete="current-password"></label>'}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-danger">مسح جميع البيانات</button></div></form></section></div>`;
   root.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', () => { root.innerHTML = ''; }));
   root.querySelector('#development-reset-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -5845,7 +6025,7 @@ function bindSuppliers() {
     const groupStates = new Map();
     const currency = state.data.company.currency;
     const decimals = currencyDecimals(currency);
-    const initialMode = copyFromProductId ? 'NEW' : (initialProductId ? 'EXISTING' : (products.length > 0 ? 'EXISTING' : 'NEW'));
+    const initialMode = copyFromProductId ? 'NEW' : (initialProductId ? 'EXISTING' : (products.length> 0 ? 'EXISTING' : 'NEW'));
 
     const isColorOptionName = (name) => ['لون', 'اللون', 'color'].includes(String(name ?? '').trim().toLowerCase());
     const isSizeOptionName = (name) => ['مقاس', 'المقاس', 'size'].includes(String(name ?? '').trim().toLowerCase());
@@ -5901,9 +6081,9 @@ function bindSuppliers() {
       const key = String(index);
       let gs = groupStates.get(key);
       if (!gs) {
-        const resolvedMode = preferredMode === 'EXISTING' && products.length > 0
+        const resolvedMode = preferredMode === 'EXISTING' && products.length> 0
           ? 'EXISTING'
-          : (preferredMode || (products.length > 0 ? 'EXISTING' : 'NEW'));
+          : (preferredMode || (products.length> 0 ? 'EXISTING' : 'NEW'));
         gs = {
           mode: resolvedMode === 'NEW' ? 'NEW' : 'EXISTING',
           options: [],
@@ -5970,7 +6150,7 @@ function bindSuppliers() {
 
       let comboCount = 1;
       for (const opt of normalizedOptions) comboCount *= opt.values.length;
-      if (comboCount > 200) {
+      if (comboCount> 200) {
         return {
           name, rawSku, categoryId,
           options: normalizedOptions,
@@ -6028,95 +6208,95 @@ function bindSuppliers() {
       const activeColorSet = new Set(parseOptionValues(gs.colorValuesText).map((c) => c.toLowerCase()));
       return `
         <section class="invoice-model-card" data-purchase-group="${index}">
-          <div class="invoice-model-head" style="flex-direction:column;align-items:stretch;gap:10px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div class="invoice-model-head" style="flex-direction:column;align-items:stretch;gap:var(--sp-8);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
               <div class="product-kind-toggle" style="margin-bottom:0;max-width:420px;">
                 <button type="button" class="product-kind-btn ${!isNew ? 'active' : ''}" data-group-mode="EXISTING" ${!products.length ? 'disabled title="لا توجد منتجات مسجلة بعد — أضف منتجًا جديدًا داخل الفاتورة"' : ''}>منتج موجود (إعادة طلب)</button>
                 <button type="button" class="product-kind-btn ${isNew ? 'active' : ''}" data-group-mode="NEW">+ منتج جديد</button>
               </div>
-              <button type="button" class="text-action remove-purchase-group" style="color:var(--rose, #be123c);">× حذف</button>
+              <button type="button" class="text-action remove-purchase-group" style="color:var(--danger-ink);">× حذف</button>
             </div>
 
             <div class="purchase-existing-fields" ${isNew ? 'hidden' : ''}>
               <div class="purchase-group-inputs">
                 <label style="margin:0;"><strong>الموديل:</strong>
-                  <select name="purchaseProduct_${index}" style="margin-top:4px;" ${isNew ? 'disabled' : ''}>
+                  <select name="purchaseProduct_${index}" style="margin-top:var(--sp-4);" ${isNew ? 'disabled' : ''}>
                     ${products.map((product) => `<option value="${product.id}" ${index === 0 && product.id === initialProductId ? 'selected' : ''}>${escapeHtml(product.name)} (${escapeHtml(product.sku)})</option>`).join('')}
                   </select>
                 </label>
                 <label style="margin:0;"><strong>سعر الشراء / الجملة (${currency}):</strong>
-                  <input name="purchaseCost_${index}" inputmode="decimal" required placeholder="مثال: 300" style="margin-top:4px;">
+                  <input name="purchaseCost_${index}" inputmode="decimal" required placeholder="مثال: 300" style="margin-top:var(--sp-4);">
                 </label>
                 <label style="margin:0;"><strong>سعر البيع (${currency}):</strong>
-                  <input name="purchaseRetailPrice_${index}" inputmode="decimal" placeholder="اختياري" style="margin-top:4px;">
+                  <input name="purchaseRetailPrice_${index}" inputmode="decimal" placeholder="اختياري" style="margin-top:var(--sp-4);">
                 </label>
               </div>
             </div>
 
             <div class="purchase-new-fields" ${!isNew ? 'hidden' : ''}>
-              ${products.length > 0 ? `
-                <div class="purchase-copy-product-box" ${!isNew ? 'hidden' : ''} style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-soft, #f8fafc);border:1px dashed var(--line-strong, #cbd5e1);">
-                  <label style="margin:0;font-size:12.5px;"><strong>نسخ مواصفات منتج موجود (ينسخ الفئة والألوان والمقاسات والأسعار تلقائيًا):</strong>
-                    <select data-copy-from-product="${index}" style="margin-top:4px;">
+              ${products.length> 0 ? `
+                <div class="purchase-copy-product-box" ${!isNew ? 'hidden' : ''} style="margin-bottom:var(--sp-8);padding:var(--sp-8) var(--sp-8);border-radius:var(--r-control);background:var(--bg-page);border:1px dashed var(--line-strong, var(--hairline-strong));">
+                  <label style="margin:0;font-size:var(--fs-13);"><strong>نسخ مواصفات منتج موجود (ينسخ الفئة والألوان والمقاسات والأسعار تلقائيًا):</strong>
+                    <select data-copy-from-product="${index}" style="margin-top:var(--sp-4);">
                       <option value="">— بدء منتج جديد من الصفر —</option>
                       ${products.map((product) => `<option value="${product.id}" ${index === 0 && product.id === copyFromProductId ? 'selected' : ''}>نسخ من: ${escapeHtml(product.name)} (${escapeHtml(product.sku)})</option>`).join('')}
                     </select>
                   </label>
                 </div>
               ` : ''}
-              <div class="form-grid" style="gap:10px;margin-bottom:8px;">
+              <div class="form-grid" style="gap:var(--sp-8);margin-bottom:var(--sp-8);">
                 <label style="margin:0;"><strong>اسم المنتج الجديد:</strong>
-                  <input name="newProductName_${index}" minlength="2" maxlength="120" placeholder="مثال: كوتشي ميلانو رانينج" ${isNew ? 'required' : ''} style="margin-top:4px;">
+                  <input name="newProductName_${index}" minlength="2" maxlength="120" placeholder="مثال: كوتشي ميلانو رانينج" ${isNew ? 'required' : ''} style="margin-top:var(--sp-4);">
                 </label>
                 <label style="margin:0;"><strong>كود المنتج:</strong>
-                  <input name="newProductSku_${index}" maxlength="64" placeholder="مثال: MIL-205" ${isNew ? 'required' : ''} style="margin-top:4px;">
+                  <input name="newProductSku_${index}" maxlength="64" placeholder="مثال: MIL-205" ${isNew ? 'required' : ''} style="margin-top:var(--sp-4);">
                 </label>
                 <label style="margin:0;"><strong>الفئة:</strong>
-                  <div class="category-select-row" style="margin-top:4px;">
+                  <div class="category-select-row" style="margin-top:var(--sp-4);">
                     <select name="newProductCategory_${index}" data-inline-category-select>
                       ${categoryOptionsMarkup()}
                     </select>
-                    <button type="button" class="text-action inline-add-category-btn" data-inline-category-btn="${index}">+ فئة</button>
+                    <button type="button" class="text-action" data-inline-category-btn="${index}">+ فئة</button>
                   </div>
                 </label>
               </div>
-              <div class="form-grid" style="gap:10px;margin-bottom:8px;">
+              <div class="form-grid" style="gap:var(--sp-8);margin-bottom:var(--sp-8);">
                 <label style="margin:0;"><strong>سعر الشراء / الجملة (${currency}):</strong>
-                  <input name="newPurchaseCost_${index}" inputmode="decimal" ${isNew ? 'required' : ''} placeholder="مثال: 300" style="margin-top:4px;">
+                  <input name="newPurchaseCost_${index}" inputmode="decimal" ${isNew ? 'required' : ''} placeholder="مثال: 300" style="margin-top:var(--sp-4);">
                 </label>
                 <label style="margin:0;"><strong>سعر البيع (${currency}) (اختياري):</strong>
-                  <input name="newPurchaseRetailPrice_${index}" inputmode="decimal" placeholder="اختياري — للتسعير لاحقًا" style="margin-top:4px;">
+                  <input name="newPurchaseRetailPrice_${index}" inputmode="decimal" placeholder="اختياري — للتسعير لاحقًا" style="margin-top:var(--sp-4);">
                 </label>
               </div>
-              <div class="carton-builder-box" data-carton-box="${index}" ${!isNew ? 'hidden' : ''} style="padding:12px;border-radius:10px;background:var(--surface-soft, #f8fafc);border:1px solid var(--line-strong, #cbd5e1);display:grid;gap:10px;margin-bottom:8px;">
-                <div data-carton-rows="${index}" style="display:grid;gap:8px;"></div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="carton-builder-box" data-carton-box="${index}" ${!isNew ? 'hidden' : ''} style="padding:var(--sp-12);border-radius:var(--r-control);background:var(--bg-page);border:1px solid var(--line-strong, var(--hairline-strong));display:grid;gap:var(--sp-8);margin-bottom:var(--sp-8);">
+                <div data-carton-rows="${index}" style="display:grid;gap:var(--sp-8);"></div>
+                <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
                   <button type="button" class="date-preset-chip" data-add-carton-row="${index}">+ إضافة كرتونة أخرى لهذا المنتج (نوع أو مقاس إضافي)</button>
                 </div>
-                <div style="display:grid;gap:6px;">
-                  <strong style="font-size:12px;">ألوان سريعة (اضغط للإضافة أو الإزالة):</strong>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <div style="display:grid;gap:var(--sp-4);">
+                  <strong style="font-size:var(--fs-12);">ألوان سريعة (اضغط للإضافة أو الإزالة):</strong>
+                  <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
                     ${QUICK_COLORS.map((c) => `<button type="button" class="date-preset-chip ${activeColorSet.has(c.toLowerCase()) ? 'active' : ''}" data-quick-color="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
                   </div>
-                  <div style="display:grid;grid-template-columns:minmax(90px,0.5fr) minmax(200px,2.5fr);gap:8px;align-items:center;margin-top:2px;">
-                    <span style="font-size:12.5px;font-weight:700;">الألوان:</span>
+                  <div style="display:grid;grid-template-columns:minmax(90px,0.5fr) minmax(200px,2.5fr);gap:var(--sp-8);align-items:center;margin-top:var(--sp-2);">
+                    <span style="font-size:var(--fs-13);font-weight:var(--fw-semibold);">الألوان:</span>
                     <input data-color-values="${index}" value="${escapeHtml(gs.colorValuesText)}" placeholder="اختر من الألوان السريعة بالأعلى أو اكتب ألوان مفصولة بفاصلة (مثال: أسود، أبيض) — اتركه فارغًا لبدون لون">
                   </div>
                 </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px dashed var(--line-strong, #cbd5e1);">
-                  <span data-carton-summary="${index}" style="font-size:12px;color:var(--ink);"></span>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;padding-top:var(--sp-8);border-top:1px dashed var(--line-strong, var(--hairline-strong));">
+                  <span data-carton-summary="${index}" style="font-size:var(--fs-12);color:var(--ink);"></span>
                   <button type="button" class="button button-secondary button-sm" data-carton-toggle-matrix="${index}">تعديل المقاسات وجدول الكميات ▾</button>
                 </div>
               </div>
-              <div class="inline-options-box" data-inline-options-box="${index}" ${!isNew || !gs.cartonMatrixOpen ? 'hidden' : ''} style="padding:10px;border-radius:10px;background:var(--surface-soft, #f8fafc);border:1px solid var(--line, #e2e8f0);">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong style="font-size:12px;">المقاسات والخيارات الإضافية:</strong>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <div  data-inline-options-box="${index}" ${!isNew || !gs.cartonMatrixOpen ? 'hidden' : ''} style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-page);border:1px solid var(--hairline);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;margin-bottom:var(--sp-8);">
+                  <strong style="font-size:var(--fs-12);">المقاسات والخيارات الإضافية:</strong>
+                  <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
                     <button type="button" class="date-preset-chip" data-opt-preset="single">صنف مفرد (بدون خيارات)</button>
                     <button type="button" class="date-preset-chip" data-opt-add>+ إضافة خيار</button>
                   </div>
                 </div>
-                <div class="inline-options-list" data-inline-options-list="${index}" style="display:grid;gap:6px;"></div>
+                <div  data-inline-options-list="${index}" style="display:grid;gap:var(--sp-4);"></div>
               </div>
             </div>
           </div>
@@ -6129,7 +6309,7 @@ function bindSuppliers() {
     };
 
     const modalHtml = `
-      <div class="form-grid" style="margin-bottom:8px;gap:10px;">
+      <div class="form-grid" style="margin-bottom:var(--sp-8);gap:var(--sp-8);">
         <label>التاجر / المورد
           <select name="supplierId">
             ${activeSuppliers.map((supplier) => `<option value="${supplier.id}" ${supplier.id === supplierId ? 'selected' : ''}>${escapeHtml(supplier.name)}</option>`).join('')}
@@ -6140,7 +6320,7 @@ function bindSuppliers() {
         </label>
       </div>
 
-      <div class="purchase-live-planner" id="purchase-live-planner" style="margin-bottom:10px;">
+      <div class="purchase-live-planner" id="purchase-live-planner" style="margin-bottom:var(--sp-8);">
         <div class="purchase-compact-bar">
           <div class="purchase-compact-stats">
             <span class="purchase-stat-chip">
@@ -6194,11 +6374,11 @@ function bindSuppliers() {
 
       <div id="purchase-lines">${groupMarkup(groupIndex, initialMode)}</div>
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+      <div style="display:flex;gap:var(--sp-8);flex-wrap:wrap;margin-bottom:var(--sp-12);">
         <button id="add-purchase-new-product" type="button" class="button button-secondary">
           + إضافة منتج جديد للفاتورة
         </button>
-        ${products.length > 0 ? '<button id="add-purchase-product" type="button" class="button button-secondary">+ إعادة طلب منتج موجود</button>' : ''}
+        ${products.length> 0 ? '<button id="add-purchase-product" type="button" class="button button-secondary">+ إعادة طلب منتج موجود</button>' : ''}
       </div>
 
       <!-- Clean Payment & Summary Box -->
@@ -6216,7 +6396,7 @@ function bindSuppliers() {
           <strong id="invoice-expected-profit-text">—</strong>
         </div>
 
-        <div style="display:grid;gap:6px;">
+        <div style="display:grid;gap:var(--sp-4);">
           <label><strong>طريقة السداد:</strong></label>
           <div class="product-kind-toggle" id="payment-choice-toggle" style="margin-bottom:0;">
             <button type="button" class="product-kind-btn active" data-pay-mode="FULL_CASH">دفع كاش كامل</button>
@@ -6231,7 +6411,7 @@ function bindSuppliers() {
           </label>
           <label>خزينة / وسيلة الدفع
             <select name="paymentMethod">
-              <option value="CASH">درج النقدية (كاش)</option>
+              <option value="CASH">الدرج النقدي (كاش)</option>
               <option value="BANK_TRANSFER">تحويل بنكي</option>
               <option value="CARD">بطاقة بنكية</option>
               <option value="MOBILE">محفظة إلكترونية</option>
@@ -6244,7 +6424,7 @@ function bindSuppliers() {
           <strong id="invoice-remaining-text">0.00 ${currency}</strong>
         </div>
 
-        <label style="margin-top:6px;">ملاحظات الفاتورة (اختياري)
+        <label style="margin-top:var(--sp-4);">ملاحظات الفاتورة (اختياري)
           <input name="notes" maxlength="500" placeholder="ملاحظات أو رقم إذن الاستلام...">
         </label>
       </div>
@@ -6293,7 +6473,7 @@ function bindSuppliers() {
         } else {
           const plan = buildInlineProductPlan(section, gs);
           if (plan.name.length < 2) throw new Error('أدخل اسم المنتج الجديد (حرفان على الأقل)');
-          if (!plan.rawSku) throw new Error(`أدخل كود المنتج (SKU) للمنتج (${plan.name})`);
+          if (!plan.rawSku) throw new Error(`أدخل كود المنتج «${plan.name}»`);
           if (plan.duplicateOptionName) throw new Error(`لا يمكن تكرار اسم الخيار داخل المنتج (${plan.name})`);
           if (plan.incompleteOption) throw new Error(`أكمل اسم الخيار وقيمه للمنتج (${plan.name}) أو احذف الصف الفارغ`);
           if (plan.overLimit) throw new Error(`عدد التركيبات للمنتج (${plan.name}) يتجاوز الحد الأقصى (200 تركيبة)`);
@@ -6314,7 +6494,7 @@ function bindSuppliers() {
           let productPurchasedCount = 0;
           const variants = plan.combinations.map((combo) => {
             const qty = Math.max(0, Math.floor(Number(combo.qty) || 0));
-            if (qty > 0) {
+            if (qty> 0) {
               productPurchasedCount += 1;
               exactTotalMinor += BigInt(unitCostMinor) * BigInt(qty);
             }
@@ -6350,7 +6530,7 @@ function bindSuppliers() {
         const rawPct = String(data.targetProfitPercent ?? '').trim().replace(',', '.');
         if (!rawPct) throw new Error('أدخل نسبة الربح المستهدفة أو ألغِ تفعيل خيار نسبة الربح');
         const parsedPct = Number(rawPct);
-        if (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct > 100000) {
+        if (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct> 100000) {
           throw new Error('نسبة الربح المستهدفة يجب أن تكون رقمًا صحيحًا بين 0 و 100000');
         }
         targetProfitPercent = parsedPct;
@@ -6371,6 +6551,8 @@ function bindSuppliers() {
         totalAmount: exactTotalMinor.toString(),
         paidAmount: toMinor(data.paidAmount, decimals),
       };
+    }, 'تم حفظ الحركة في سجل التاجر', 'POST', {
+      confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(payload.paymentMethod, payload.paidAmount),
     });
 
     const root = getModalRoot();
@@ -6385,28 +6567,28 @@ function bindSuppliers() {
       const host = section.querySelector(`[data-carton-rows="${index}"]`);
       if (!host) return;
       host.innerHTML = gs.cartons.map((row, rowIdx) => `
-        <div class="carton-row-card" data-carton-row="${rowIdx}" style="padding:10px;border-radius:8px;background:var(--surface, #fff);border:1px solid var(--line, #e2e8f0);display:grid;gap:8px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:12px;">كرتونة ${rowIdx + 1}:</strong>
-              <div style="display:inline-flex;align-items:center;gap:4px;">
+        <div  data-carton-row="${rowIdx}" style="padding:var(--sp-8);border-radius:var(--r-control);background:var(--bg-card);border:1px solid var(--hairline);display:grid;gap:var(--sp-8);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:var(--sp-8);flex-wrap:wrap;">
+              <strong style="font-size:var(--fs-12);">كرتونة ${rowIdx + 1}:</strong>
+              <div style="display:inline-flex;align-items:center;gap:var(--sp-4);">
                 <button type="button" class="date-preset-chip" data-carton-dec="${rowIdx}" aria-label="تقليل عدد الكراتين">−</button>
-                <input type="number" min="1" step="1" data-carton-count="${rowIdx}" value="${row.count}" style="width:58px;text-align:center;font-weight:700;">
+                <input type="number" min="1" step="1" data-carton-count="${rowIdx}" value="${row.count}" style="width:58px;text-align:center;font-weight:var(--fw-semibold);">
                 <button type="button" class="date-preset-chip" data-carton-inc="${rowIdx}" aria-label="زيادة عدد الكراتين">+</button>
               </div>
-              <span data-carton-row-pieces="${rowIdx}" style="font-size:11.5px;color:var(--muted);">(${row.count} × ${row.cartonSize} = ${row.count * row.cartonSize} قطعة)</span>
+              <span data-carton-row-pieces="${rowIdx}" style="font-size:var(--fs-12);color:var(--muted);">(${row.count} × ${row.cartonSize} = ${row.count * row.cartonSize} قطعة)</span>
             </div>
-            ${gs.cartons.length > 1 ? `<button type="button" class="text-action" data-remove-carton-row="${rowIdx}" style="color:var(--rose, #be123c);">× حذف</button>` : ''}
+            ${gs.cartons.length> 1 ? `<button type="button" class="text-action" data-remove-carton-row="${rowIdx}" style="color:var(--danger-ink);">× حذف</button>` : ''}
           </div>
           <div>
-            <small style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">نوع الكرتونة (نطاق المقاسات):</small>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <small style="font-size:var(--fs-12);color:var(--muted);display:block;margin-bottom:var(--sp-4);">نوع الكرتونة (نطاق المقاسات):</small>
+            <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
               ${CARTON_TYPES.map((ct) => `<button type="button" class="date-preset-chip ${gs.useCartonPreset && row.typeId === ct.id ? 'active' : ''}" data-carton-type="${ct.id}" data-carton-row="${rowIdx}">${escapeHtml(ct.label)} (${escapeHtml(ct.rangeLabel)})</button>`).join('')}
             </div>
           </div>
           <div>
-            <small style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">حجم الكرتونة:</small>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <small style="font-size:var(--fs-12);color:var(--muted);display:block;margin-bottom:var(--sp-4);">حجم الكرتونة:</small>
+            <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
               ${CARTON_SIZES.map((sz) => `<button type="button" class="date-preset-chip ${gs.useCartonPreset && row.cartonSize === sz ? 'active' : ''}" data-carton-size="${sz}" data-carton-row="${rowIdx}">${sz} قطع</button>`).join('')}
             </div>
           </div>
@@ -6498,7 +6680,7 @@ function bindSuppliers() {
 
       const actualWac = computeProductActualWac(product.variants);
       if (costInput) {
-        costInput.placeholder = actualWac && BigInt(actualWac.amount) > 0n
+        costInput.placeholder = actualWac && BigInt(actualWac.amount)> 0n
           ? `الفعلي: ${decimalPrice(actualWac)}`
           : 'مثال: 300';
       }
@@ -6525,14 +6707,14 @@ function bindSuppliers() {
         .map((opt, optIdx) => ({ opt, optIdx }))
         .filter(({ opt }) => !isColorOptionName(opt.name));
       if (!nonColorEntries.length) {
-        listEl.innerHTML = '<div style="font-size:12px;color:var(--muted);">بدون مقاسات أو خيارات إضافية — يمكنك تعديل الألوان من الأعلى أو الضغط على «+ إضافة خيار».</div>';
+        listEl.innerHTML = '<div style="font-size:var(--fs-12);color:var(--muted);">بدون مقاسات أو خيارات إضافية — يمكنك تعديل الألوان من الأعلى أو الضغط على «+ إضافة خيار».</div>';
         return;
       }
       listEl.innerHTML = nonColorEntries.map(({ opt, optIdx }) => `
-        <div class="inline-option-row" data-opt-index="${optIdx}" style="display:grid;grid-template-columns:minmax(110px,1fr) minmax(180px,2.2fr) auto;gap:6px;align-items:center;">
+        <div  data-opt-index="${optIdx}" style="display:grid;grid-template-columns:minmax(110px,1fr) minmax(180px,2.2fr) auto;gap:var(--sp-4);align-items:center;">
           <input data-opt-name="${optIdx}" maxlength="64" value="${escapeHtml(opt.name)}" placeholder="اسم الخيار (مثال: المقاس)">
           <input data-opt-values="${optIdx}" value="${escapeHtml(opt.valuesText)}" placeholder="القيم مفصولة بفاصلة (مثال: 42، 43، 44)">
-          <button type="button" class="text-action" data-opt-remove="${optIdx}" style="color:var(--rose, #be123c);" title="حذف الخيار">×</button>
+          <button type="button" class="text-action" data-opt-remove="${optIdx}" style="color:var(--danger-ink);" title="حذف الخيار">×</button>
         </div>
       `).join('');
     };
@@ -6561,7 +6743,7 @@ function bindSuppliers() {
         let groupQty = 0n;
         if (isNew) {
           for (const combo of plan?.combinations ?? []) {
-            if (combo.qty > 0) groupQty += BigInt(combo.qty);
+            if (combo.qty> 0) groupQty += BigInt(combo.qty);
           }
         } else {
           const groupSel = selections.get(index) ?? new Map();
@@ -6575,7 +6757,7 @@ function bindSuppliers() {
         if (costStr) {
           try {
             const parsedCost = BigInt(toMinor(costStr, decimals));
-            if (parsedCost > 0n) unitCostMinor = parsedCost;
+            if (parsedCost> 0n) unitCostMinor = parsedCost;
           } catch { /* invalid cost input keeps the line unpriced */ }
         }
 
@@ -6585,7 +6767,7 @@ function bindSuppliers() {
         if (retailStr) {
           try {
             const parsedRetail = BigInt(toMinor(retailStr, decimals));
-            if (parsedRetail > 0n) unitRetailMinor = parsedRetail;
+            if (parsedRetail> 0n) unitRetailMinor = parsedRetail;
             else retailInvalid = true;
           } catch {
             retailInvalid = true;
@@ -6593,7 +6775,7 @@ function bindSuppliers() {
         }
 
         const groupCostTotalMinor = (unitCostMinor ?? 0n) * groupQty;
-        const hasGroupRetail = unitRetailMinor !== null && unitRetailMinor > 0n;
+        const hasGroupRetail = unitRetailMinor !== null && unitRetailMinor> 0n;
         const groupRetailTotalMinor = (hasGroupRetail ? unitRetailMinor : 0n) * groupQty;
 
         totalPieces += groupQty;
@@ -6651,16 +6833,16 @@ function bindSuppliers() {
         if (plannerProfitEl) { plannerProfitEl.textContent = '—'; plannerProfitEl.style.color = ''; }
         if (plannerProfitSubEl) plannerProfitSubEl.textContent = '';
         if (invoiceProfitEl) { invoiceProfitEl.textContent = '—'; invoiceProfitEl.style.color = ''; }
-      } else if (unpricedPieces > 0n) {
+      } else if (unpricedPieces> 0n) {
         const partialProfit = totalAssignedRetailMinor - pricedCostMinor;
-        const profitColor = partialProfit < 0n ? 'var(--rose, #be123c)' : 'var(--green, #15803d)';
+        const profitColor = partialProfit < 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
         if (plannerProfitEl) { plannerProfitEl.textContent = fmtMoney(partialProfit); plannerProfitEl.style.color = profitColor; }
         if (plannerProfitSubEl) plannerProfitSubEl.textContent = '(للمسعّر)';
         if (invoiceProfitEl) { invoiceProfitEl.textContent = `${fmtMoney(partialProfit)} (للقطع المسعّرة فقط)`; invoiceProfitEl.style.color = profitColor; }
       } else {
         const netProfit = totalAssignedRetailMinor - totalCostMinor;
-        const roiPct = totalCostMinor > 0n ? (Number((netProfit * 1000n) / totalCostMinor) / 10).toFixed(1) : '0';
-        const profitColor = netProfit < 0n ? 'var(--rose, #be123c)' : 'var(--green, #15803d)';
+        const roiPct = totalCostMinor> 0n ? (Number((netProfit * 1000n) / totalCostMinor) / 10).toFixed(1) : '0';
+        const profitColor = netProfit < 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
         if (plannerProfitEl) { plannerProfitEl.textContent = fmtMoney(netProfit); plannerProfitEl.style.color = profitColor; }
         if (plannerProfitSubEl) plannerProfitSubEl.textContent = `(${roiPct}%)`;
         if (invoiceProfitEl) { invoiceProfitEl.textContent = `${fmtMoney(netProfit)} (${roiPct}%)`; invoiceProfitEl.style.color = profitColor; }
@@ -6711,7 +6893,7 @@ function bindSuppliers() {
         if (plannerTargetSubEl) plannerTargetSubEl.textContent = `(ربح ${escapeHtml(String(parsedPct))}% = ${escapeHtml(fmtMoney(targetProfitMinor))})`;
         if (formulaBannerEl) formulaBannerEl.hidden = true;
 
-        const progressPct = targetSalesMinor > 0n
+        const progressPct = targetSalesMinor> 0n
           ? Math.min(100, Math.max(0, Number((totalAssignedRetailMinor * 1000n) / targetSalesMinor) / 10))
           : 0;
         if (progressFillEl) progressFillEl.style.width = `${progressPct.toFixed(1)}%`;
@@ -6720,11 +6902,11 @@ function bindSuppliers() {
           if (totalCostMinor === 0n) {
             remainingBannerEl.className = 'purchase-target-remaining-banner';
             remainingBannerEl.innerHTML = '<span>في انتظار إدخال سعر الجملة والكميات لحساب المتبقي.</span>';
-          } else if (remainingToTargetMinor > 0n) {
+          } else if (remainingToTargetMinor> 0n) {
             remainingBannerEl.className = 'purchase-target-remaining-banner is-pending';
             if (unpricedPieces === 1n) {
               remainingBannerEl.innerHTML = `<div><strong>فاضل لك ${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> عشان توصل للمبلغ المستهدف — باقي <strong>قطعة واحدة غير مسعّرة</strong>، لو اتسعرت بـ <strong>${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> توصل للهدف تمامًا.</div>`;
-            } else if (unpricedPieces > 1n) {
+            } else if (unpricedPieces> 1n) {
               const avgPerUnpriced = (remainingToTargetMinor + unpricedPieces - 1n) / unpricedPieces;
               remainingBannerEl.innerHTML = `<div><strong>فاضل لك ${escapeHtml(fmtMoney(remainingToTargetMinor))}</strong> عشان توصل للمبلغ المستهدف (${escapeHtml(fmtMoney(targetSalesMinor))}) — باقي <strong>${unpricedPieces.toString()} قطع غير مسعّرة</strong> (متوسط <strong>${escapeHtml(fmtMoney(avgPerUnpriced))}</strong> للقطعة).</div>`;
             } else {
@@ -6732,11 +6914,11 @@ function bindSuppliers() {
             }
           } else if (remainingToTargetMinor === 0n) {
             remainingBannerEl.className = 'purchase-target-remaining-banner is-reached';
-            remainingBannerEl.innerHTML = `<div><strong>وصلت للهدف تمامًا!</strong> إجمالي البيع المسعّر <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor))}</strong> يُحقق ربحًا صافيًا <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor - totalCostMinor))}</strong> (${parsedPct}%).</div>`;
+            remainingBannerEl.innerHTML = `<div><strong>وصلت للهدف تمامًا.</strong> إجمالي البيع المسعّر <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor))}</strong> يُحقق ربحًا صافيًا <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor - totalCostMinor))}</strong> (${parsedPct}%).</div>`;
           } else {
             const surplus = -remainingToTargetMinor;
             remainingBannerEl.className = 'purchase-target-remaining-banner is-exceeded';
-            remainingBannerEl.innerHTML = `<div><strong>تجاوزت الهدف بـ +${escapeHtml(fmtMoney(surplus))}!</strong> إجمالي البيع المسعّر <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor))}</strong> (ربح متوقع ${escapeHtml(fmtMoney(totalAssignedRetailMinor - totalCostMinor))}).</div>`;
+            remainingBannerEl.innerHTML = `<div><strong>تجاوزت الهدف بمقدار +${escapeHtml(fmtMoney(surplus))}.</strong> إجمالي البيع المسعّر <strong>${escapeHtml(fmtMoney(totalAssignedRetailMinor))}</strong> (ربح متوقع ${escapeHtml(fmtMoney(totalAssignedRetailMinor - totalCostMinor))}).</div>`;
           }
         }
       }
@@ -6748,29 +6930,29 @@ function bindSuppliers() {
 
         if (snap.isNew) {
           const comboCount = snap.plan?.combinations?.length ?? 0;
-          chips.push(`<span class="purchase-meta-chip-actual" style="border-color:var(--brand, #2563eb);color:var(--brand, #2563eb);">منتج جديد يُنشأ مع الفاتورة · <strong>${comboCount} تركيبة</strong></span>`);
+          chips.push(`<span class="purchase-meta-chip-actual" style="border-color:var(--accent);color:var(--accent);">منتج جديد يُنشأ مع الفاتورة · <strong>${comboCount} تركيبة</strong></span>`);
         } else if (snap.product) {
           const actualWac = computeProductActualWac(snap.product.variants);
           const pricing = summarizeProductPricing(snap.product);
-          chips.push(`<span class="purchase-meta-chip-actual">الجملة الفعلي بالمخزن: <strong>${actualWac && BigInt(actualWac.amount) > 0n ? escapeHtml(money(actualWac)) : 'بانتظار أول شراء'}</strong></span>`);
+          chips.push(`<span class="purchase-meta-chip-actual">الجملة الفعلي بالمخزن: <strong>${actualWac && BigInt(actualWac.amount)> 0n ? escapeHtml(money(actualWac)) : 'بانتظار أول شراء'}</strong></span>`);
           chips.push(`<span class="purchase-meta-chip-actual">سعر البيع الفعلي الحالي: <strong>${!pricing.allUnpriced ? escapeHtml(pricing.labelText) : 'غير مسعّر بعد'}</strong></span>`);
         }
 
         if (snap.retailInvalid) {
-          chips.push('<span class="purchase-meta-chip-actual" style="border-color:var(--rose,#be123c);color:var(--rose,#be123c);">أدخل سعر بيع أكبر من صفر أو اتركه فارغًا</span>');
+          chips.push('<span class="purchase-meta-chip-actual" style="border-color:var(--danger-ink);color:var(--danger-ink);">أدخل سعر بيع أكبر من صفر أو اتركه فارغًا</span>');
         } else if (snap.hasGroupRetail && snap.unitCostMinor) {
           const unitProfit = snap.unitRetailMinor - snap.unitCostMinor;
           const marginPct = (Number((unitProfit * 1000n) / snap.unitCostMinor) / 10).toFixed(1);
-          const color = unitProfit < 0n ? 'var(--rose, #be123c)' : 'var(--green, #15803d)';
+          const color = unitProfit < 0n ? 'var(--danger-ink)' : 'var(--success-ink)';
           chips.push(`<span class="purchase-meta-chip-actual" style="color:${color};border-color:${color};">ربح القطعة: <strong>${escapeHtml(fmtMoney(unitProfit))} (${marginPct}%)</strong>${unitProfit < 0n ? ' · أقل من الجملة!' : ''}</span>`);
         }
 
-        if (snap.groupQty > 0n) {
+        if (snap.groupQty> 0n) {
           chips.push(`<span class="purchase-meta-chip-actual">المستلم: <strong>${snap.groupQty.toString()} قطعة</strong> · جملة الموديل: <strong>${escapeHtml(fmtMoney(snap.groupCostTotalMinor))}</strong>${snap.hasGroupRetail ? ` · بيع الموديل: <strong style="color:var(--purple);">${escapeHtml(fmtMoney(snap.groupRetailTotalMinor))}</strong>` : ''}</span>`);
         }
 
         let targetSuggestBtn = '';
-        if (activeTargetValid && targetSalesMinor > 0n && remainingToTargetMinor > 0n && snap.groupQty > 0n && !snap.hasGroupRetail) {
+        if (activeTargetValid && targetSalesMinor> 0n && remainingToTargetMinor> 0n && snap.groupQty> 0n && !snap.hasGroupRetail) {
           const suggestedUnitMinor = (remainingToTargetMinor + snap.groupQty - 1n) / snap.groupQty;
           const suggestedDec = decimalPrice({ amount: suggestedUnitMinor.toString(), decimals });
           const btnLabel = snap.groupQty === 1n
@@ -6798,7 +6980,7 @@ function bindSuppliers() {
         paidMinor = BigInt(toMinor(paidInput.value || '0', decimals));
       } catch { /* invalid paid input keeps zero */ }
 
-      const remainingMinor = totalCostMinor > paidMinor ? totalCostMinor - paidMinor : 0n;
+      const remainingMinor = totalCostMinor> paidMinor ? totalCostMinor - paidMinor : 0n;
       const remainingFormatted = decimalPrice({ amount: remainingMinor.toString(), decimals });
       form.querySelector('#invoice-remaining-text').textContent = `${remainingFormatted} ${currency}`;
     };
@@ -6818,7 +7000,7 @@ function bindSuppliers() {
       try { totalMinor = BigInt(toMinor(form.querySelector('#purchase-total-hidden').value || '0', decimals)); } catch { /* keep zero */ }
       let paidMinor = 0n;
       try { paidMinor = BigInt(toMinor(form.querySelector('#purchase-paid-input').value || '0', decimals)); } catch { /* keep zero */ }
-      const rem = totalMinor > paidMinor ? totalMinor - paidMinor : 0n;
+      const rem = totalMinor> paidMinor ? totalMinor - paidMinor : 0n;
       form.querySelector('#invoice-remaining-text').textContent = `${decimalPrice({ amount: rem.toString(), decimals })} ${currency}`;
     });
 
@@ -6856,44 +7038,44 @@ function bindSuppliers() {
         if (inlineOptBox) inlineOptBox.hidden = !gs.cartonMatrixOpen;
         gridEl.hidden = !gs.cartonMatrixOpen;
         if (plan.duplicateOptionName) {
-          gridEl.innerHTML = '<div style="padding:10px;border-radius:8px;color:var(--rose,#be123c);font-size:12px;">لا يمكن تكرار نفس اسم الخيار مرتين.</div>';
+          gridEl.innerHTML = '<div style="padding:var(--sp-8);border-radius:var(--r-control);color:var(--danger-ink);font-size:var(--fs-12);">لا يمكن تكرار نفس اسم الخيار مرتين.</div>';
           return;
         }
         if (plan.incompleteOption) {
-          gridEl.innerHTML = '<div style="padding:10px;border-radius:8px;color:var(--muted);font-size:12px;">أكمل اسم الخيار وقيمه (مفصولة بفاصلة) لتوليد جدول الكميات.</div>';
+          gridEl.innerHTML = '<div style="padding:var(--sp-8);border-radius:var(--r-control);color:var(--muted);font-size:var(--fs-12);">أكمل اسم الخيار وقيمه (مفصولة بفاصلة) لتوليد جدول الكميات.</div>';
           return;
         }
         if (plan.overLimit) {
-          gridEl.innerHTML = `<div style="padding:10px;border-radius:8px;color:var(--rose,#be123c);font-size:12px;">عدد التركيبات (${plan.comboCount}) يتجاوز الحد الأقصى المسموح به (200 تركيبة). قلّل عدد القيم.</div>`;
+          gridEl.innerHTML = `<div style="padding:var(--sp-8);border-radius:var(--r-control);color:var(--danger-ink);font-size:var(--fs-12);">عدد التركيبات (${plan.comboCount}) يتجاوز الحد الأقصى المسموح به (200 تركيبة). قلّل عدد القيم.</div>`;
           return;
         }
         if (plan.options.length === 2) {
           const [optA, optB] = plan.options;
           const comboMap = new Map(plan.combinations.map((c) => [`${c.attributes[optA.key]}:::${c.attributes[optB.key]}`, c]));
-          const canSerie = optB.values.length >= 3;
+          const canSerie = optB.values.length>= 3;
           gridEl.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:700;color:var(--muted);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);flex-wrap:wrap;">
+              <span style="font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--muted);">
                 كميات التركيبات (${optA.values.length} × ${optB.values.length} = ${plan.combinations.length} تركيبة):
               </span>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
                 ${canSerie ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل</button>' : ''}
                 <button type="button" class="date-preset-chip" data-fill-serie="one">+1 لكل التركيبات</button>
-                <button type="button" class="date-preset-chip" data-clear-all style="color:var(--rose, #be123c);">تصفير</button>
+                <button type="button" class="date-preset-chip" data-clear-all style="color:var(--danger-ink);">تصفير</button>
               </div>
             </div>
             <div class="table-scroll">
               <table class="simple-quantity-matrix">
                 <thead>
                   <tr>
-                    <th style="text-align:right;">${escapeHtml(optA.name)} \\ ${escapeHtml(optB.name)}</th>
+                    <th style="text-align:start;">${escapeHtml(optA.name)} \\ ${escapeHtml(optB.name)}</th>
                     ${optB.values.map((valB) => `<th>${escapeHtml(valB)}</th>`).join('')}
                   </tr>
                 </thead>
                 <tbody>
                   ${optA.values.map((valA) => `
                     <tr>
-                      <td style="text-align:right;font-weight:700;">${escapeHtml(valA)}</td>
+                      <td style="text-align:start;font-weight:var(--fw-semibold);">${escapeHtml(valA)}</td>
                       ${optB.values.map((valB) => {
                         const combo = comboMap.get(`${valA}:::${valB}`);
                         if (!combo) return '<td style="color:var(--muted);">-</td>';
@@ -6914,20 +7096,20 @@ function bindSuppliers() {
           `;
         } else {
           gridEl.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:700;color:var(--muted);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);flex-wrap:wrap;">
+              <span style="font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--muted);">
                 ${plan.options.length ? `كميات التركيبات (${plan.combinations.length} تركيبة):` : 'كمية الصنف المفرد:'}
               </span>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
                 <button type="button" class="date-preset-chip" data-fill-serie="one">+1 للكل</button>
-                <button type="button" class="date-preset-chip" data-clear-all style="color:var(--rose, #be123c);">تصفير</button>
+                <button type="button" class="date-preset-chip" data-clear-all style="color:var(--danger-ink);">تصفير</button>
               </div>
             </div>
             <div class="table-scroll">
               <table class="simple-quantity-matrix">
                 <thead>
                   <tr>
-                    <th style="text-align:right;">التركيبة / الصنف</th>
+                    <th style="text-align:start;">التركيبة / الصنف</th>
                     <th>الكود</th>
                     <th>الكمية المستلمة</th>
                   </tr>
@@ -6935,8 +7117,8 @@ function bindSuppliers() {
                 <tbody>
                   ${plan.combinations.map((combo) => `
                     <tr>
-                      <td style="text-align:right;"><strong>${escapeHtml(combo.label)}</strong></td>
-                      <td style="font-family:monospace;font-size:12px;">${escapeHtml(combo.sku)}</td>
+                      <td style="text-align:start;"><strong>${escapeHtml(combo.label)}</strong></td>
+                      <td style="font-family:var(--font-mono);font-size:var(--fs-12);">${escapeHtml(combo.sku)}</td>
                       <td>
                         <input type="number" min="0" step="1"
                           data-new-qty-key="${escapeHtml(combo.comboKey)}"
@@ -6955,7 +7137,7 @@ function bindSuppliers() {
       gridEl.hidden = false;
       const product = products.find((item) => item.id === section.querySelector(`[name="purchaseProduct_${index}"]`)?.value);
       if (!product) {
-        gridEl.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">لا يوجد منتج محدد.</div>';
+        gridEl.innerHTML = '<div style="padding:var(--sp-8);color:var(--muted);font-size:var(--fs-12);">لا يوجد منتج محدد.</div>';
         return;
       }
       const groupSelection = selections.get(index) ?? new Map();
@@ -6963,30 +7145,30 @@ function bindSuppliers() {
       const matrix = extractProductMatrix(product);
       const variants = matrix.activeVariants;
 
-      if (matrix.isMatrix && matrix.colors.length >= 1 && matrix.sizes.length >= 1) {
+      if (matrix.isMatrix && matrix.colors.length>= 1 && matrix.sizes.length>= 1) {
         gridEl.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:700;color:var(--muted);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);flex-wrap:wrap;">
+            <span style="font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--muted);">
               مقاسات الموديل (${matrix.colors.length} ألوان × ${matrix.sizes.length} مقاسات):
             </span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${matrix.sizes.length >= 3 ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>' : ''}
+            <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;">
+              ${matrix.sizes.length>= 3 ? '<button type="button" class="date-preset-chip" data-fill-serie="standard">+1 سيريه كامل (12 زوج)</button>' : ''}
               <button type="button" class="date-preset-chip" data-fill-serie="one">+1 لكل المقاسات</button>
-              <button type="button" class="date-preset-chip" data-clear-all style="color:var(--rose, #be123c);">تصفير</button>
+              <button type="button" class="date-preset-chip" data-clear-all style="color:var(--danger-ink);">تصفير</button>
             </div>
           </div>
           <div class="table-scroll">
             <table class="simple-quantity-matrix">
               <thead>
                 <tr>
-                  <th style="text-align:right;">اللون \\ المقاس</th>
+                  <th style="text-align:start;">اللون \\ المقاس</th>
                   ${matrix.sizes.map((s) => `<th>مقاس ${escapeHtml(s)}</th>`).join('')}
                 </tr>
               </thead>
               <tbody>
                 ${matrix.colors.map((color) => `
                   <tr>
-                    <td style="text-align:right;font-weight:700;">${escapeHtml(color)}</td>
+                    <td style="text-align:start;font-weight:var(--fw-semibold);">${escapeHtml(color)}</td>
                     ${matrix.sizes.map((size) => {
                       const variant = matrix.matrixMap.get(`${color}:::${size}`);
                       if (!variant) return '<td style="color:var(--muted);">-</td>';
@@ -7013,7 +7195,7 @@ function bindSuppliers() {
             <table class="simple-quantity-matrix">
               <thead>
                 <tr>
-                  <th style="text-align:right;">الصنف</th>
+                  <th style="text-align:start;">الصنف</th>
                   <th>الكمية المستلمة</th>
                 </tr>
               </thead>
@@ -7023,7 +7205,7 @@ function bindSuppliers() {
                   const label = formatVariantAttributes(product, v.attributes, product.name);
                   return `
                     <tr>
-                      <td style="text-align:right;"><strong>${escapeHtml(label)}</strong> (${escapeHtml(v.sku)})</td>
+                      <td style="text-align:start;"><strong>${escapeHtml(label)}</strong> (${escapeHtml(v.sku)})</td>
                       <td>
                         <input type="number" min="0" step="1"
                           data-qty-variant="${v.id}"
@@ -7070,7 +7252,7 @@ function bindSuppliers() {
       if (catSelect) catSelect.value = sourceProduct.categoryId ?? '';
 
       const actualWac = computeProductActualWac(sourceProduct.variants ?? []);
-      if (costInput && actualWac && BigInt(actualWac.amount) > 0n) {
+      if (costInput && actualWac && BigInt(actualWac.amount)> 0n) {
         costInput.value = decimalPrice(actualWac);
       }
       const pricing = summarizeProductPricing(sourceProduct);
@@ -7173,7 +7355,7 @@ function bindSuppliers() {
       if (newQtyInput) {
         const comboKey = newQtyInput.dataset.newQtyKey;
         const qty = Math.max(0, Math.floor(Number(newQtyInput.value) || 0));
-        if (qty > 0) gs.newQuantities.set(comboKey, qty);
+        if (qty> 0) gs.newQuantities.set(comboKey, qty);
         else gs.newQuantities.delete(comboKey);
         updatePurchaseTotal();
         return;
@@ -7183,7 +7365,7 @@ function bindSuppliers() {
         const varId = qtyInput.dataset.qtyVariant;
         const qty = Math.max(0, Math.floor(Number(qtyInput.value) || 0));
         const groupSel = selections.get(idx) ?? new Map();
-        if (qty > 0) groupSel.set(varId, qty);
+        if (qty> 0) groupSel.set(varId, qty);
         else groupSel.delete(varId);
         selections.set(idx, groupSel);
         updatePurchaseTotal();
@@ -7277,7 +7459,7 @@ function bindSuppliers() {
       const removeCartonRowBtn = e.target.closest('[data-remove-carton-row]');
       if (removeCartonRowBtn) {
         const rowIdx = Number(removeCartonRowBtn.dataset.removeCartonRow ?? 0);
-        if (gs.cartons.length > 1) {
+        if (gs.cartons.length> 1) {
           gs.cartons.splice(rowIdx, 1);
           applyCartonToGroupState(gs);
           renderCartonRows(section);
@@ -7378,7 +7560,7 @@ function bindSuppliers() {
       }
 
       if (e.target.closest('[data-opt-add]')) {
-        if (gs.options.length >= 6) {
+        if (gs.options.length>= 6) {
           toast('الحد الأقصى للخيارات في النموذج هو 6 خيارات', 'error');
           return;
         }
@@ -7416,7 +7598,7 @@ function bindSuppliers() {
       }
 
       if (e.target.closest('.remove-purchase-group')) {
-        if (root.querySelectorAll('[data-purchase-group]').length > 1) {
+        if (root.querySelectorAll('[data-purchase-group]').length> 1) {
           selections.delete(idx);
           groupStates.delete(String(idx));
           section.remove();
@@ -7563,7 +7745,7 @@ function bindSuppliers() {
     const currentDec = decimalPrice(payment.amount);
     const maxMinor = BigInt(foundPurchase.remainingAmount.amount) + BigInt(payment.amount.amount);
     const methodOptions = [
-      ['CASH', 'نقدي (درج النقدية)'],
+      ['CASH', 'نقدي (الدرج النقدي)'],
       ['BANK_TRANSFER', 'تحويل بنكي'],
       ['CARD', 'بطاقة بنكية'],
       ['MOBILE', 'محفظة إلكترونية'],
@@ -7579,6 +7761,13 @@ function bindSuppliers() {
       (data) => ({ ...data, amount: toMinor(data.amount, decimals) }),
       'تم تعديل الدفعة وتحديث رصيد التاجر والدرج والحسابات بنجاح',
       'PATCH',
+      {
+        confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(
+          payload.paymentMethod,
+          payload.amount,
+          payment.paymentMethod === 'BANK_TRANSFER' ? BigInt(payment.amount.amount) : 0n,
+        ),
+      },
     );
   }));
   document.querySelectorAll('.delete-supplier-payment').forEach((button) => button.addEventListener('click', async () => {
@@ -7644,7 +7833,9 @@ function bindSuppliers() {
   document.querySelectorAll('.pay-purchase').forEach((button) => button.addEventListener('click', () => {
     const decimals = currencyDecimals(state.data.company.currency), digits = BigInt(button.dataset.remaining).toString().padStart(decimals + 1, '0');
     const maxAmount = decimals ? `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}` : digits;
-    supplierModal(`<p>المتبقي: <strong>${money({ amount: button.dataset.remaining, currency: state.data.company.currency, decimals })}</strong></p><label>مبلغ السداد<input name="amount" inputmode="decimal" max="${maxAmount}" required></label><label>طريقة السداد<select name="paymentMethod"><option value="CASH">نقدي</option><option value="BANK_TRANSFER">تحويل بنكي</option><option value="CARD">بطاقة</option><option value="MOBILE">محفظة</option></select></label><label>رقم مرجعي<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'payment-form', `/api/purchases/${button.dataset.purchase}/payments`, (data) => ({ ...data, amount: toMinor(data.amount, currencyDecimals(state.data.company.currency)) }));
+    supplierModal(`<p>المتبقي: <strong>${money({ amount: button.dataset.remaining, currency: state.data.company.currency, decimals })}</strong></p><label>مبلغ السداد<input name="amount" inputmode="decimal" max="${maxAmount}" required></label><label>طريقة السداد<select name="paymentMethod"><option value="CASH">نقدي</option><option value="BANK_TRANSFER">تحويل بنكي</option><option value="CARD">بطاقة</option><option value="MOBILE">محفظة</option></select></label><label>رقم مرجعي<input name="referenceNumber" maxlength="80"></label><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'payment-form', `/api/purchases/${button.dataset.purchase}/payments`, (data) => ({ ...data, amount: toMinor(data.amount, currencyDecimals(state.data.company.currency)) }), 'تم حفظ الحركة في سجل التاجر', 'POST', {
+      confirmBeforeSubmit: (payload) => confirmBankTransferIfInsufficient(payload.paymentMethod, payload.amount),
+    });
   }));
   document.querySelectorAll('.collect-supplier-refund').forEach((button) => button.addEventListener('click', () => {
     const decimals = currencyDecimals(state.data.company.currency);
@@ -7654,7 +7845,7 @@ function bindSuppliers() {
     supplierModal(
       `<p>رصيد مستحق لصالح المحل عند التاجر <strong>${escapeHtml(button.dataset.supplierName ?? '')}</strong>: <strong>${money({ amount: creditMinor.toString(), currency: state.data.company.currency, decimals })}</strong></p>
        <label>المبلغ المسترد (${state.data.company.currency})<input name="amount" inputmode="decimal" value="${defaultVal}" required></label>
-       <label>حساب الإيداع<select name="paymentMethod"><option value="CASH">درج النقدية</option><option value="CASH_SAFE">الخزينة الرئيسية</option><option value="BANK_TRANSFER">البنك / التحصيل الإلكتروني</option></select></label>
+       <label>حساب الإيداع<select name="paymentMethod"><option value="CASH">الدرج النقدي</option><option value="CASH_SAFE">الخزينة</option><option value="BANK_TRANSFER">المحفظة</option></select></label>
        <label>رقم مرجعي (اختياري)<input name="referenceNumber" maxlength="80"></label>
        <label>ملاحظات (اختياري)<input name="notes" maxlength="300"></label>
        <input type="hidden" name="storeId" value="${state.data.selectedStoreId}">
@@ -7687,7 +7878,7 @@ function bindSuppliers() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -7731,7 +7922,7 @@ function showEditOpeningDebtModal(purchase) {
   const paidMinor = BigInt(purchase.paidAmount?.amount ?? 0);
   const idempotencyKey = crypto.randomUUID();
 
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-opening-debt-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تعديل المديونية الافتتاحية</span><h2 id="edit-opening-debt-title">تعديل المديونية (${escapeHtml(purchase.invoiceNumber || '')})</h2><p>${paidMinor > 0n ? `المسدد بالفعل لهذا السجل: ${money(purchase.paidAmount)} — لا يمكن تقليل القيمة عن المسدد.` : 'عدّل قيمة المديونية أو التاريخ أو المرجع والملاحظات مع تحديث القيد المحاسبي تلقائيًا.'}</p></div><button type="button" class="modal-close" data-close-edit-odebt aria-label="إغلاق">×</button></div><form id="edit-opening-debt-form" class="form-stack modal-form"><label>قيمة المديونية الافتتاحية (${escapeHtml(currency)})<input name="amount" inputmode="decimal" value="${escapeHtml(currentAmountDec)}" required></label><div class="form-grid"><label>تاريخ المديونية<input type="date" name="entryDate" value="${escapeHtml(currentDate)}" required></label><label>رقم المرجع<input name="invoiceNumber" maxlength="80" value="${escapeHtml(purchase.invoiceNumber ?? '')}"></label></div><label>ملاحظات المديونية<input name="notes" maxlength="500" value="${escapeHtml(purchase.notes ?? '')}"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-edit-odebt>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-opening-debt-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تعديل المديونية الافتتاحية</span><h2 id="edit-opening-debt-title">تعديل المديونية (${escapeHtml(purchase.invoiceNumber || '')})</h2><p>${paidMinor> 0n ? `المسدد بالفعل لهذا السجل: ${money(purchase.paidAmount)} — لا يمكن تقليل القيمة عن المسدد.` : 'عدّل قيمة المديونية أو التاريخ أو المرجع والملاحظات مع تحديث القيد المحاسبي تلقائيًا.'}</p></div><button type="button" class="modal-close" data-close-edit-odebt aria-label="إغلاق">×</button></div><form id="edit-opening-debt-form" class="form-stack modal-form"><label>قيمة المديونية الافتتاحية (${escapeHtml(currency)})<input name="amount" inputmode="decimal" value="${escapeHtml(currentAmountDec)}" required></label><div class="form-grid"><label>تاريخ المديونية<input type="date" name="entryDate" value="${escapeHtml(currentDate)}" required></label><label>رقم المرجع<input name="invoiceNumber" maxlength="80" value="${escapeHtml(purchase.invoiceNumber ?? '')}"></label></div><label>ملاحظات المديونية<input name="notes" maxlength="500" value="${escapeHtml(purchase.notes ?? '')}"></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-edit-odebt>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
 
   const closeModal = () => {
     root.innerHTML = '';
@@ -7793,7 +7984,7 @@ function showOpeningDebtModal() {
   const currency = state.data.company.currency;
   const decimals = currencyDecimals(currency);
   const today = localDateIso();
-  const defaultMode = activeSuppliers.length > 0 ? 'EXISTING' : 'NEW';
+  const defaultMode = activeSuppliers.length> 0 ? 'EXISTING' : 'NEW';
   let rowSeq = 0;
 
   root.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-debt-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">أرصدة التجار الافتتاحية (مرة واحدة)</span><h2 id="opening-debt-modal-title">إضافة الديون الافتتاحية للتجار</h2><p>تسجَّل الديون الافتتاحية للتجار مرة واحدة عند بدء النظام (بدون فواتير)، ويمكنك إضافة جميع التجار في هذه القائمة وتعديل أي مديونية لاحقًا.</p></div><button type="button" class="modal-close" data-close-opening-debt aria-label="إغلاق">×</button></div><form id="opening-debt-form" class="form-stack modal-form"><label>تاريخ الديون الافتتاحية<input type="date" name="entryDate" value="${today}" required></label><div id="opening-debt-rows" class="form-stack"></div><div><button type="button" class="button button-secondary button-sm" id="add-opening-debt-row">${icon('plus', 14)} إضافة تاجر آخر للقائمة</button></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-debt>إلغاء</button><button type="submit" class="button button-primary">حفظ الديون الافتتاحية</button></div></form></section></div>`;
@@ -7819,12 +8010,12 @@ function showOpeningDebtModal() {
     const rowId = `odebt_row_${rowSeq}`;
     const card = document.createElement('div');
     card.className = 'opening-debt-row';
-    card.style.cssText = 'padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft);display:grid;gap:10px;';
+    card.style.cssText = 'padding:var(--sp-12) var(--sp-12);border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface-soft);display:grid;gap:var(--sp-8);';
     card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
-          <label style="display:flex;gap:6px;align-items:center;margin:0;"><input type="radio" name="${rowId}_mode" value="EXISTING" style="width:auto;height:auto;margin:0;" ${defaultMode === 'EXISTING' ? 'checked' : ''} ${activeSuppliers.length === 0 ? 'disabled' : ''}> تاجر مسجل</label>
-          <label style="display:flex;gap:6px;align-items:center;margin:0;"><input type="radio" name="${rowId}_mode" value="NEW" style="width:auto;height:auto;margin:0;" ${defaultMode === 'NEW' ? 'checked' : ''}> تاجر جديد</label>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);flex-wrap:wrap;">
+        <div style="display:flex;gap:var(--sp-12);align-items:center;flex-wrap:wrap;">
+          <label style="display:flex;gap:var(--sp-4);align-items:center;margin:0;"><input type="radio" name="${rowId}_mode" value="EXISTING" style="width:auto;height:auto;margin:0;" ${defaultMode === 'EXISTING' ? 'checked' : ''} ${activeSuppliers.length === 0 ? 'disabled' : ''}> تاجر مسجل</label>
+          <label style="display:flex;gap:var(--sp-4);align-items:center;margin:0;"><input type="radio" name="${rowId}_mode" value="NEW" style="width:auto;height:auto;margin:0;" ${defaultMode === 'NEW' ? 'checked' : ''}> تاجر جديد</label>
         </div>
         <button type="button" class="button button-secondary button-sm" data-remove-odebt-row>حذف</button>
       </div>
@@ -7968,23 +8159,38 @@ async function fetchReturnsHistory(offset, append, button = null) {
     state.returnsHistory = append ? [...(state.returnsHistory ?? []), ...result.payload.returns] : result.payload.returns;
     state.returnsHistoryTotal = result.payload.total;
     state.returnsTotalAmount = result.payload.totalRefunds;
+    state.returnsHistoryError = null;
     state.returnsKey = requestKey;
     render();
   } catch (error) {
     state.returnsKey = null;
+    state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = error?.message || 'تعذر تحميل سجل المرتجعات';
     if (button) button.disabled = false;
     toast(error.message, 'error');
+    render();
   }
 }
 
 async function bindSalesHistory() {
   ensureSalesDefaultFilter();
+  document.querySelector('[data-retry-sales]')?.addEventListener('click', () => {
+    state.salesHistoryError = null;
+    state.salesSummaryKey = null;
+    void fetchSalesHistory(0, false);
+  });
+  document.querySelector('[data-retry-returns]')?.addEventListener('click', () => {
+    state.returnsHistoryError = null;
+    state.returnsKey = null;
+    void fetchReturnsHistory(0, false);
+  });
   const expectedKey = currentSalesFilterKey();
-  if (state.salesSummaryKey !== expectedKey || !state.salesSummary) {
+  if ((state.salesSummaryKey !== expectedKey || !state.salesSummary) && !state.salesHistoryError) {
     state.salesSummaryKey = expectedKey;
     void fetchSalesHistory(0, false);
   }
-  if (state.returnsKey !== expectedKey) {
+  if (state.returnsKey !== expectedKey && !state.returnsHistoryError) {
     state.returnsKey = expectedKey;
     void fetchReturnsHistory(0, false);
   }
@@ -7998,9 +8204,12 @@ async function bindSalesHistory() {
       state.salesTo = range.to;
       state.salesHistory = [];
       state.salesHistoryTotal = 0;
+      state.salesHistoryError = null;
       state.salesSummary = null;
       state.salesSummaryKey = currentSalesFilterKey();
       state.returnsHistory = [];
+      state.returnsHistoryTotal = 0;
+      state.returnsHistoryError = null;
       state.returnsKey = currentSalesFilterKey();
       await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
     });
@@ -8017,7 +8226,7 @@ async function bindSalesHistory() {
       toast('يجب تحديد تاريخي البداية والنهاية معاً أو تركهما فارغين', 'error');
       return;
     }
-    if (from && to && from > to) {
+    if (from && to && from> to) {
       toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error');
       return;
     }
@@ -8027,9 +8236,12 @@ async function bindSalesHistory() {
     state.salesTo = to;
     state.salesHistory = [];
     state.salesHistoryTotal = 0;
+    state.salesHistoryError = null;
     state.salesSummary = null;
     state.salesSummaryKey = currentSalesFilterKey();
     state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = null;
     state.returnsKey = currentSalesFilterKey();
     await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
   });
@@ -8041,9 +8253,12 @@ async function bindSalesHistory() {
     state.salesTo = '';
     state.salesHistory = [];
     state.salesHistoryTotal = 0;
+    state.salesHistoryError = null;
     state.salesSummary = null;
     state.salesSummaryKey = currentSalesFilterKey();
     state.returnsHistory = [];
+    state.returnsHistoryTotal = 0;
+    state.returnsHistoryError = null;
     state.returnsKey = currentSalesFilterKey();
     await Promise.all([fetchSalesHistory(0, false), fetchReturnsHistory(0, false)]);
   });
@@ -8082,6 +8297,7 @@ async function fetchSalesHistory(offset, append, button = null) {
     const result = await api(`/api/sales?${params.toString()}`);
     state.salesHistory = append ? [...(state.salesHistory ?? []), ...result.payload.sales] : result.payload.sales;
     state.salesHistoryTotal = result.payload.total;
+    state.salesHistoryError = null;
     if (result.payload.summary) {
       state.salesSummary = result.payload.summary;
       state.salesSummaryKey = requestKey;
@@ -8089,8 +8305,15 @@ async function fetchSalesHistory(offset, append, button = null) {
     render();
   } catch (error) {
     state.salesSummaryKey = null;
+    if (!append) {
+      state.salesSummary = null;
+      state.salesHistory = [];
+      state.salesHistoryTotal = 0;
+      state.salesHistoryError = error?.message || 'تعذر تحميل سجل المبيعات';
+    }
     toast(error.message, 'error');
     if (button) button.disabled = false;
+    render();
   }
 }
 
@@ -8106,19 +8329,19 @@ function bindSaleInvoiceButtons() {
 function showSaleDetails(sale) {
   const root = getModalRoot();
   const totalReturned = (sale.returns ?? []).reduce((sum, item) => sum + BigInt(typeof item.refundAmount === 'object' ? item.refundAmount.amount : item.refundAmount || '0'), 0n).toString();
-  const hasDiscount = sale.discountTotal && BigInt(sale.discountTotal.amount) > 0n;
-  const hasChange = sale.changeGiven && BigInt(sale.changeGiven.amount) > 0n;
-  const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? item.quantity ?? '0') > 0n);
+  const hasDiscount = sale.discountTotal && BigInt(sale.discountTotal.amount)> 0n;
+  const hasChange = sale.changeGiven && BigInt(sale.changeGiven.amount)> 0n;
+  const canReturn = (state.data.capabilities.canRefund || state.data.capabilities.canReturnSale) && (sale.items ?? []).some((item) => BigInt(item.returnableQuantity ?? item.quantity ?? '0')> 0n);
 
   root.innerHTML = `
     <div class="modal-backdrop">
       <section class="modal-card invoice-detail-card" role="dialog" aria-modal="true" aria-labelledby="sale-details-title">
         <div class="modal-heading">
-          <div style="display:flex;align-items:center;gap:12px;">
+          <div style="display:flex;align-items:center;gap:var(--sp-12);">
             <div>
               <span class="eyebrow eyebrow-dark">فاتورة مبيعات المتجر</span>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-                <h2 id="sale-details-title" style="margin:0;font-size:18px;font-weight:800;">فاتورة مبيعات</h2>
+              <div style="display:flex;align-items:center;gap:var(--sp-8);margin-top:var(--sp-2);">
+                <h2 id="sale-details-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);">فاتورة مبيعات</h2>
                 <span class="invoice-number-chip">#${escapeHtml(sale.saleNumber)}</span>
               </div>
             </div>
@@ -8130,7 +8353,7 @@ function showSaleDetails(sale) {
           <div class="invoice-meta-badges">
             <div class="invoice-meta-badge">
               <small>تاريخ وتوقيت الفاتورة</small>
-              <strong>${new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(sale.createdAt))}</strong>
+              <strong>${formatDateTimeInTz(sale.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</strong>
             </div>
             <div class="invoice-meta-badge">
               <small>الكاشير المسؤول</small>
@@ -8144,7 +8367,7 @@ function showSaleDetails(sale) {
 
           <div class="invoice-table-container">
             <div class="table-scroll" style="margin:0;">
-              <table class="invoice-table zebra-table">
+              <table class="invoice-table">
                 <thead>
                   <tr>
                     <th>الصنف / الموديل</th>
@@ -8177,7 +8400,7 @@ function showSaleDetails(sale) {
                 <span>الإجمالي قبل الخصم:</span>
                 <span>${money(sale.subtotal)}</span>
               </div>
-              <div class="summary-line" style="color:var(--rose,var(--rose, #be123c));">
+              <div class="summary-line" style="color:var(--danger-ink);">
                 <span>قيمة الخصم:</span>
                 <strong>- ${money(sale.discountTotal)}</strong>
               </div>
@@ -8186,23 +8409,23 @@ function showSaleDetails(sale) {
               <span>إجمالي الفاتورة الأساسي:</span>
               <strong class="grand-amount">${money(sale.total)}</strong>
             </div>
-            ${BigInt(totalReturned) > 0n ? `
-              <div class="summary-line" style="color:var(--rose, #be123c);">
+            ${BigInt(totalReturned)> 0n ? `
+              <div class="summary-line" style="color:var(--danger-ink);">
                 <span>إجمالي المرتجعات المخصومة:</span>
                 <strong>- ${money({ ...sale.total, amount: totalReturned })}</strong>
               </div>
-              <div class="summary-line main-total" style="border-top:1px dashed var(--line);padding-top:8px;">
+              <div class="summary-line main-total" style="border-top:1px dashed var(--line);padding-top:var(--sp-8);">
                 <span>صافي الفاتورة بعد المرتجع:</span>
-                <strong class="grand-amount" style="color:var(--green, #15803d);">${money(sale.netTotal ?? { ...sale.total, amount: (BigInt(sale.total.amount) - BigInt(totalReturned)).toString() })}</strong>
+                <strong class="grand-amount" style="color:var(--success-ink);">${money(sale.netTotal ?? { ...sale.total, amount: (BigInt(sale.total.amount) - BigInt(totalReturned)).toString() })}</strong>
               </div>
             ` : ''}
             ${sale.cogs && sale.grossProfit ? `
-              <div class="summary-line" style="font-size:12.5px;color:var(--muted);">
-                <span>التكلفة الأصلية للبضاعة: <strong>${money(sale.cogs)}</strong></span>
-                <span>المكسب المحقق: <strong style="color:${BigInt(sale.grossProfit.amount) >= 0n ? 'var(--green, #15803d)' : 'var(--rose, #be123c)'};">${money(sale.grossProfit)}</strong></span>
+              <div class="summary-line" style="font-size:var(--fs-13);color:var(--muted);">
+                <span>${BigInt(totalReturned) > 0n ? 'صافي تكلفة البضاعة (بعد المرتجع):' : 'صافي تكلفة البضاعة:'} <strong>${money(sale.cogs)}</strong></span>
+                <span>المكسب المحقق: <strong style="color:${BigInt(sale.grossProfit.amount)>= 0n ? 'var(--success-ink)' : 'var(--danger-ink)'};">${money(sale.grossProfit)}</strong></span>
               </div>
             ` : ''}
-            <div class="summary-line payment-line">
+            <div class="summary-line">
               <span>طريقة السداد:</span>
               <span class="payment-badge">${sale.payments.map((p) => `${methodLabel(p.method)}: ${money(p.amount)}`).join(' · ')}</span>
             </div>
@@ -8215,19 +8438,19 @@ function showSaleDetails(sale) {
           </div>
 
           ${sale.returns.length ? `
-            <div class="invoice-returns-box" style="padding:14px 18px;background:rgba(190, 18, 60, 0.05);border:1px solid rgba(190, 18, 60, 0.22);border-radius:12px;">
-              <strong style="color:var(--rose,var(--rose, #be123c));font-size:13.5px;display:block;margin-bottom:8px;">المرتجعات المسجلة:</strong>
-              <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="invoice-returns-box" style="padding:var(--sp-12) var(--sp-16);background:var(--danger-tint);border:1px solid var(--danger);border-radius:var(--r-card);">
+              <strong style="color:var(--danger-ink);font-size:var(--fs-13);display:block;margin-bottom:var(--sp-8);">المرتجعات المسجلة:</strong>
+              <div style="display:flex;flex-direction:column;gap:var(--sp-4);">
                 ${sale.returns.map((item) => `
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;padding:4px 0;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-13);padding:var(--sp-4) 0;">
                     <span>${escapeHtml(item.returnNumber)} · ${methodLabel(item.paymentMethod)}</span>
                     <strong>${money(item.refundAmount)}</strong>
                   </div>
                 `).join('')}
               </div>
-              <div style="border-top:1px dashed rgba(190, 18, 60, 0.25);margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;font-weight:700;font-size:13px;">
+              <div style="border-top:1px dashed var(--danger);margin-top:var(--sp-8);padding-top:var(--sp-8);display:flex;justify-content:space-between;font-weight:var(--fw-semibold);font-size:var(--fs-13);">
                 <span>إجمالي المرتجع:</span>
-                <strong style="color:var(--rose,var(--rose, #be123c));">${money({ ...sale.total, amount: totalReturned })}</strong>
+                <strong style="color:var(--danger-ink);">${money({ ...sale.total, amount: totalReturned })}</strong>
               </div>
             </div>
           ` : ''}
@@ -8235,9 +8458,9 @@ function showSaleDetails(sale) {
 
         <div class="modal-actions" style="display:flex;justify-content:space-between;align-items:center;">
           <button class="button button-secondary" data-close-modal>إغلاق</button>
-          <div style="display:flex;align-items:center;gap:10px;">
-            ${canReturn ? '<button class="button button-secondary" type="button" id="invoice-start-exchange-btn" style="color:var(--purple);border-color:var(--purple);font-weight:700;">استبدال صنف / مقاس</button>' : ''}
-            ${canReturn ? '<button class="button button-secondary" type="button" id="invoice-start-return-btn" style="color:var(--rose,var(--rose, #be123c));border-color:var(--rose,var(--rose, #be123c));font-weight:700;">عمل مرتجع من هذه الفاتورة</button>' : ''}
+          <div style="display:flex;align-items:center;gap:var(--sp-8);">
+            ${canReturn ? '<button class="button button-secondary" type="button" id="invoice-start-exchange-btn" style="color:var(--purple);border-color:var(--purple);font-weight:var(--fw-semibold);">استبدال صنف / مقاس</button>' : ''}
+            ${canReturn ? '<button class="button button-secondary" type="button" id="invoice-start-return-btn" style="color:var(--danger-ink);border-color:var(--danger-ink);font-weight:var(--fw-semibold);">عمل مرتجع من هذه الفاتورة</button>' : ''}
             <button class="button button-primary" type="button" data-print-invoice>طباعة الفاتورة</button>
           </div>
         </div>
@@ -8272,7 +8495,7 @@ async function showSaleExchangeModal(saleOrId) {
     }
   }
 
-  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
   if (!returnableItems.length) {
     toast('جميع أصناف هذه الفاتورة تم إرجاعها أو استبدالها بالفعل', 'error');
     return;
@@ -8310,18 +8533,18 @@ async function showSaleExchangeModal(saleOrId) {
   root.innerHTML = `
     <div class="modal-backdrop">
       <section class="modal-card invoice-detail-card" role="dialog" aria-modal="true" aria-labelledby="exchange-modal-title">
-        <div class="modal-heading" style="padding:18px 26px; border-bottom:1px solid var(--line);">
+        <div class="modal-heading" style="padding:var(--sp-16) var(--sp-24); border-bottom:1px solid var(--line);">
           <div>
             <span class="eyebrow eyebrow-dark">استبدال صنف / مقاس مع حفظ تاريخ الشيفتات السابقة</span>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-              <h2 id="exchange-modal-title" style="margin:0;font-size:18px;font-weight:800;">استبدال صنف من فاتورة</h2>
+            <div style="display:flex;align-items:center;gap:var(--sp-8);margin-top:var(--sp-2);">
+              <h2 id="exchange-modal-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);">استبدال صنف من فاتورة</h2>
               <span class="invoice-number-chip">#${escapeHtml(sale.saleNumber)}</span>
             </div>
           </div>
           <button type="button" class="modal-close" data-close-exchange aria-label="إغلاق">×</button>
         </div>
 
-        <form id="sale-exchange-form" class="modal-form" style="padding:22px 26px; display:flex; flex-direction:column; gap:14px;">
+        <form id="sale-exchange-form" class="modal-form" style="padding:var(--sp-20) var(--sp-24); display:flex; flex-direction:column; gap:var(--sp-12);">
           <div class="form-grid">
             <label>الصنف المرجع من الفاتورة
               <select name="originalSaleItemId" id="ex-old-item">
@@ -8344,7 +8567,7 @@ async function showSaleExchangeModal(saleOrId) {
             </label>
           </div>
 
-          <div class="invoice-clean-summary" style="margin:0; padding:16px 20px; border-radius:12px;">
+          <div class="invoice-clean-summary" style="margin:0; padding:var(--sp-16) var(--sp-20); border-radius:var(--r-card);">
             <div class="summary-line"><span>قيمة الرصيد المرجع (صافي الفاتورة):</span><strong id="ex-old-credit">0.00 ${currency}</strong></div>
             <div class="summary-line"><span>سعر الصنف البديل:</span><strong id="ex-new-total">0.00 ${currency}</strong></div>
             <div class="summary-line main-total"><span>فرق السعر في الدرج:</span><strong id="ex-diff-label">0.00 ${currency}</strong></div>
@@ -8353,7 +8576,7 @@ async function showSaleExchangeModal(saleOrId) {
           <div class="form-grid">
             <label>طريقة تسوية الفرق بالشيفت الحالي
               <select name="paymentMethod">
-                <option value="CASH">نقدي (درج النقدية)</option>
+                <option value="CASH">نقدي (الدرج النقدي)</option>
                 <option value="CARD">بطاقة</option>
                 <option value="MOBILE">محفظة إلكترونية</option>
               </select>
@@ -8363,9 +8586,9 @@ async function showSaleExchangeModal(saleOrId) {
             </label>
           </div>
 
-          <div id="ex-error-box" role="alert" style="display:none;padding:8px 12px;border-radius:8px;background:rgba(190,18,60,0.09);color:#be123c;font-weight:700;font-size:12.5px;"></div>
+          <div id="ex-error-box" role="alert" style="display:none;padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--danger-tint);color:var(--danger-ink);font-weight:var(--fw-semibold);font-size:var(--fs-13);"></div>
 
-          <div class="modal-actions" style="margin:0; padding:16px 0 0; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
+          <div class="modal-actions" style="margin:0; padding:var(--sp-16) 0 0; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
             <button type="button" class="button button-secondary" data-close-exchange>إلغاء</button>
             <button type="submit" class="button button-primary" id="confirm-exchange-btn">تأكيد الاستبدال</button>
           </div>
@@ -8394,7 +8617,7 @@ async function showSaleExchangeModal(saleOrId) {
     const origNet = BigInt(item.netRevenue?.amount ?? (BigInt(item.unitPrice.amount) * soldQty).toString());
     const netAfter = BigInt(item.netRevenueAfterReturn?.amount ?? origNet.toString());
     const alreadyRef = origNet - netAfter;
-    if (qtyBig <= 0n || qtyBig > remQty) return 0n;
+    if (qtyBig <= 0n || qtyBig> remQty) return 0n;
     return qtyBig === remQty ? (origNet - alreadyRef) : ((origNet * qtyBig) / soldQty);
   };
 
@@ -8407,9 +8630,9 @@ async function showSaleExchangeModal(saleOrId) {
     const oldStr = String(oldQtyEl.value ?? '').trim();
     const newStr = String(newQtyEl.value ?? '').trim();
     let errMsg = '';
-    if (!/^[1-9]\d{0,5}$/.test(oldStr) || BigInt(oldStr) > BigInt(oldItem.returnableQuantity)) {
+    if (!/^[1-9]\d{0,5}$/.test(oldStr) || BigInt(oldStr)> BigInt(oldItem.returnableQuantity)) {
       errMsg = 'كمية الاسترجاع غير صالحة';
-    } else if (!/^[1-9]\d{0,5}$/.test(newStr) || (newChoice.stockTracked && BigInt(newStr) > newChoice.available)) {
+    } else if (!/^[1-9]\d{0,5}$/.test(newStr) || (newChoice.stockTracked && BigInt(newStr)> newChoice.available)) {
       errMsg = 'الكمية البديلة غير صالحة أو تتجاوز المتاح في المخزون';
     }
 
@@ -8427,12 +8650,12 @@ async function showSaleExchangeModal(saleOrId) {
     const diff = newTotal - oldCredit;
     oldCreditEl.textContent = fmt(oldCredit);
     newTotalEl.textContent = fmt(newTotal);
-    if (diff > 0n) {
+    if (diff> 0n) {
       diffLabelEl.textContent = `يدفع العميل فرق: +${fmt(diff)}`;
-      diffLabelEl.style.color = 'var(--green, #15803d)';
+      diffLabelEl.style.color = 'var(--success-ink)';
     } else if (diff < 0n) {
       diffLabelEl.textContent = `يُرد للعميل فرق: -${fmt(-diff)}`;
-      diffLabelEl.style.color = 'var(--rose, #be123c)';
+      diffLabelEl.style.color = 'var(--danger-ink)';
     } else {
       diffLabelEl.textContent = `استبدال متكافئ (0.00 ${currency})`;
       diffLabelEl.style.color = 'var(--ink)';
@@ -8491,7 +8714,7 @@ async function openSaleReturnModal(saleOrId) {
     }
   }
 
-  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0') > 0n);
+  const returnableItems = (sale.items ?? []).filter((item) => BigInt(item.returnableQuantity ?? '0')> 0n);
   if (!returnableItems.length) {
     toast('جميع أصناف هذه الفاتورة تم إرجاعها بالفعل', 'error');
     return;
@@ -8504,22 +8727,22 @@ async function openSaleReturnModal(saleOrId) {
   root.innerHTML = `
     <div class="modal-backdrop">
       <section class="modal-card invoice-detail-card" role="dialog" aria-modal="true" aria-labelledby="return-modal-title">
-        <div class="modal-heading" style="padding:18px 26px; border-bottom:1px solid var(--line);">
+        <div class="modal-heading" style="padding:var(--sp-16) var(--sp-24); border-bottom:1px solid var(--line);">
           <div>
             <span class="eyebrow eyebrow-dark">إرجاع مبيعات · إرجاع قطعة معينة أو الفاتورة</span>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-              <h2 id="return-modal-title" style="margin:0;font-size:18px;font-weight:800;">تسجيل مرتجع من فاتورة</h2>
+            <div style="display:flex;align-items:center;gap:var(--sp-8);margin-top:var(--sp-2);">
+              <h2 id="return-modal-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);">تسجيل مرتجع من فاتورة</h2>
               <span class="invoice-number-chip">#${escapeHtml(sale.saleNumber)}</span>
             </div>
-            <p style="margin-top:4px;">حدد عدد القطع المراد إرجاعها لكل صنف (يمكن إرجاع قطعة واحدة فقط) مع طريقة رد المبلغ.</p>
+            <p style="margin-top:var(--sp-4);">حدد عدد القطع المراد إرجاعها لكل صنف (يمكن إرجاع قطعة واحدة فقط) مع طريقة رد المبلغ.</p>
           </div>
           <button type="button" class="modal-close" data-close-return aria-label="إغلاق">×</button>
         </div>
 
-        <form id="sale-return-form" class="modal-form" style="padding:22px 26px; display:flex; flex-direction:column; gap:16px;">
+        <form id="sale-return-form" class="modal-form" style="padding:var(--sp-20) var(--sp-24); display:flex; flex-direction:column; gap:var(--sp-16);">
           <div class="invoice-table-container">
             <div class="table-scroll" style="margin:0;">
-              <table class="invoice-table zebra-table return-items-table" style="margin:0; width:100%;">
+              <table class="invoice-table" style="margin:0; width:100%;">
                 <thead>
                   <tr>
                     <th>الصنف / الموديل</th>
@@ -8535,7 +8758,7 @@ async function openSaleReturnModal(saleOrId) {
                     <tr>
                       <td>
                         <strong>${escapeHtml(item.name)}</strong>
-                        <div style="font-size:10.5px;color:var(--muted);">${escapeHtml(item.sku)}</div>
+                        <div style="font-size:var(--fs-12);color:var(--muted);">${escapeHtml(item.sku)}</div>
                       </td>
                       <td>${item.quantity} قطعة</td>
                       <td><strong style="color:var(--brand);">${item.returnableQuantity} قطعة</strong></td>
@@ -8543,7 +8766,7 @@ async function openSaleReturnModal(saleOrId) {
                       <td style="text-align:center;">
                         <div class="quantity-control" style="display:inline-flex;margin:auto;">
                           <button type="button" data-return-step="-1" data-item-id="${item.id}">−</button>
-                          <input type="number" name="qty:${item.id}" data-item-id="${item.id}" min="0" max="${item.returnableQuantity}" step="1" value="0" style="width:50px;height:26px;text-align:center;font-weight:800;border:0;background:transparent;">
+                          <input type="number" name="qty:${item.id}" data-item-id="${item.id}" min="0" max="${item.returnableQuantity}" step="1" value="0" style="width:50px;height:26px;text-align:center;font-weight:var(--fw-semibold);border:0;background:transparent;">
                           <button type="button" data-return-step="1" data-item-id="${item.id}">+</button>
                         </div>
                       </td>
@@ -8555,20 +8778,20 @@ async function openSaleReturnModal(saleOrId) {
             </div>
           </div>
 
-          <div class="invoice-clean-summary" style="margin:0; padding:18px 22px; border-radius:12px;">
+          <div class="invoice-clean-summary" style="margin:0; padding:var(--sp-16) var(--sp-20); border-radius:var(--r-card);">
             <div class="summary-line">
               <span>إجمالي القطع المحددة للإرجاع:</span>
-              <strong id="return-total-pieces" style="font-size:15px;color:var(--rose,var(--rose, #be123c));">0 قطعة</strong>
+              <strong id="return-total-pieces" style="font-size:var(--fs-14);color:var(--danger-ink);">0 قطعة</strong>
             </div>
             <div class="summary-line main-total">
               <span>إجمالي المبلغ المسترد للعميل:</span>
-              <strong class="grand-amount" id="return-total-amount" style="color:var(--rose,var(--rose, #be123c));">0 ${currency}</strong>
+              <strong class="grand-amount" id="return-total-amount" style="color:var(--danger-ink);">0 ${currency}</strong>
             </div>
-            <div class="form-grid" style="margin-top:12px;">
+            <div class="form-grid" style="margin-top:var(--sp-12);">
               <label>
                 <span>طريقة رد المبلغ للعميل</span>
                 <select name="paymentMethod" required style="height:40px;">
-                  <option value="CASH">نقدي (من درج النقدية)</option>
+                  <option value="CASH">نقدي (من الدرج النقدي)</option>
                   <option value="CARD">بطاقة</option>
                   <option value="MOBILE">محفظة إلكترونية</option>
                   <option value="OTHER">أخرى</option>
@@ -8581,9 +8804,9 @@ async function openSaleReturnModal(saleOrId) {
             </div>
           </div>
 
-          <div class="modal-actions" style="margin:0; padding:16px 26px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
+          <div class="modal-actions" style="margin:0; padding:var(--sp-16) var(--sp-24); border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
             <button type="button" class="button button-secondary" data-close-return>إلغاء</button>
-            <button type="submit" class="button button-primary" id="confirm-sale-return-btn" disabled style="background:var(--rose,var(--rose, #be123c));border-color:var(--rose,var(--rose, #be123c));">
+            <button type="submit" class="button button-primary" id="confirm-sale-return-btn" disabled style="background:var(--danger-ink);border-color:var(--danger-ink);">
               تأكيد إرجاع القطع ورد المبلغ
             </button>
           </div>
@@ -8615,7 +8838,7 @@ async function openSaleReturnModal(saleOrId) {
     dirtyErrorEl = document.createElement('div');
     dirtyErrorEl.id = 'return-dirty-error';
     dirtyErrorEl.setAttribute('role', 'alert');
-    dirtyErrorEl.style.cssText = 'display:none;padding:8px 12px;border-radius:8px;background:rgba(190,18,60,0.09);color:#be123c;font-weight:700;font-size:12.5px;';
+    dirtyErrorEl.style.cssText = 'display:none;padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);background:var(--danger-tint);color:var(--danger-ink);font-weight:var(--fw-semibold);font-size:var(--fs-13);';
     confirmBtn?.parentElement?.before(dirtyErrorEl);
   }
 
@@ -8642,7 +8865,7 @@ async function openSaleReturnModal(saleOrId) {
         return;
       }
       const valBig = BigInt(raw);
-      if (valBig > BigInt(item.returnableQuantity)) {
+      if (valBig> BigInt(item.returnableQuantity)) {
         dirtyErr = `الكمية المطلوب إرجاعها من "${item.name}" تتجاوز المتاح (${item.returnableQuantity})`;
         if (lineRefundEl) lineRefundEl.textContent = '—';
         return;
@@ -8660,7 +8883,7 @@ async function openSaleReturnModal(saleOrId) {
     confirmBtn.disabled = Boolean(dirtyErr) || totalPieces <= 0n;
     confirmBtn.textContent = dirtyErr
       ? 'تحقق من الكمية المدخلة'
-      : totalPieces > 0n
+      : totalPieces> 0n
         ? `↩️ تأكيد إرجاع (${totalPieces} قطعة) بمبلغ ${money({ amount: totalMinor.toString(), currency, decimals })}`
         : 'حدد قطعة واحدة على الأقل للإرجاع';
   };
@@ -8693,7 +8916,7 @@ async function openSaleReturnModal(saleOrId) {
           originalSaleItemId: item.id,
           quantity: String(form.querySelector(`input[name="qty:${item.id}"]`).value ?? '').trim() || '0',
         }))
-        .filter((item) => /^\d+$/.test(item.quantity) && BigInt(item.quantity) > 0n);
+        .filter((item) => /^\d+$/.test(item.quantity) && BigInt(item.quantity)> 0n);
 
       if (!items.length) throw new Error('حدد صنفًا واحدًا على الأقل للمرتجع');
 
@@ -8769,10 +8992,10 @@ function bindMonthlyExpenses() {
   document.querySelector('#new-monthly-obligation')?.addEventListener('click', () => {
     const decimals = currencyDecimals(state.data.company.currency);
     supplierModal(`
-      <label style="font-weight:700;">اسم الالتزام
+      <label style="font-weight:var(--fw-semibold);">اسم الالتزام
         <input name="name" required minlength="2" maxlength="120" placeholder="مثال: إيجار المحل" autofocus>
       </label>
-      <label style="font-weight:700;margin-top:10px;">التصنيف
+      <label style="font-weight:var(--fw-semibold);margin-top:var(--sp-8);">التصنيف
         <select name="categoryCode">
           <option value="RENT">إيجار</option>
           <option value="UTILITIES">مرافق وفواتير</option>
@@ -8782,11 +9005,11 @@ function bindMonthlyExpenses() {
           <option value="OTHER">أخرى</option>
         </select>
       </label>
-      <div class="form-grid" style="margin-top:10px;">
-        <label style="font-weight:700;">مبلغ الشهر (${state.data.company.currency})
+      <div class="form-grid" style="margin-top:var(--sp-8);">
+        <label style="font-weight:var(--fw-semibold);">مبلغ الشهر (${state.data.company.currency})
           <input name="initialAmount" inputmode="decimal" placeholder="مثال: 4000">
         </label>
-        <label style="font-weight:700;">يوم الاستحقاق في الشهر
+        <label style="font-weight:var(--fw-semibold);">يوم الاستحقاق في الشهر
           <input name="dueDay" type="number" min="1" max="31" value="1" required>
         </label>
       </div>
@@ -8806,10 +9029,17 @@ function bindMonthlyExpenses() {
     'تم إضافة الالتزام وتثبيت مبلغه بنجاح');
   });
 
+  document.querySelector('[data-retry-expenses]')?.addEventListener('click', () => {
+    state.monthlyDirectExpensesError = null;
+    state.monthlyDirectExpensesKey = null;
+    render();
+  });
+
   document.querySelectorAll('.edit-obligation-btn').forEach((button) => button.addEventListener('click', (event) => {
     event.stopPropagation();
     const obligationId = button.dataset.obligation;
-    const item = (state.data.monthlyExpenses?.items ?? []).find((entry) => entry.id === obligationId);
+    const obligationsList = Array.isArray(state.data.monthlyExpenses) ? state.data.monthlyExpenses : (state.data.monthlyExpenses?.items ?? []);
+    const item = obligationsList.find((entry) => entry.id === obligationId);
     if (!item) return;
     const categoryCodeByName = {
       'إيجار المحل': 'RENT',
@@ -8859,9 +9089,9 @@ function bindMonthlyExpenses() {
     const suggested = button.dataset.suggested || '';
 
     supplierModal(`
-      <div style="font-size:15px;font-weight:800;color:var(--ink);margin-bottom:12px;">تحديد قيمة ${escapeHtml(name)} لشهر <strong>${period.month} / ${period.year}</strong></div>
-      <label style="font-weight:700;font-size:13.5px;color:var(--ink);">إجمالي المبلغ للشهر (${state.data.company.currency}):
-        <input name="amount" inputmode="decimal" value="${suggested}" placeholder="مثال: 4000" required autofocus style="font-weight:800;font-size:18px;height:44px;color:var(--purple);padding:0 12px;margin-top:6px;">
+      <div style="font-size:var(--fs-14);font-weight:var(--fw-semibold);color:var(--ink);margin-bottom:var(--sp-12);">تحديد قيمة ${escapeHtml(name)} لشهر <strong>${period.month} / ${period.year}</strong></div>
+      <label style="font-weight:var(--fw-semibold);font-size:var(--fs-13);color:var(--ink);">إجمالي المبلغ للشهر (${state.data.company.currency}):
+        <input name="amount" inputmode="decimal" value="${suggested}" placeholder="مثال: 4000" required autofocus style="font-weight:var(--fw-semibold);font-size:var(--fs-16);height:44px;color:var(--purple);padding:0 var(--sp-12);margin-top:var(--sp-4);">
       </label>
       <input type="hidden" name="year" value="${period.year}">
       <input type="hidden" name="month" value="${period.month}">
@@ -8882,36 +9112,36 @@ function bindMonthlyExpenses() {
     const name = button.dataset.name || 'الإيجار';
 
     supplierModal(`
-      <div style="background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
+      <div style="background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--r-control);padding:var(--sp-12) var(--sp-12);margin-bottom:var(--sp-12);display:flex;justify-content:space-between;align-items:center;">
         <div>
-          <span style="font-size:12px;color:var(--muted);font-weight:700;">سداد التزام شهري:</span>
-          <h3 style="margin:2px 0 0;font-size:16px;font-weight:800;color:var(--ink);">${escapeHtml(name)}</h3>
+          <span style="font-size:var(--fs-12);color:var(--muted);font-weight:var(--fw-semibold);">سداد التزام شهري:</span>
+          <h3 style="margin:var(--sp-2) 0 0;font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);">${escapeHtml(name)}</h3>
         </div>
-        <div style="text-align:left;">
-          <span style="font-size:11px;color:var(--muted);font-weight:700;">المتبقي غير المسدد</span>
-          <div style="font-size:14px;font-weight:800;color:var(--rose, #be123c);">${maxAmount} ${state.data.company.currency}</div>
+        <div style="text-align:end;">
+          <span style="font-size:var(--fs-12);color:var(--muted);font-weight:var(--fw-semibold);">المتبقي غير المسدد</span>
+          <div style="font-size:var(--fs-14);font-weight:var(--fw-semibold);color:var(--danger-ink);">${maxAmount} ${state.data.company.currency}</div>
         </div>
       </div>
 
-      <label style="font-weight:700;font-size:13.5px;color:var(--ink);">المبلغ المراد سداده الآن (${state.data.company.currency}):
-        <input name="amount" inputmode="decimal" value="${dailySuggested}" max="${maxAmount}" required autofocus style="font-weight:800;font-size:19px;height:46px;color:var(--purple);padding:0 12px;margin-top:6px;border-radius:8px;">
-        <small style="display:block;margin-top:4px;font-size:11.5px;color:var(--muted);">المقسومة اليومية المقترحة لهذا الشهر: <strong>${dailySuggested} ${state.data.company.currency}</strong> (يمكنك تعديل المبلغ لما يناسبك).</small>
+      <label style="font-weight:var(--fw-semibold);font-size:var(--fs-13);color:var(--ink);">المبلغ المراد سداده الآن (${state.data.company.currency}):
+        <input name="amount" inputmode="decimal" value="${dailySuggested}" max="${maxAmount}" required autofocus style="font-weight:var(--fw-semibold);font-size:var(--fs-20);height:46px;color:var(--purple);padding:0 var(--sp-12);margin-top:var(--sp-4);border-radius:var(--r-control);">
+        <small style="display:block;margin-top:var(--sp-4);font-size:var(--fs-12);color:var(--muted);">المقسومة اليومية المقترحة لهذا الشهر: <strong>${dailySuggested} ${state.data.company.currency}</strong> (يمكنك تعديل المبلغ لما يناسبك).</small>
       </label>
 
-      <div class="form-grid" style="margin-top:12px;">
-        <label style="font-weight:700;font-size:13px;color:var(--ink);">طريقة الدفع (الخصم من):
-          <select name="paymentMethod" style="height:42px;border-radius:8px;">
-            <option value="CASH_DRAWER">درج النقدية</option>
+      <div class="form-grid" style="margin-top:var(--sp-12);">
+        <label style="font-weight:var(--fw-semibold);font-size:var(--fs-13);color:var(--ink);">طريقة الدفع (الخصم من):
+          <select name="paymentMethod" style="height:42px;border-radius:var(--r-control);">
+            <option value="CASH_DRAWER">الدرج النقدي</option>
             <option value="CASH_SAFE">الخزينة</option>
             <option value="BANK_TRANSFER">تحويل بنكي</option>
           </select>
         </label>
-        <label style="font-weight:700;font-size:13px;color:var(--ink);">بيان وملاحظات:
-          <input name="referenceNumber" maxlength="80" value="سداد دفعة" style="height:42px;border-radius:8px;">
+        <label style="font-weight:var(--fw-semibold);font-size:var(--fs-13);color:var(--ink);">بيان وملاحظات:
+          <input name="referenceNumber" maxlength="80" value="سداد دفعة" style="height:42px;border-radius:var(--r-control);">
         </label>
       </div>
 
-      <div style="margin-top:12px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12px;color:var(--green, #15803d);display:flex;align-items:center;gap:8px;">
+      <div style="margin-top:var(--sp-12);padding:var(--sp-8) var(--sp-12);background:var(--success-tint);border:1px solid var(--success-tint);border-radius:var(--r-control);font-size:var(--fs-12);color:var(--success-ink);display:flex;align-items:center;gap:var(--sp-8);">
         
         <span>المبلغ الذي تدفعه وتؤكده هنا فقط هو ما سيتم خصمه فورياً من أرباح المتجر وخزينة النقدية.</span>
       </div>
@@ -8931,9 +9161,9 @@ function computeSystemAlerts(data) {
     const due = s?.balanceDue !== undefined
       ? BigInt(s.balanceDue)
       : (Array.isArray(s?.purchases) ? s.purchases : []).reduce((sum, p) => sum + BigInt(p?.remainingAmount?.amount ?? 0), 0n);
-    return due > 0n;
+    return due> 0n;
   });
-  const monthlyDue = (data?.monthlyExpenses ?? []).filter((m) => m?.actual && BigInt(m.actual?.remainingAmount?.amount ?? 0) > 0n);
+  const monthlyDue = (data?.monthlyExpenses ?? []).filter((m) => m?.actual && BigInt(m.actual?.remainingAmount?.amount ?? 0)> 0n);
   const backupSafety = data?.capabilities?.canManageBackups ? data?.backupSafety : null;
   const safetyWarnings = [];
   if (backupSafety) {
@@ -8976,24 +9206,24 @@ function showNotificationsModal() {
     <div class="modal-backdrop">
       <section class="modal-card" style="width:min(640px, 94vw);" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title">
         <div class="modal-heading">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <span class="status-pill ${totalAlerts > 0 ? 'status-low' : 'status-complete'}" style="font-weight:800;font-size:12px;padding:6px 12px;border-radius:8px;">${totalAlerts > 0 ? `${totalAlerts} تنبيه` : 'إشعارات'}</span>
+          <div style="display:flex;align-items:center;gap:var(--sp-12);">
+            <span class="status-pill ${totalAlerts> 0 ? 'status-low' : 'status-complete'}" style="font-weight:var(--fw-semibold);font-size:var(--fs-12);padding:var(--sp-4) var(--sp-12);border-radius:var(--r-control);">${totalAlerts> 0 ? `${totalAlerts} تنبيه` : 'إشعارات'}</span>
             <div>
-              <h2 id="notifications-modal-title" style="margin:0;font-size:17px;font-weight:800;color:var(--ink);">مركز الإشعارات والتنبيهات</h2>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted);">${totalAlerts > 0 ? `لديك ${totalAlerts} تنبيه يتطلب المتابعة` : 'جميع الحسابات والمخزون في حالة ممتازة'}</p>
+              <h2 id="notifications-modal-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);color:var(--ink);">مركز الإشعارات والتنبيهات</h2>
+              <p style="margin:var(--sp-2) 0 0;font-size:var(--fs-12);color:var(--muted);">${totalAlerts> 0 ? `لديك ${totalAlerts} تنبيه يتطلب المتابعة` : 'جميع الحسابات والمخزون في حالة ممتازة'}</p>
             </div>
           </div>
           <button type="button" class="modal-close" data-close-notifications data-close-modal aria-label="إغلاق">×</button>
         </div>
 
-        <div class="modal-body" style="display:grid;gap:14px;">
+        <div class="modal-body" style="display:grid;gap:var(--sp-12);">
           ${lowStock.length ? `
             <div class="notif-alert-box notif-alert-amber">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
-                <strong class="notif-title" style="font-size:13.5px;display:inline-flex;align-items:center;gap:6px;">نواقص المخزون (${lowStock.length} موديل وصل لحد الطلب)</strong>
-                ${caps.canViewInventory ? `<button type="button" class="button button-sm button-secondary" data-nav-to="inventory" style="font-size:11.5px;padding:3px 10px;height:28px;">فتح المخزون</button>` : ''}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);">
+                <strong class="notif-title" style="font-size:var(--fs-13);display:inline-flex;align-items:center;gap:var(--sp-4);">نواقص المخزون (${lowStock.length} موديل وصل لحد الطلب)</strong>
+                ${caps.canViewInventory ? `<button type="button" class="button button-sm button-secondary" data-nav-to="inventory" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);height:28px;">فتح المخزون</button>` : ''}
               </div>
-              <div style="display:grid;gap:6px;max-height:170px;overflow-y:auto;font-size:12px;">
+              <div style="display:grid;gap:var(--sp-4);max-height:170px;overflow-y:auto;font-size:var(--fs-12);">
                 ${lowStock.slice(0, 12).map((p) => {
                   const qty = Array.isArray(p.variants)
                     ? p.variants.reduce((sum, v) => sum + BigInt(v?.quantity ?? 0), 0n)
@@ -9001,7 +9231,7 @@ function showNotificationsModal() {
                   const productName = p.productName ?? p.name ?? 'منتج غير مسمى';
                   const sku = p.sku ?? '';
                   const lowNote = p.lowVariantCount ? ` · ${p.lowVariantCount} مقاس/نسخة ناقصة` : '';
-                  return `<div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;"><span>• <strong>${escapeHtml(productName)}</strong>${sku ? ` (${escapeHtml(sku)})` : ''}${escapeHtml(lowNote)}</span><span style="font-weight:750;white-space:nowrap;">المتبقي: ${qty} قطعة</span></div>`;
+                  return `<div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-8);padding:var(--sp-4) 0;"><span>• <strong>${escapeHtml(productName)}</strong>${sku ? ` (${escapeHtml(sku)})` : ''}${escapeHtml(lowNote)}</span><span style="font-weight:var(--fw-semibold);white-space:nowrap;">المتبقي: ${qty} قطعة</span></div>`;
                 }).join('')}
               </div>
             </div>
@@ -9009,16 +9239,16 @@ function showNotificationsModal() {
 
           ${suppliersDue.length ? `
             <div class="notif-alert-box notif-alert-rose">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
-                <strong class="notif-title" style="font-size:13.5px;display:inline-flex;align-items:center;gap:6px;">مستحقات للتجار غير مسددة (${suppliersDue.length} تاجر)</strong>
-                ${caps.canManageCatalog ? `<button type="button" class="button button-sm button-secondary" data-nav-to="suppliers" style="font-size:11.5px;padding:3px 10px;height:28px;">فتح التجار</button>` : ''}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);">
+                <strong class="notif-title" style="font-size:var(--fs-13);display:inline-flex;align-items:center;gap:var(--sp-4);">مستحقات للتجار غير مسددة (${suppliersDue.length} تاجر)</strong>
+                ${caps.canManageCatalog ? `<button type="button" class="button button-sm button-secondary" data-nav-to="suppliers" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);height:28px;">فتح التجار</button>` : ''}
               </div>
-              <div style="display:grid;gap:6px;max-height:170px;overflow-y:auto;font-size:12px;">
+              <div style="display:grid;gap:var(--sp-4);max-height:170px;overflow-y:auto;font-size:var(--fs-12);">
                 ${suppliersDue.map((s) => {
                   const due = s?.balanceDue !== undefined
                     ? BigInt(s.balanceDue)
                     : (Array.isArray(s?.purchases) ? s.purchases : []).reduce((sum, p) => sum + BigInt(p?.remainingAmount?.amount ?? 0), 0n);
-                  return `<div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;"><span>• <strong>${escapeHtml(s.name)}</strong></span><span class="notif-amount" style="font-weight:800;white-space:nowrap;">متبقي: ${money({ amount: due.toString(), currency, decimals })}</span></div>`;
+                  return `<div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-8);padding:var(--sp-4) 0;"><span>• <strong>${escapeHtml(s.name)}</strong></span><span class="notif-amount" style="font-weight:var(--fw-semibold);white-space:nowrap;">متبقي: ${money({ amount: due.toString(), currency, decimals })}</span></div>`;
                 }).join('')}
               </div>
             </div>
@@ -9026,15 +9256,15 @@ function showNotificationsModal() {
 
           ${monthlyDue.length ? `
             <div class="notif-alert-box notif-alert-purple">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
-                <strong class="notif-title" style="font-size:13.5px;display:inline-flex;align-items:center;gap:6px;">التزامات شهرية مستحقة السداد (${monthlyDue.length} بند)</strong>
-                ${caps.canViewMonthlyExpenses ? `<button type="button" class="button button-sm button-secondary" data-nav-to="monthly-expenses" style="font-size:11.5px;padding:3px 10px;height:28px;">فتح المصروفات</button>` : ''}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);">
+                <strong class="notif-title" style="font-size:var(--fs-13);display:inline-flex;align-items:center;gap:var(--sp-4);">التزامات شهرية مستحقة السداد (${monthlyDue.length} بند)</strong>
+                ${caps.canViewMonthlyExpenses ? `<button type="button" class="button button-sm button-secondary" data-nav-to="monthly-expenses" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);height:28px;">فتح المصروفات</button>` : ''}
               </div>
-              <div style="display:grid;gap:6px;max-height:170px;overflow-y:auto;font-size:12px;">
+              <div style="display:grid;gap:var(--sp-4);max-height:170px;overflow-y:auto;font-size:var(--fs-12);">
                 ${monthlyDue.map((m) => `
-                  <div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;">
+                  <div class="notif-divider" style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-8);padding:var(--sp-4) 0;">
                     <span>• <strong>${escapeHtml(m.name)}</strong>${m.category ? ` (${escapeHtml(m.category)})` : ''}</span>
-                    <span class="notif-amount" style="font-weight:800;white-space:nowrap;">متبقي: ${money(m.actual.remainingAmount)}</span>
+                    <span class="notif-amount" style="font-weight:var(--fw-semibold);white-space:nowrap;">متبقي: ${money(m.actual.remainingAmount)}</span>
                   </div>
                 `).join('')}
               </div>
@@ -9043,13 +9273,13 @@ function showNotificationsModal() {
 
           ${safetyWarnings.length ? `
             <div class="notif-alert-box ${safetyWarnings.some((w) => w.code === 'INTEGRITY') ? 'notif-alert-rose' : 'notif-alert-amber'}">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
-                <strong class="notif-title" style="font-size:13.5px;display:inline-flex;align-items:center;gap:6px;">أمان وحماية البيانات (${safetyWarnings.length})</strong>
-                ${caps.canManageBackups ? `<button type="button" class="button button-sm button-secondary" data-nav-to="backups" style="font-size:11.5px;padding:3px 10px;height:28px;">فتح الأمان والنسخ</button>` : ''}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);margin-bottom:var(--sp-8);">
+                <strong class="notif-title" style="font-size:var(--fs-13);display:inline-flex;align-items:center;gap:var(--sp-4);">أمان وحماية البيانات (${safetyWarnings.length})</strong>
+                ${caps.canManageBackups ? `<button type="button" class="button button-sm button-secondary" data-nav-to="backups" style="font-size:var(--fs-12);padding:var(--sp-2) var(--sp-8);height:28px;">فتح الأمان والنسخ</button>` : ''}
               </div>
-              <div style="display:grid;gap:6px;font-size:12px;">
+              <div style="display:grid;gap:var(--sp-4);font-size:var(--fs-12);">
                 ${safetyWarnings.map((w) => `
-                  <div class="notif-divider" style="display:grid;gap:2px;padding:5px 0;">
+                  <div class="notif-divider" style="display:grid;gap:var(--sp-2);padding:var(--sp-4) 0;">
                     <strong>• ${escapeHtml(w.title)}</strong>
                     <span style="opacity:.9;">${escapeHtml(w.detail)}</span>
                   </div>
@@ -9059,9 +9289,9 @@ function showNotificationsModal() {
           ` : ''}
 
           ${!totalAlerts ? `
-            <div style="text-align:center;padding:34px 16px;">
-              <strong style="font-size:16px;color:var(--ink);display:block;">كل الأمور ممتازة وتحت السيطرة!</strong>
-              <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">لا توجد نواقص في المخزون أو فواتير تجار متأخرة أو التزامات شهرية معلقة حالياً.</p>
+            <div class="state-block">
+              <strong>لا توجد تنبيهات حالية</strong>
+              <p>المخزون وفواتير التجار والالتزامات الشهرية منتظمة.</p>
             </div>
           ` : ''}
         </div>
@@ -9131,14 +9361,23 @@ function bindShell() {
     render();
   }));
   document.querySelector('#store-select')?.addEventListener('change', async (event) => {
+    const selectEl = event.currentTarget;
+    const previousStoreId = state.data?.selectedStoreId ?? '';
     try {
       invalidateFinancialCaches();
       state.salesHistoryTotal = 0;
+      state.monthlyDirectExpensesKey = null;
+      state.monthlyDirectExpenses = null;
+      state.monthlyDirectExpensesError = null;
       resetStocktakeUiState();
-      await loadData(event.target.value);
+      await loadData(selectEl.value);
       restorePendingCheckoutForStore();
       render();
-    } catch (error) { toast(error.message, 'error'); }
+    } catch (error) {
+      selectEl.value = previousStoreId;
+      toast(error.message, 'error');
+      render();
+    }
   });
   document.querySelector('#change-password')?.addEventListener('click', () => { closeAccountMenu(); showChangePasswordModal(); });
   const accountMenu = document.querySelector('#account-menu');
@@ -9205,7 +9444,7 @@ function bindShell() {
     try {
       const params = new URLSearchParams({ storeId: state.data.selectedStoreId, offset: '0', limit: '100', search: term });
       const result = await api(`/api/sales?${params.toString()}`);
-      if (result.payload.total > 0) {
+      if (result.payload.total> 0) {
         state.salesHistorySearch = term;
         state.salesHistory = result.payload.sales;
         state.salesHistoryTotal = result.payload.total;
@@ -9243,6 +9482,14 @@ function bindShell() {
   document.querySelector('#header-end-shift-btn')?.addEventListener('click', () => {
     showEndShiftModal();
   });
+  document.querySelectorAll('[data-cash-drop]').forEach((btn) => btn.addEventListener('click', () => {
+    showTreasuryTransferModal({ fromAccount: '1010', toAccount: '1015' });
+  }));
+  document.querySelectorAll('[data-expand-row]').forEach((btn) => btn.addEventListener('click', () => {
+    const key = btn.dataset.expandRow;
+    const detailRow = [...document.querySelectorAll('[data-detail-row]')].find((el) => el.dataset.detailRow === key);
+    if (detailRow) detailRow.hidden = !detailRow.hidden;
+  }));
   if (!shortcutsBound) {
     document.addEventListener('keydown', handleShortcuts);
     shortcutsBound = true;
@@ -9254,18 +9501,18 @@ async function showThermalReceiptModal(saleId) {
   try {
     const { receipt } = await api(`/api/sales/${encodeURIComponent(saleId)}/receipt?width=80mm`);
     const root = getModalRoot();
-    const formattedDate = new Date(receipt.createdAt).toLocaleString('ar-EG', {
+    const formattedDate = formatDateTimeInTz(receipt.createdAt, {
       dateStyle: 'medium',
-      timeStyle: 'short'
+      timeStyle: 'short',
     });
 
     root.innerHTML = `
       <div class="modal-backdrop">
         <section class="modal-card thermal-receipt-dialog" role="dialog" aria-modal="true" aria-labelledby="thermal-preview-title">
           <div class="modal-heading">
-            <div style="display:flex;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:center;gap:var(--sp-8);">
               <span class="thermal-receipt-chip">إيصال حراري ${escapeHtml(receipt.width || '80mm')}</span>
-              <h2 id="thermal-preview-title" style="margin:0;font-size:16px;font-weight:800;">معاينة الإيصال قبل الطباعة</h2>
+              <h2 id="thermal-preview-title" style="margin:0;font-size:var(--fs-16);font-weight:var(--fw-semibold);">معاينة الإيصال قبل الطباعة</h2>
             </div>
             <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
           </div>
@@ -9302,10 +9549,10 @@ async function showThermalReceiptModal(saleId) {
               <table class="thermal-items-table">
                 <thead>
                   <tr>
-                    <th style="text-align:right;">الصنف</th>
+                    <th style="text-align:start;">الصنف</th>
                     <th style="text-align:center;">الكمية</th>
                     <th style="text-align:center;">السعر</th>
-                    <th style="text-align:left;">الإجمالي</th>
+                    <th style="text-align:end;">إجمالي السطر</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -9315,9 +9562,9 @@ async function showThermalReceiptModal(saleId) {
                         <strong>${escapeHtml(item.productName)}</strong>
                         ${item.sku ? `<small class="thermal-sku">${escapeHtml(item.sku)}</small>` : ''}
                       </td>
-                      <td style="text-align:center;font-weight:700;">${escapeHtml(item.quantity)}</td>
+                      <td style="text-align:center;font-weight:var(--fw-semibold);">${escapeHtml(item.quantity)}</td>
                       <td style="text-align:center;">${money(item.unitPrice)}</td>
-                      <td style="text-align:left;font-weight:800;">${money(item.lineTotal)}</td>
+                      <td style="text-align:end;font-weight:var(--fw-semibold);">${money(item.lineSubtotal ?? item.lineTotal)}</td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -9326,12 +9573,22 @@ async function showThermalReceiptModal(saleId) {
               <div class="thermal-divider-dashed"></div>
 
               <div class="thermal-totals">
+                ${receipt.discountTotal && BigInt(receipt.discountTotal.amount || '0') > 0n ? `
+                  <div class="thermal-total-row">
+                    <span>المجموع قبل الخصم:</span>
+                    <span>${money(receipt.subtotal)}</span>
+                  </div>
+                  <div class="thermal-total-row" style="color:var(--danger-ink);">
+                    <span>الخصم:</span>
+                    <strong>- ${money(receipt.discountTotal)}</strong>
+                  </div>
+                ` : ''}
                 <div class="thermal-total-row main">
                   <span>الإجمالي الأساسي:</span>
                   <strong class="thermal-grand-total">${money(receipt.total)}</strong>
                 </div>
-                ${receipt.returnedAmount && BigInt(receipt.returnedAmount.amount || '0') > 0n ? `
-                  <div class="thermal-total-row" style="color:var(--rose, #be123c);">
+                ${receipt.returnedAmount && BigInt(receipt.returnedAmount.amount || '0')> 0n ? `
+                  <div class="thermal-total-row" style="color:var(--danger-ink);">
                     <span>المرتجعات:</span>
                     <strong>- ${money(receipt.returnedAmount)}</strong>
                   </div>
@@ -9344,10 +9601,10 @@ async function showThermalReceiptModal(saleId) {
                   <span>المدفوع:</span>
                   <span>${money(receipt.paidTotal)}</span>
                 </div>
-                ${Array.isArray(receipt.payments) && receipt.payments.length > 0 ? `
-                  <div style="margin:4px 0 6px;padding-right:8px;border-right:2px solid var(--line);display:grid;gap:2px;">
+                ${Array.isArray(receipt.payments) && receipt.payments.length> 0 ? `
+                  <div style="margin:var(--sp-4) 0 var(--sp-4);padding-inline-start:var(--sp-8);border-inline-start:2px solid var(--line);display:grid;gap:var(--sp-2);">
                     ${receipt.payments.map((p) => `
-                      <div class="thermal-total-row" style="font-size:11.5px;color:var(--muted);">
+                      <div class="thermal-total-row" style="font-size:var(--fs-12);color:var(--muted);">
                         <span>• ${escapeHtml(methodLabel(p.method))}:</span>
                         <strong>${money(p.amount)}</strong>
                       </div>
@@ -9363,15 +9620,15 @@ async function showThermalReceiptModal(saleId) {
               <div class="thermal-divider-dashed"></div>
 
               <div class="thermal-footer">
-                <p>شكرًا لزيارتكم! نتشرف بخدمتكم دائمًا.</p>
+                <p>شكرًا لزيارتكم.</p>
                 <small>نسخة إلكترونية مطابقة لطابعة الكاشير</small>
               </div>
             </div>
           </div>
 
-          <div class="modal-actions" style="margin:0; padding:16px 24px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
+          <div class="modal-actions" style="margin:0; padding:var(--sp-16) var(--sp-24); border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
             <button type="button" class="button button-secondary" data-close-modal>إغلاق</button>
-            <button type="button" class="button button-primary" id="confirm-thermal-print" style="font-weight:800;">
+            <button type="button" class="button button-primary" id="confirm-thermal-print" style="font-weight:var(--fw-semibold);">
               طباعة الإيصال الآن
             </button>
           </div>
@@ -9390,33 +9647,15 @@ function renderTreasuryOverviewPanel() {
   const canTransfer = ['OWNER', 'STORE_MANAGER'].includes(state.data?.user?.role);
   const showOpeningCashBtn = isOwner && !state.data?.openingBalanceEntry;
   return `
-    <section class="panel compact-panel treasury-overview-panel" style="margin-bottom:16px;">
-      <div class="panel-heading" style="margin-bottom:12px;">
-        <div>
-          <h3>أرصدة الخزينة والنقدية الحالية</h3>
-          <p>الأرصدة الدفترية المباشرة لدرج النقدية والخزينة الرئيسية والبنك / المحفظة لهذا الفرع.</p>
-        </div>
-        <div class="table-actions-inline" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          ${showOpeningCashBtn ? `<button type="button" class="button button-secondary button-sm" id="opening-cash-balance-btn">${icon('plus', 15)} رصيد الكاش الافتتاحي</button>` : ''}
-          ${canTransfer ? `<button type="button" class="button button-primary button-sm" id="treasury-transfer-btn">تحويل نقدية (درج / خزينة / بنك)</button>` : ''}
-        </div>
+    <section class="panel compact-panel treasury-overview-panel">
+      <div class="treasury-inline-list">
+        <span class="treasury-inline-item"><small>الدرج النقدي:</small><strong><bdi>${money(balances.drawer)}</bdi></strong></span>
+        <span class="treasury-inline-item"><small>الخزينة:</small><strong><bdi>${money(balances.safe)}</bdi></strong></span>
+        <span class="treasury-inline-item"><small>المحفظة:</small><strong><bdi>${money(balances.bank)}</bdi></strong></span>
       </div>
-      <div class="fm-card-grid" style="margin-bottom:0;">
-        <div class="fm-kpi-card">
-          <small>درج النقدية (1010)</small>
-          <strong class="table-total">${money(balances.drawer)}</strong>
-          <small>الرصيد النقدي المتاح بالدرج</small>
-        </div>
-        <div class="fm-kpi-card">
-          <small>الخزينة الرئيسية (1015)</small>
-          <strong class="table-total text-green">${money(balances.safe)}</strong>
-          <small>الخزينة الداخلية بالفرع</small>
-        </div>
-        <div class="fm-kpi-card">
-          <small>البنك / المحفظة (1020)</small>
-          <strong class="table-total text-purple">${money(balances.bank)}</strong>
-          <small>التحصيل البنكي والمحافظ الإلكترونية</small>
-        </div>
+      <div class="table-actions-inline">
+        ${showOpeningCashBtn ? `<button type="button" class="button button-secondary button-sm" id="opening-cash-balance-btn">${icon('plus', 15)} الرصيد الافتتاحي</button>` : ''}
+        ${canTransfer ? `<button type="button" class="button button-primary button-sm" id="treasury-transfer-btn">تحويل بين الحسابات</button>` : ''}
       </div>
     </section>
   `;
@@ -9428,16 +9667,16 @@ function showOpeningCashModal() {
   const decimals = currencyDecimals(currency);
   const today = localDateIso();
   supplierModal(
-    `<p>أدخل رصيد الكاش الافتتاحي للفرع (درج، خزينة، بنك/محفظة فقط) — يُسجَّل لمرة واحدة بقيد متوازن مقابل رأس المال (3010).</p>
+    `<p>أدخل الرصيد النقدي الافتتاحي للفرع لمرة واحدة بقيد متوازن.</p>
      <div class="form-grid">
-       <label>رصيد درج النقدية — 1010 (${currency})<input name="cashDrawer" inputmode="decimal" value="0.00" required autofocus></label>
-       <label>رصيد الخزينة الرئيسية — 1015 (${currency})<input name="cashSafe" inputmode="decimal" value="0.00" required></label>
+       <label>الدرج النقدي (<bdi>${currency}</bdi>)<input name="cashDrawer" inputmode="decimal" value="0.00" required autofocus></label>
+       <label>الخزينة (<bdi>${currency}</bdi>)<input name="cashSafe" inputmode="decimal" value="0.00" required></label>
      </div>
      <div class="form-grid">
-       <label>رصيد البنك / المحفظة — 1020 (${currency})<input name="bank" inputmode="decimal" value="0.00" required></label>
+       <label>المحفظة (<bdi>${currency}</bdi>)<input name="bank" inputmode="decimal" value="0.00" required></label>
        <label>تاريخ القيد الافتتاحي<input name="entryDate" type="date" value="${today}" required></label>
      </div>
-     <label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: رصيد بداية التشغيل"></label>
+     <label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="رصيد بداية التشغيل"></label>
      <input type="hidden" name="storeId" value="${state.data.selectedStoreId}">
      <input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`,
     'opening-cash-form',
@@ -9451,11 +9690,35 @@ function showOpeningCashModal() {
       bank: toMinor(data.bank || '0', decimals),
       ...(String(data.notes ?? '').trim() ? { notes: String(data.notes).trim() } : {}),
     }),
-    'تم تسجيل رصيد الكاش الافتتاحي بنجاح',
+    'تم تسجيل الرصيد الافتتاحي بنجاح',
   );
 }
 
-function bindAccounting() { const decimals = currencyDecimals(state.data.company.currency); document.querySelectorAll('#opening-cash-balance-btn').forEach((btn) => btn.addEventListener('click', () => { showOpeningCashModal(); })); document.querySelectorAll('#treasury-transfer-btn').forEach((btn) => btn.addEventListener('click', () => { supplierModal(`<p>تحويل النقدية بين الدرج والخزينة والبنك مع ترحيل قيد مزدوج فوري.</p><label>من حساب<select name="fromAccount" required><option value="1010">درج النقدية (1010)</option><option value="1015">الخزينة الرئيسية (1015)</option><option value="1020">البنك والتحصيل الإلكتروني (1020)</option></select></label><label>إلى حساب<select name="toAccount" required><option value="1015">الخزينة الرئيسية (1015)</option><option value="1020">البنك والتحصيل الإلكتروني (1020)</option><option value="1010">درج النقدية (1010)</option></select></label><label>المبلغ (${state.data.company.currency})<input name="amount" inputmode="decimal" required></label><label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: توريد نقدية نهاية اليوم"></label><input type="hidden" name="storeId" value="${state.data.selectedStoreId}"><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'treasury-transfer-form', '/api/accounting/treasury-transfer', (data) => ({ ...data, amount: toMinor(data.amount, decimals) }), 'تم تحويل النقدية وترحيل القيد المحاسبي بنجاح'); })); document.querySelectorAll('#close-shift-btn').forEach((btn) => btn.addEventListener('click', () => { const bookLabel = state.data.drawerBookBalance ? money(state.data.drawerBookBalance) : '—'; supplierModal(`<p>الرصيد الدفتري الحالي لدرج النقدية (1010): <strong>${bookLabel}</strong>. أدخل النقدية الفعلية المعدودة في الدرج لإثبات التطابق أو تسوية العجز/الزيادة محاسبيًا.</p><label>النقدية الفعلية في الدرج (${state.data.company.currency})<input name="actualCashAmount" inputmode="decimal" required></label><label>ملاحظات التقفيل (اختياري)<input name="notes" maxlength="300"></label><input type="hidden" name="storeId" value="${state.data.selectedStoreId}"><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'shift-close-form', '/api/accounting/shift-close', (data) => ({ ...data, actualCashAmount: toMinor(data.actualCashAmount, decimals) }), 'تم تقفيل الشيفت وتسوية رصيد درج النقدية'); })); document.querySelectorAll('.close-period-btn').forEach((btn) => btn.addEventListener('click', async () => { const accepted = await showConfirmModal({ title: 'إقفال الفترة المحاسبية', message: `هل تريد إقفال الفترة المحاسبية (${btn.dataset.periodName}) نهائيًا؟ لا يمكن تسجيل قيود بتاريخ قديم داخلها بعد الإقفال.`, confirmText: 'تأكيد الإقفال', cancelText: 'إلغاء', danger: true }); if (!accepted) return; btn.disabled = true; try { await api('/api/accounting/periods/close', { method: 'POST', skipConfirm: true, body: JSON.stringify({ periodId: btn.dataset.periodId }) }); await loadData(state.data.selectedStoreId); render(); toast('تم إقفال الفترة المحاسبية بنجاح'); } catch (error) { toast(error.message, 'error'); btn.disabled = false; } })); }
+function showTreasuryTransferModal({ fromAccount = '1010', toAccount = '1015' } = {}) {
+  if (!canPerformCashDrop()) return;
+  const currency = state.data.company.currency;
+  const decimals = currencyDecimals(currency);
+  const accountOpts = [
+    ['1010', 'الدرج النقدي'],
+    ['1015', 'الخزينة'],
+    ['1020', 'المحفظة'],
+  ];
+  supplierModal(
+    `<p>تحويل النقدية بين الدرج النقدي والخزينة والمحفظة مع ترحيل فوري.</p>
+     <label>من حساب<select name="fromAccount" required>${accountOpts.map(([val, lbl]) => `<option value="${val}" ${fromAccount === val ? 'selected' : ''}>${lbl}</option>`).join('')}</select></label>
+     <label>إلى حساب<select name="toAccount" required>${accountOpts.map(([val, lbl]) => `<option value="${val}" ${toAccount === val ? 'selected' : ''}>${lbl}</option>`).join('')}</select></label>
+     <label>المبلغ (<bdi>${currency}</bdi>)<input name="amount" inputmode="decimal" required autofocus></label>
+     <label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="سحب للخزينة"></label>
+     <input type="hidden" name="storeId" value="${state.data.selectedStoreId}">
+     <input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`,
+    'treasury-transfer-form',
+    '/api/accounting/treasury-transfer',
+    (data) => ({ ...data, amount: toMinor(data.amount, decimals) }),
+    'تم تحويل المبلغ بنجاح',
+  );
+}
+
+function bindAccounting() { const decimals = currencyDecimals(state.data.company.currency); document.querySelectorAll('#opening-cash-balance-btn').forEach((btn) => btn.addEventListener('click', () => { showOpeningCashModal(); })); document.querySelectorAll('#treasury-transfer-btn').forEach((btn) => btn.addEventListener('click', () => { showTreasuryTransferModal({ fromAccount: '1010', toAccount: '1015' }); })); document.querySelectorAll('#close-shift-btn').forEach((btn) => btn.addEventListener('click', () => { const bookLabel = state.data.drawerBookBalance ? money(state.data.drawerBookBalance) : '—'; supplierModal(`<p>الرصيد الدفتري الحالي للدرج النقدي: <strong><bdi>${bookLabel}</bdi></strong>. أدخل النقدية الفعلية المعدودة في الدرج لتسوية الفرق.</p><label>النقدية الفعلية في الدرج (<bdi>${state.data.company.currency}</bdi>)<input name="actualCashAmount" inputmode="decimal" required></label><label>ملاحظات التقفيل (اختياري)<input name="notes" maxlength="300"></label><input type="hidden" name="storeId" value="${state.data.selectedStoreId}"><input type="hidden" name="idempotencyKey" value="${crypto.randomUUID()}">`, 'shift-close-form', '/api/accounting/shift-close', (data) => ({ ...data, actualCashAmount: toMinor(data.actualCashAmount, decimals) }), 'تم تقفيل الشيفت وتسوية رصيد الدرج النقدي'); })); document.querySelectorAll('.close-period-btn').forEach((btn) => btn.addEventListener('click', async () => { const accepted = await showConfirmModal({ title: 'إقفال الفترة المحاسبية', message: `هل تريد إقفال الفترة المحاسبية (${btn.dataset.periodName}) نهائيًا؟ لا يمكن تسجيل قيود بتاريخ قديم داخلها بعد الإقفال.`, confirmText: 'تأكيد الإقفال', cancelText: 'إلغاء', danger: true }); if (!accepted) return; btn.disabled = true; try { await api('/api/accounting/periods/close', { method: 'POST', skipConfirm: true, body: JSON.stringify({ periodId: btn.dataset.periodId }) }); await loadData(state.data.selectedStoreId); render(); toast('تم إقفال الفترة المحاسبية بنجاح'); } catch (error) { toast(error.message, 'error'); btn.disabled = false; } })); }
 function backupView() {
   const daily = state.dailyBackups;
   const backupsList = daily?.backups ?? [];
@@ -9464,7 +9727,7 @@ function backupView() {
   const startupRecovery = daily?.startupRecovery;
   const formatBytes = (bytes) => {
     const n = Number(bytes) || 0;
-    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    if (n>= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
     return `${Math.max(1, Math.round(n / 1024))} KB`;
   };
   const mirrorStatus = mirror?.lastMirrorStatus ?? 'UNCONFIGURED';
@@ -9473,43 +9736,53 @@ function backupView() {
   const latestBackup = daily?.latestBackup ?? backupsList[0] ?? null;
   const suggestions = mirror?.suggestedDestinations ?? [];
 
-  return `<div class="page-heading-row"><div><p class="page-lead">نظام الحماية الشامل: حماية فورية ضد انقطاع الكهرباء (WAL + Synchronous FULL)، نسخ يومي محدث تلقائيًا، ومزامنة خارجية لحماية بياناتك لو الجهاز تعطل.</p></div><button type="button" class="button button-primary button-sm" id="run-daily-backup-now">${icon('plus', 16)} حفظ نسخة يومية فورية الآن</button></div>
+  return `<div class="page-heading-row"><div><p class="page-lead">حفظ تلقائي يومي لبيانات متجرك، مع إمكانية النسخ لمجلد خارجي والاستعادة في أي وقت.</p></div><button type="button" class="button button-primary button-sm" id="run-daily-backup-now">${icon('plus', 16)} حفظ نسخة يومية فورية الآن</button></div>
 
     ${startupRecovery?.startupRecoveryInfo?.recovered ? `
       <div class="safety-alert-banner safety-alert-recovered">
         <div class="safety-alert-copy">
           <strong>استرداد تلقائي ناجح بعد عطل مفاجئ</strong>
-          <span>قام النظام بعزل الملف التالف واستعادة أحدث نسخة سليمة (${escapeHtml(startupRecovery.startupRecoveryInfo.restoredFrom)}) بتاريخ ${new Date(startupRecovery.startupRecoveryInfo.at).toLocaleString('ar-EG')}.</span>
+          <span>قام النظام بعزل الملف التالف واستعادة أحدث نسخة سليمة (${escapeHtml(startupRecovery.startupRecoveryInfo.restoredFrom)}) بتاريخ ${formatDateTime(startupRecovery.startupRecoveryInfo.at)}.</span>
         </div>
       </div>
     ` : ''}
 
     <div class="compact-kpi-grid">
-      <article class="compact-kpi-card ${integrity?.quickCheckOk === false ? 'compact-kpi-negative' : 'compact-kpi-positive'}">
+      ${(() => {
+        const integrityFailed = Boolean(state.dailyBackupsError);
+        const integrityOk = !integrityFailed && integrity?.quickCheckOk === true;
+        const integrityWarn = !integrityFailed && integrity?.quickCheckOk === false;
+        const cardCls = integrityFailed || integrityWarn ? 'compact-kpi-negative' : integrityOk ? 'compact-kpi-positive' : '';
+        const tagCls = integrityFailed || integrityWarn ? 'kpi-tag-red' : integrityOk ? 'kpi-tag-green' : 'kpi-tag-amber';
+        const tagText = integrityFailed ? 'فشل الفحص' : integrityWarn ? 'تحذير' : integrityOk ? 'سليمة 100%' : 'لم يتم الفحص';
+        const valText = integrityFailed ? 'تعذر التحقق' : integrityWarn ? 'تحتاج مراجعة' : integrityOk ? 'حفظ فوري آمن' : 'لم يتم الفحص';
+        const noteText = integrityFailed ? escapeHtml(state.dailyBackupsError) : 'تُحفظ كل عملية فورًا مع فحص تلقائي للبيانات عند الفتح.';
+        return `<article class="compact-kpi-card ${cardCls}">
         <div class="compact-kpi-top">
           <span>حماية انقطاع الكهرباء</span>
-          <span class="kpi-tag ${integrity?.quickCheckOk === false ? 'kpi-tag-red' : 'kpi-tag-green'}">${integrity?.quickCheckOk === false ? 'تحذير' : 'سليمة 100%'}</span>
+          <span class="kpi-tag ${tagCls}">${tagText}</span>
         </div>
-        <strong class="compact-kpi-value">WAL + Full Sync</strong>
-        <small>كل عملية بيع تُكتب وتُثبّت مباشرة على القرص مع فحص سلامة تلقائي عند الفتح.</small>
-      </article>
+        <strong class="compact-kpi-value">${valText}</strong>
+        <small>${noteText}</small>
+      </article>`;
+      })()}
 
-      <article class="compact-kpi-card">
+      <article class="compact-kpi-card ${state.dailyBackupsError ? 'compact-kpi-negative' : ''}">
         <div class="compact-kpi-top">
           <span>النسخ اليومي التلقائي</span>
-          <span class="kpi-tag kpi-tag-indigo">${backupsList.length} / ${daily?.retentionDays ?? 30} يوم</span>
+          <span class="kpi-tag ${state.dailyBackupsError ? 'kpi-tag-red' : 'kpi-tag-indigo'}">${state.dailyBackupsError ? 'تعذر التحميل' : `${backupsList.length} / ${daily?.retentionDays ?? 30} يوم`}</span>
         </div>
-        <strong class="compact-kpi-value">${latestBackup ? escapeHtml(latestBackup.date) : 'جاري التجهيز'}</strong>
-        <small>${latestBackup ? `آخر تحديث: ${new Date(latestBackup.updatedAt ?? latestBackup.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} · يتحدث كل ${daily?.refreshMinutes ?? 30} دقيقة` : 'يتم الحفظ تلقائيًا عند العمل وعند الإغلاق'}</small>
+        <strong class="compact-kpi-value">${state.dailyBackupsError ? 'تعذر التحميل' : (latestBackup ? escapeHtml(latestBackup.date) : 'جاري التجهيز')}</strong>
+        <small>${state.dailyBackupsError ? `${escapeHtml(state.dailyBackupsError)} <button type="button" class="text-action" data-retry-backups>إعادة المحاولة</button>` : (latestBackup ? `آخر تحديث: ${formatTimeInTz(latestBackup.updatedAt ?? latestBackup.createdAt)} · يتحدث كل ${daily?.refreshMinutes ?? 30} دقيقة` : 'يتم الحفظ تلقائيًا عند العمل وعند الإغلاق')}</small>
       </article>
 
-      <article class="compact-kpi-card ${mirrorStatus === 'OK' ? 'compact-kpi-positive' : mirrorStatus === 'DISCONNECTED' || mirrorStatus === 'ERROR' ? 'compact-kpi-negative' : ''}">
+      <article class="compact-kpi-card ${state.dailyBackupsError ? 'compact-kpi-negative' : (mirrorStatus === 'OK' ? 'compact-kpi-positive' : mirrorStatus === 'DISCONNECTED' || mirrorStatus === 'ERROR' ? 'compact-kpi-negative' : '')}">
         <div class="compact-kpi-top">
           <span>النسخة الخارجية (ضد تلف الجهاز)</span>
-          <span class="kpi-tag ${mirrorBadgeClass}">${mirrorBadgeLabel}</span>
+          <span class="kpi-tag ${state.dailyBackupsError ? 'kpi-tag-red' : mirrorBadgeClass}">${state.dailyBackupsError ? 'تعذر التحميل' : mirrorBadgeLabel}</span>
         </div>
-        <strong class="compact-kpi-value" style="font-size:15px;">${mirror?.mirrorPath ? escapeHtml(mirror.mirrorPath) : 'لم يتم اختيار مسار بعد'}</strong>
-        <small>${mirror?.lastMirrorAt ? `آخر مزامنة: ${new Date(mirror.lastMirrorAt).toLocaleString('ar-EG')}` : 'اختر فلاشة USB أو قرص آخر أو مجلد OneDrive / Google Drive بالأسفل.'}</small>
+        <strong class="compact-kpi-value" style="font-size:var(--fs-14);">${state.dailyBackupsError ? 'تعذر تحميل حالة النسخة الخارجية' : (mirror?.mirrorPath ? escapeHtml(mirror.mirrorPath) : 'لم يتم اختيار مسار بعد')}</strong>
+        <small>${state.dailyBackupsError ? '<button type="button" class="text-action" data-retry-backups>إعادة المحاولة</button>' : (mirror?.lastMirrorAt ? `آخر مزامنة: ${formatDateTime(mirror.lastMirrorAt)}` : 'اختر فلاشة USB أو قرص آخر أو مجلد OneDrive / Google Drive بالأسفل.')}</small>
       </article>
 
       <article class="compact-kpi-card">
@@ -9526,16 +9799,16 @@ function backupView() {
           <span>الاشتراك والترخيص</span>
           <span class="kpi-tag ${state.license?.status === 'ACTIVE' ? 'kpi-tag-green' : 'kpi-tag-red'}">${licenseStatusMeta(state.license).pillText}</span>
         </div>
-        <strong class="compact-kpi-value" style="font-size:17px;">${state.license?.expiresAt ? new Date(state.license.expiresAt).toLocaleDateString('ar-EG', { dateStyle: 'medium' }) : 'غير مفعّل'}</strong>
-        <small>${state.license?.status === 'ACTIVE' && state.license?.daysRemaining !== null ? `متبقي ${state.license.daysRemaining} يوم` : escapeHtml(licenseStatusMeta(state.license).reason)} <button type="button" class="text-action" data-page="license" style="margin-right:6px;">تفاصيل وتجديد الاشتراك</button></small>
+        <strong class="compact-kpi-value" style="font-size:var(--fs-16);">${state.license?.expiresAt ? formatDateInTz(state.license.expiresAt, { dateStyle: 'medium' }) : 'غير مفعّل'}</strong>
+        <small>${state.license?.status === 'ACTIVE' && state.license?.daysRemaining !== null ? `متبقي ${state.license.daysRemaining} يوم` : escapeHtml(licenseStatusMeta(state.license).reason)} <button type="button" class="text-action" data-page="license" style="margin-inline-start:var(--sp-4);">تفاصيل وتجديد الاشتراك</button></small>
       </article>
     </div>
 
     <section class="panel compact-panel">
       <div class="panel-heading">
         <div>
-          <h3>النسخ الاحتياطي الخارجي التلقائي (مشفر AES-256-GCM)</h3>
-          <p>يتم تشفير النسخ اليومية ونسخ المجلد الخارجي (.rfbackup) تلقائيًا بتشفير AES-256-GCM بمفتاح محلي محفوظ على هذا الجهاز فقط، حتى لو تم حفظها في OneDrive أو Google Drive أو فلاشة USB. لنقل البيانات إلى جهاز آخر بالكامل، احتفظ أيضًا بنسخة يدوية بكلمة مرور بالأسفل.</p>
+          <h3>النسخ الاحتياطي الخارجي التلقائي</h3>
+          <p>تُشفَّر النسخ اليومية والخارجية تلقائيًا لحماية بياناتك على الفلاشة أو السحابة. لنقل البيانات لجهاز آخر، احتفظ بمفتاح الاستعادة أو نزّل نسخة بكلمة مرور.</p>
         </div>
         <span class="status-pill ${mirrorStatus === 'OK' ? 'status-complete' : 'status-low'}">${mirrorBadgeLabel}</span>
       </div>
@@ -9568,26 +9841,26 @@ function backupView() {
           <button type="submit" class="button button-primary button-sm">حفظ المسار ومزامنة الآن</button>
           ${mirror?.mirrorPath ? `
             <button type="button" class="button button-secondary button-sm" id="sync-mirror-now-btn">مزامنة خارجية فورية</button>
-            <button type="button" class="button button-secondary button-sm" id="clear-mirror-path-btn" style="color:var(--rose, #be123c);">إلغاء المسار الخارجي</button>
+            <button type="button" class="button button-secondary button-sm" id="clear-mirror-path-btn" style="color:var(--danger-ink);">إلغاء المسار الخارجي</button>
           ` : ''}
           ${state.data?.user?.role === 'OWNER' ? `
             <button type="button" class="button button-secondary button-sm" id="export-daily-key-btn">استخراج مفتاح استعادة النسخ اليومية</button>
             <button type="button" class="button button-secondary button-sm" id="set-daily-master-key-btn">تعيين / تحديث عبارة الاستعادة الرئيسية</button>
           ` : ''}
         </div>
-        ${daily?.historicalKeysCount ? `<div class="empty-row" style="margin-top:8px;">ملاحظة الأمان: يحتفظ النظام حاليًا بـ ${daily.historicalKeysCount} مفتاح استعادة سابق في المحفظة المشفرة (DPAPI) لتظل النسخ اليومية الأقدم قابلة للاستعادة دائمًا.</div>` : ''}
-        ${mirror?.lastMirrorError ? `<div class="empty-row" style="color:var(--rose, #be123c);margin-top:8px;">${escapeHtml(mirror.lastMirrorError)}</div>` : ''}
+        ${daily?.historicalKeysCount ? `<div class="empty-row" style="margin-top:var(--sp-8);">ملاحظة: يحتفظ البرنامج بـ ${daily.historicalKeysCount} مفتاح استعادة سابق لتبقى النسخ الأقدم قابلة للاستعادة.</div>` : ''}
+        ${mirror?.lastMirrorError ? `<div class="empty-row" style="color:var(--danger-ink);margin-top:var(--sp-8);">${escapeHtml(mirror.lastMirrorError)}</div>` : ''}
       </form>
     </section>
 
     <section class="panel compact-panel">
-      <div class="panel-heading"><div><h3>النسخ الاحتياطي اليومي التلقائي (مشفر تلقائيًا .rfbackup)</h3><p>يتم إنشاء وتحديث نسخة اليوم المشفرة تلقائيًا كل ${daily?.refreshMinutes ?? 30} دقيقة وعند إغلاق الشيفت أو البرنامج، مع الاحتفاظ بآخر ${daily?.retentionDays ?? 30} يومًا والاستعادة بضغطة واحدة.</p></div><span class="status-pill status-complete">مفعّل ومشفر</span></div>
-      ${backupsList.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>تاريخ النسخة اليومية</th><th>اسم الملف</th><th>الحجم</th><th>آخر تحديث</th><th>الإجراءات</th></tr></thead><tbody>${backupsList.map((item) => `<tr><td><strong>${escapeHtml(item.date)}</strong></td><td><span class="sku-code">${escapeHtml(item.filename)}</span></td><td>${formatBytes(item.sizeBytes)}</td><td>${new Date(item.updatedAt ?? item.createdAt).toLocaleString('ar-EG')}</td><td><div class="backup-row-actions"><a class="text-action" href="/api/backups/daily/${encodeURIComponent(item.filename)}" download>تنزيل ↓</a><button type="button" class="button button-secondary button-sm restore-daily-btn" data-restore-daily="${escapeHtml(item.filename)}">استعادة</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">جاري تجهيز سجل النسخ اليومية التلقائية...</div>'}
+      <div class="panel-heading"><div><h3>النسخ الاحتياطي اليومي التلقائي</h3><p>يتم إنشاء وتحديث نسخة اليوم المشفرة تلقائيًا كل ${daily?.refreshMinutes ?? 30} دقيقة وعند إغلاق الشيفت أو البرنامج، مع الاحتفاظ بآخر ${daily?.retentionDays ?? 30} يومًا والاستعادة بضغطة واحدة.</p></div><span class="status-pill status-complete">مفعّل ومشفر</span></div>
+      ${state.dailyBackupsError ? renderInlineErrorState(state.dailyBackupsError, 'data-retry-backups') : (backupsList.length ? `<div class="table-scroll"><table class="compact-table"><thead><tr><th>تاريخ النسخة اليومية</th><th>اسم الملف</th><th>الحجم</th><th>آخر تحديث</th><th>الإجراءات</th></tr></thead><tbody>${backupsList.map((item) => `<tr><td><strong>${escapeHtml(item.date)}</strong></td><td><span class="sku-code">${escapeHtml(item.filename)}</span></td><td>${formatBytes(item.sizeBytes)}</td><td>${formatDateTime(item.updatedAt ?? item.createdAt)}</td><td><div class="backup-row-actions"><a class="text-action" href="/api/backups/daily/${encodeURIComponent(item.filename)}" download>تنزيل ↓</a><button type="button" class="button button-secondary button-sm" data-restore-daily="${escapeHtml(item.filename)}">استعادة</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-row">جاري تجهيز سجل النسخ اليومية التلقائية...</div>')}
     </section>
 
     <div class="analytics-two-col">
-      <section class="panel compact-panel"><div class="panel-heading"><div><h3>تصدير نسخة احتياطية مشفرة (.rfbackup)</h3><p>نسخة خارجية مشفرة بكلمة مرور لحفظها على فلاشة أو سحابة خارجية.</p></div></div><div class="empty-row">احفظ كلمة المرور في مكان آمن؛ لا يمكن فك تشفير النسخة بدونها.</div><form id="backup-export-form" class="form-stack"><label>كلمة مرور للتشفير<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><label>أكد كلمة المرور<input name="confirmPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary" type="submit">تنزيل نسخة احتياطية</button></form></section>
-      <section class="panel compact-panel"><div class="panel-heading"><div><h3>استعادة نسخة مشفرة</h3><p>ستُستبدل قاعدة بيانات المتجر الحالية بالكامل ببيانات النسخة، بما فيها هوية الشركة والمستخدمون والحسابات والمخزون والإعدادات. لن يتم دمج البيانات. سيحتفظ هذا التثبيت بترخيصه المحلي. لاستعادة نسخة يومية من جهاز آخر، أدخل مفتاح النسخ اليومي المستخرج في خانة كلمة المرور.</p></div></div><form id="backup-restore-form" class="form-stack"><label>ملف النسخة<input name="archive" type="file" accept=".rfbackup,application/octet-stream" required></label><label>كلمة مرور النسخة أو مفتاح النسخ اليومي<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label><label><input name="confirmReplace" type="checkbox" required> أؤكد استبدال كل بيانات المتجر الحالية بالنسخة المحددة.</label><button class="button button-danger" type="submit">استعادة النسخة</button></form></section>
+      <section class="panel compact-panel"><div class="panel-heading"><div><h3>تصدير نسخة احتياطية مشفرة</h3><p>نسخة خارجية مشفرة بكلمة مرور لحفظها على فلاشة أو سحابة خارجية.</p></div></div><div class="empty-row">احفظ كلمة المرور في مكان آمن؛ لا يمكن فك تشفير النسخة بدونها.</div><form id="backup-export-form" class="form-stack"><label>كلمة مرور للتشفير<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><label>أكد كلمة المرور<input name="confirmPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary" type="submit">تنزيل نسخة احتياطية</button></form></section>
+      <section class="panel compact-panel"><div class="panel-heading"><div><h3>استعادة نسخة مشفرة</h3><p>تستبدل بيانات المتجر الحالية بالكامل ببيانات النسخة مع الاحتفاظ بترخيص الجهاز. لاستعادة نسخة يومية من جهاز آخر، أدخل مفتاح الاستعادة في خانة كلمة المرور.</p></div></div><form id="backup-restore-form" class="form-stack"><label>ملف النسخة<input name="archive" type="file" accept=".rfbackup,application/octet-stream" required></label><label>كلمة مرور النسخة أو مفتاح النسخ اليومي<input name="passphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label><label><input name="confirmReplace" type="checkbox" required> أؤكد استبدال كل بيانات المتجر الحالية بالنسخة المحددة.</label><button class="button button-danger" type="submit">استعادة النسخة</button></form></section>
     </div>
 
     <section class="panel compact-panel">
@@ -9595,11 +9868,11 @@ function backupView() {
       <div class="safety-guide-grid">
         <div class="safety-guide-card">
           <strong>1. إذا انقطعت الكهرباء أو فصل الجهاز فجأة</strong>
-          <p>تعمل قاعدة البيانات بوضع WAL مع تثبيت فوري للكتابة (Synchronous FULL)، وعند إعادة التشغيل يتحقق النظام من سلامة الملف ويعزل أي تلف ويسترجع آخر نسخة سليمة تلقائيًا.</p>
+          <p>تُحفظ البيانات فورًا بعد كل عملية، وعند إعادة التشغيل يفحص البرنامج سلامة الملفات ويسترجع آخر نسخة سليمة تلقائيًا.</p>
         </div>
         <div class="safety-guide-card">
           <strong>2. إذا تعطل الكمبيوتر أو تلف القرص الصلب</strong>
-          <p>اربط المسار الخارجي أعلاه بفلاشة USB أو مجلد OneDrive / Google Drive لتصلك نسخة محدثة خارج الجهاز. كما يمكنك تنزيل نسخة مشفرة (.rfbackup) ونقلها لأي جهاز جديد.</p>
+          <p>اربط المسار الخارجي بفلاشة أو مجلد سحابي لتصلك نسخة محدثة تلقائيًا، أو نزّل نسخة مشفرة لنقلها لأي جهاز جديد.</p>
         </div>
         <div class="safety-guide-card">
           <strong>3. إذا حُذفت بيانات أو احتجت الرجوع ليوم سابق</strong>
@@ -9612,8 +9885,17 @@ function backupView() {
 function bindBackups() {
   if (!state.dailyBackupsKey) {
     state.dailyBackupsKey = 'loaded';
-    void api('/api/backups/daily').then((res) => { state.dailyBackups = res; render(); }).catch(() => {});
+    void api('/api/backups/daily')
+      .then((res) => { state.dailyBackups = res; state.dailyBackupsError = null; render(); })
+      .catch((err) => { state.dailyBackupsError = err?.message || 'تعذر تحميل حالة فحص قاعدة البيانات'; render(); });
   }
+  document.querySelectorAll('[data-retry-backups]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.dailyBackupsKey = null;
+      state.dailyBackupsError = null;
+      render();
+    });
+  });
   document.querySelector('#run-daily-backup-now')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;
     btn.disabled = true;
@@ -9671,17 +9953,17 @@ function bindBackups() {
   document.querySelector('#export-daily-key-btn')?.addEventListener('click', () => {
     const root = getModalRoot();
     root.innerHTML = `<div class="modal-backdrop"><section class="panel modal-card">
-      <div class="modal-heading"><div><h3>مفتاح فك تشفير النسخ اليومية (.rfbackup)</h3><p>أدخل كلمة مرور المالك للتحقق ثم احفظ المفتاح في مكان آمن خارج الجهاز (ملاحظات ورقية أو مدير كلمات مرور) لاستعادة ملفات retailos-daily-*.rfbackup على أي جهاز جديد.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
+      <div class="modal-heading"><div><h3>مفتاح استعادة النسخ اليومية</h3><p>أدخل كلمة مرور المالك لعرض المفتاح واحفظه في مكان آمن خارج الجهاز لاستعادة نسخك اليومية على أي جهاز جديد.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
       <form id="export-daily-key-form" class="form-stack">
         <label>كلمة مرور المالك الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label>
         <button type="submit" class="button button-primary">عرض مفتاح الاستعادة</button>
       </form>
-      <div id="daily-key-output" style="display:none;margin-top:12px;">
-        <label>مفتاح فك تشفير النسخ اليومية الحالي<input id="daily-key-value" type="text" readonly dir="ltr" style="font-family:monospace;"></label>
-        <div id="daily-prev-keys-box" style="display:none;margin-top:8px;">
-          <label>مفاتيح سابقة محفوظة (للنسخ اليومية المنشأة قبل تغيير العبارة)<textarea id="daily-prev-keys-value" rows="3" readonly dir="ltr" style="font-family:monospace;"></textarea></label>
+      <div id="daily-key-output" style="display:none;margin-top:var(--sp-12);">
+        <label>مفتاح فك تشفير النسخ اليومية الحالي<input id="daily-key-value" type="text" readonly dir="ltr" style="font-family:var(--font-mono);"></label>
+        <div id="daily-prev-keys-box" style="display:none;margin-top:var(--sp-8);">
+          <label>مفاتيح سابقة محفوظة (للنسخ اليومية المنشأة قبل تغيير العبارة)<textarea id="daily-prev-keys-value" rows="3" readonly dir="ltr" style="font-family:var(--font-mono);"></textarea></label>
         </div>
-        <p id="daily-key-instructions" style="font-size:12.5px;color:var(--muted);"></p>
+        <p id="daily-key-instructions" style="font-size:var(--fs-13);color:var(--muted);"></p>
         <button type="button" class="button button-secondary button-sm" id="copy-daily-key-btn">نسخ المفتاح</button>
       </div>
     </section></div>`;
@@ -9702,7 +9984,7 @@ function bindBackups() {
         if (keyInput) keyInput.value = res.dailyBackupKey;
         const prevKeys = Array.isArray(res.previousDailyBackupKeys) ? res.previousDailyBackupKeys : [];
         if (prevBox && prevInput) {
-          if (prevKeys.length > 0) {
+          if (prevKeys.length> 0) {
             prevInput.value = prevKeys.join('\n');
             prevBox.style.display = 'block';
           } else {
@@ -9734,7 +10016,7 @@ function bindBackups() {
   document.querySelector('#set-daily-master-key-btn')?.addEventListener('click', () => {
     const root = getModalRoot();
     root.innerHTML = `<div class="modal-backdrop"><section class="panel modal-card">
-      <div class="modal-heading"><div><h3>تعيين / تحديث عبارة الاستعادة الرئيسية (.rfbackup)</h3><p>حدّد عبارة استعادة مخصصة (12 حرفًا فأكثر) وتأكد من حفظها خارج الجهاز. يتم حفظ أي مفاتيح سابقة تلقائيًا في محفظة DPAPI حتى تظل النسخ الأقدم قابلة للاستعادة، مع تحديث نسخة اليوم والنسخة الخارجية فورًا بالعبارة الجديدة.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
+      <div class="modal-heading"><div><h3>تعيين عبارة الاستعادة الرئيسية</h3><p>اكتب عبارة استعادة (12 حرفًا على الأقل) واحفظها خارج الجهاز. تبقى النسخ الأقدم قابلة للاستعادة وتُحدّث نسخة اليوم فورًا.</p></div><button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button></div>
       <form id="set-daily-master-key-form" class="form-stack">
         <label>كلمة مرور المالك الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label>
         <label>عبارة الاستعادة الرئيسية الجديدة (12 حرفًا على الأقل)<input name="masterPassphrase" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label>
@@ -9837,7 +10119,7 @@ function bindBackups() {
     try {
       await requireMutationConfirmation('تنزيل النسخة الاحتياطية');
       const response = await fetch('/api/backups/export', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase: data.passphrase }) });
-      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Backup export failed'); }
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'تعذر تنزيل النسخة الاحتياطية. حاول مرة أخرى.'); }
       const blob = await response.blob(), url = URL.createObjectURL(blob), link = document.createElement('a');
       link.href = url; link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'retailos.rfbackup'; link.click(); URL.revokeObjectURL(url); form.reset(); toast('\u062a\u0645 \u062a\u0646\u0632\u064a\u0644 \u0627\u0644\u0646\u0633\u062e\u0629 \u0627\u0644\u0645\u0634\u0641\u0631\u0629');
     } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
@@ -9846,7 +10128,7 @@ function bindBackups() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
-    const accepted = await showConfirmModal({ title: 'استبدال كامل لبيانات المتجر', message: 'سيتم حذف بيانات المتجر الحالية من قاعدة التشغيل واستبدالها بالكامل بقاعدة النسخة الاحتياطية، بما في ذلك هوية الشركة والمستخدمون والمبيعات والمخزون والحسابات والإعدادات. لن يتم الدمج. ستُحفظ نقطة رجوع آمنة قبل الاستبدال. هل تؤكد المتابعة؟', confirmText: 'استبدال واستعادة', cancelText: 'إلغاء', danger: true });
+    const accepted = await showConfirmModal({ title: 'استبدال كامل لبيانات المتجر', message: 'سيتم استبدال جميع بيانات المتجر الحالية ببيانات النسخة المختارة، مع حفظ نسخة أمان تلقائية قبل الاستبدال. هل تريد المتابعة؟', confirmText: 'استبدال واستعادة', cancelText: 'إلغاء', danger: true });
     if (!accepted) return;
     const button = form.querySelector('[type=submit]'); button.disabled = true;
     try {
@@ -9854,7 +10136,7 @@ function bindBackups() {
       for (const byte of bytes) binary += String.fromCharCode(byte);
       const encodedPassphrase = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
       const response = await fetch('/api/backups/restore', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-Backup-Passphrase': encodedPassphrase, 'X-RetailOS-Restore-Confirm': 'replace' }, body: data.archive });
-      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Restore failed'); }
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'تعذر استعادة النسخة الاحتياطية. تأكد من الملف وكلمة المرور وحاول مرة أخرى.'); }
       toast('\u0628\u062f\u0623\u062a \u0627\u0633\u062a\u0639\u0627\u062f\u0629 \u0627\u0644\u0646\u0633\u062e\u0629. \u0627\u0646\u062a\u0638\u0631 \u0625\u0639\u0627\u062f\u0629 \u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u0646\u0638\u0627\u0645.'); form.reset();
       setTimeout(() => window.location.reload(), 2000);
     } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
@@ -9930,7 +10212,7 @@ function bindTopProducts() {
     const data = new FormData(event.currentTarget);
     const from = String(data.get('from') ?? '').trim(), to = String(data.get('to') ?? '').trim();
     if (!from || !to) { toast('يجب تحديد تاريخ البداية والنهاية معاً', 'error'); return; }
-    if (from > to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
+    if (from> to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
     state.analyticsRange = syncPresetWithDates(null, from, to, ['7d', '30d', 'month', 'year'], null, '30d');
     state.analyticsFrom = from;
     state.analyticsTo = to;
@@ -10057,18 +10339,17 @@ async function showJournalLedgerModal() {
           </form>
           ${entries.length ? `
             <div class="table-scroll analytics-scroll-box">
-              <table class="compact-table zebra-table">
-                <thead><tr><th>رقم القيد</th><th>التاريخ</th><th>النوع</th><th>البيان</th><th>المدين</th><th>الدائن</th><th>الاتزان</th></tr></thead>
+              <table class="compact-table">
+                <thead><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th class="table-total">المدين</th><th class="table-total">الدائن</th><th>الاتزان</th></tr></thead>
                 <tbody>
                   ${entries.map((entry) => `
                     <tr>
-                      <td><span class="sku-code">${escapeHtml(entry.entryNumber)}</span></td>
-                      <td>${escapeHtml(String(entry.date).slice(0, 10))}</td>
+                      <td><bdi>${escapeHtml(String(entry.date).slice(0, 10))}</bdi></td>
                       <td><span class="status-pill">${escapeHtml(sourceLabels[entry.sourceType] ?? entry.sourceType)}</span></td>
                       <td>${escapeHtml(entry.description)}</td>
-                      <td class="table-total">${money({ amount: entry.debitTotal, currency, decimals })}</td>
-                      <td class="table-total">${money({ amount: entry.creditTotal, currency, decimals })}</td>
-                      <td><span class="status-pill ${entry.balanced ? 'status-complete' : 'status-low'}">${entry.balanced ? 'متزن ✓' : 'غير متزن'}</span></td>
+                      <td class="table-total"><bdi>${money({ amount: entry.debitTotal, currency, decimals })}</bdi></td>
+                      <td class="table-total"><bdi>${money({ amount: entry.creditTotal, currency, decimals })}</bdi></td>
+                      <td><span class="status-pill ${entry.balanced ? 'status-complete' : 'status-low'}">${entry.balanced ? 'متزن' : 'غير متزن'}</span></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -10129,8 +10410,8 @@ async function showTrialBalanceModal() {
     const fmtOpening = (acc) => {
       const dr = BigInt(acc.openingDebitBalance?.amount ?? 0);
       const cr = BigInt(acc.openingCreditBalance?.amount ?? 0);
-      if (dr > 0n) return `${money(acc.openingDebitBalance)} <small style="color:var(--muted);">مدين</small>`;
-      if (cr > 0n) return `${money(acc.openingCreditBalance)} <small style="color:var(--muted);">دائن</small>`;
+      if (dr> 0n) return `${money(acc.openingDebitBalance)} <small style="color:var(--muted);">مدين</small>`;
+      if (cr> 0n) return `${money(acc.openingCreditBalance)} <small style="color:var(--muted);">دائن</small>`;
       return '—';
     };
     modal.innerHTML = `
@@ -10138,11 +10419,11 @@ async function showTrialBalanceModal() {
         <section class="panel modal-card modal-wide">
           <div class="panel-heading">
             <div>
-              <h3>ميزان المراجعة (Trial Balance)</h3>
+              <h3>ميزان المراجعة</h3>
               <p>${hasRange ? `الرصيد التراكمي حتى ${escapeHtml(payload.to)} (شاملًا أرصدة أول المدة قبل ${escapeHtml(payload.from)} + حركة الفترة المحددة).` : 'أرصدة جميع الحسابات المحاسبية ومجموع الأرصدة المدينة والدائنة للتحقق من توازن الدفاتر.'}</p>
             </div>
             <div class="table-actions-inline">
-              ${totals ? `<span class="status-pill ${totals.isBalanced ? 'status-complete' : 'status-low'}">${totals.isBalanced ? 'متزن 100% ✓' : 'يوجد فرق!'}</span>` : ''}
+              ${totals ? `<span class="status-pill ${totals.isBalanced ? 'status-complete' : 'status-low'}">${totals.isBalanced ? 'متزن' : 'يوجد فرق'}</span>` : ''}
               <button type="button" class="button button-secondary button-sm" data-close-modal>إغلاق</button>
             </div>
           </div>
@@ -10156,45 +10437,43 @@ async function showTrialBalanceModal() {
           </form>
           ${accounts.length ? `
             <div class="table-scroll analytics-scroll-box">
-              <table class="compact-table zebra-table">
+              <table class="compact-table">
                 <thead>
                   <tr>
-                    <th>الكود</th>
                     <th>اسم الحساب</th>
-                    ${hasRange ? '<th>رصيد أول المدة</th>' : ''}
-                    <th>${hasRange ? 'حركة الفترة (مدين)' : 'إجمالي مدين'}</th>
-                    <th>${hasRange ? 'حركة الفترة (دائن)' : 'إجمالي دائن'}</th>
-                    <th>الرصيد التراكمي (مدين)</th>
-                    <th>الرصيد التراكمي (دائن)</th>
+                    ${hasRange ? '<th class="table-total">رصيد أول المدة</th>' : ''}
+                    <th class="table-total">${hasRange ? 'حركة الفترة (مدين)' : 'إجمالي مدين'}</th>
+                    <th class="table-total">${hasRange ? 'حركة الفترة (دائن)' : 'إجمالي دائن'}</th>
+                    <th class="table-total">الرصيد التراكمي (مدين)</th>
+                    <th class="table-total">الرصيد التراكمي (دائن)</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${accounts.map((acc) => `
                     <tr>
-                      <td><span class="sku-code">${escapeHtml(acc.accountCode)}</span></td>
-                      <td><strong>${escapeHtml(acc.accountName)}</strong></td>
+                      <td><strong>${escapeHtml(normalizeAccountDisplayName(acc.accountName, acc.accountCode))}</strong></td>
                       ${hasRange ? `<td class="table-total">${fmtOpening(acc)}</td>` : ''}
-                      <td class="table-total">${money(acc.debitTotal)}</td>
-                      <td class="table-total">${money(acc.creditTotal)}</td>
-                      <td class="table-total">${BigInt(acc.debitBalance.amount) > 0n ? money(acc.debitBalance) : '—'}</td>
-                      <td class="table-total">${BigInt(acc.creditBalance.amount) > 0n ? money(acc.creditBalance) : '—'}</td>
+                      <td class="table-total"><bdi>${money(acc.debitTotal)}</bdi></td>
+                      <td class="table-total"><bdi>${money(acc.creditTotal)}</bdi></td>
+                      <td class="table-total">${BigInt(acc.debitBalance.amount)> 0n ? `<bdi>${money(acc.debitBalance)}</bdi>` : '—'}</td>
+                      <td class="table-total">${BigInt(acc.creditBalance.amount)> 0n ? `<bdi>${money(acc.creditBalance)}</bdi>` : '—'}</td>
                     </tr>
                   `).join('')}
                 </tbody>
                 ${totals ? `
                   <tfoot>
-                    <tr style="background:var(--surface-soft);font-weight:800;">
-                      <td colspan="${hasRange ? 3 : 2}">الإجمالي العام (${escapeHtml(currency)})</td>
-                      <td class="table-total">${money(totals.debitTotal)}</td>
-                      <td class="table-total">${money(totals.creditTotal)}</td>
-                      <td class="table-total">${money(totals.debitBalanceTotal)}</td>
-                      <td class="table-total">${money(totals.creditBalanceTotal)}</td>
+                    <tr>
+                      <td colspan="${hasRange ? 2 : 1}">الإجمالي العام (<bdi>${escapeHtml(currency)}</bdi>)</td>
+                      <td class="table-total"><bdi>${money(totals.debitTotal)}</bdi></td>
+                      <td class="table-total"><bdi>${money(totals.creditTotal)}</bdi></td>
+                      <td class="table-total"><bdi>${money(totals.debitBalanceTotal)}</bdi></td>
+                      <td class="table-total"><bdi>${money(totals.creditBalanceTotal)}</bdi></td>
                     </tr>
                   </tfoot>
                 ` : ''}
               </table>
             </div>
-          ` : '<div class="empty-row">جاري تحميل ميزان المراجعة...</div>'}
+          ` : renderTableSkeleton(6)}
         </section>
       </div>
     `;
@@ -10242,46 +10521,87 @@ function bindProfitLoss() {
   const today = localDateIso();
   state.reportFrom ??= today;
   state.reportTo ??= today;
-  const load = async (from, to, offset = state.reportOffset ?? 0) => {
+  const load = async (from, to, expenseOffset = state.reportExpenseOffset ?? state.reportOffset ?? 0, supplierOffset = state.reportSupplierOffset ?? 0) => {
     state.reportFrom = from;
     state.reportTo = to;
-    state.reportOffset = offset;
-    const key = `${state.data.selectedStoreId}:${from}:${to}:${offset}`;
+    state.reportOffset = expenseOffset;
+    state.reportExpenseOffset = expenseOffset;
+    state.reportSupplierOffset = supplierOffset;
+    const key = `${state.data.selectedStoreId}:${from}:${to}:${expenseOffset}:${supplierOffset}`;
     if (state.reportKey === key) return;
     state.reportKey = key;
     try {
-      const query = new URLSearchParams({ from, to, storeId: state.data.selectedStoreId, tzOffset: String(new Date().getTimezoneOffset()), offset: String(offset), limit: '50' });
+      const query = new URLSearchParams({
+        from,
+        to,
+        storeId: state.data.selectedStoreId,
+        tzOffset: String(new Date().getTimezoneOffset()),
+        offset: String(expenseOffset),
+        limit: '50',
+        expenseOffset: String(expenseOffset),
+        expenseLimit: '50',
+        supplierOffset: String(supplierOffset),
+        supplierLimit: '50',
+      });
       state.report = await api(`/api/reports/profit-loss?${query}`);
+      state.reportError = null;
       render();
     } catch (error) {
       state.reportKey = null;
+      state.report = null;
+      state.reportError = error?.message || 'تعذر تحميل تقرير الأرباح والخسائر';
       toast(error.message, 'error');
+      render();
     }
   };
+  document.querySelector('[data-retry-pl]')?.addEventListener('click', () => {
+    state.reportError = null;
+    state.reportKey = null;
+    void load(state.reportFrom ?? today, state.reportTo ?? today, state.reportExpenseOffset ?? 0, state.reportSupplierOffset ?? 0);
+  });
+  document.querySelector('[data-retry-finmap]')?.addEventListener('click', () => {
+    state.financialMapError = null;
+    state.financialMapKey = null;
+    void loadFinancialMap();
+  });
+  document.querySelector('[data-retry-growth]')?.addEventListener('click', () => {
+    state.growthForecastError = null;
+    state.growthForecastKey = null;
+    void loadGrowthForecast();
+  });
   document.querySelectorAll('[data-pl-range]').forEach((btn) => btn.addEventListener('click', () => {
     state.plRange = btn.dataset.plRange;
     const range = computePresetRange(btn.dataset.plRange);
     state.reportKey = null;
     state.reportOffset = 0;
-    void load(range.from, range.to);
+    state.reportExpenseOffset = 0;
+    state.reportSupplierOffset = 0;
+    void load(range.from, range.to, 0, 0);
   }));
   document.querySelectorAll('[data-pl-page]').forEach((btn) => btn.addEventListener('click', () => {
     const offset = Number.parseInt(btn.dataset.plPage ?? '0', 10);
     state.reportKey = null;
-    void load(state.reportFrom ?? today, state.reportTo ?? today, Number.isFinite(offset) && offset >= 0 ? offset : 0);
+    void load(state.reportFrom ?? today, state.reportTo ?? today, Number.isFinite(offset) && offset >= 0 ? offset : 0, state.reportSupplierOffset ?? 0);
+  }));
+  document.querySelectorAll('[data-pl-supplier-page]').forEach((btn) => btn.addEventListener('click', () => {
+    const offset = Number.parseInt(btn.dataset.plSupplierPage ?? '0', 10);
+    state.reportKey = null;
+    void load(state.reportFrom ?? today, state.reportTo ?? today, state.reportExpenseOffset ?? state.reportOffset ?? 0, Number.isFinite(offset) && offset >= 0 ? offset : 0);
   }));
   document.querySelector('#profit-loss-filter')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const from = String(document.querySelector('#report-from')?.value ?? '').trim();
     const to = String(document.querySelector('#report-to')?.value ?? '').trim();
     if (!from || !to) { toast('يجب تحديد تاريخ البداية والنهاية معاً', 'error'); return; }
-    if (from > to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
+    if (from> to) { toast('تاريخ البداية لازم يكون قبل تاريخ النهاية', 'error'); return; }
     state.plRange = syncPresetWithDates(null, from, to, ['today', '7d', '30d', 'month', 'year'], null, 'today');
     state.reportKey = null;
     state.reportOffset = 0;
-    void load(from, to);
+    state.reportExpenseOffset = 0;
+    state.reportSupplierOffset = 0;
+    void load(from, to, 0, 0);
   });
-  if (!state.report || state.reportKey !== `${state.data.selectedStoreId}:${state.reportFrom}:${state.reportTo}:${state.reportOffset ?? 0}`) void load(state.reportFrom, state.reportTo, state.reportOffset ?? 0);
+  if (!state.report || state.reportKey !== `${state.data.selectedStoreId}:${state.reportFrom}:${state.reportTo}:${state.reportExpenseOffset ?? state.reportOffset ?? 0}:${state.reportSupplierOffset ?? 0}`) void load(state.reportFrom, state.reportTo, state.reportExpenseOffset ?? state.reportOffset ?? 0, state.reportSupplierOffset ?? 0);
 }
 
 let shortcutsBound = false;
@@ -10316,7 +10636,7 @@ function bindLocalSearch() {
 }
 
 function openModelVariantStockModal({ mode }) {
-  const products = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive && p.variants.some((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity) > 0n)));
+  const products = state.data.products.filter((p) => p.itemKind === 'PRODUCT' && p.isActive && p.variants.some((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity)> 0n)));
   if (!products.length) {
     toast(mode === 'adjust' ? 'لا توجد أصناف لتسوية الجرد' : 'لا توجد أصناف بها رصيد متاح في الفرع الحالي', 'error');
     return;
@@ -10324,7 +10644,7 @@ function openModelVariantStockModal({ mode }) {
   const decimals = currencyDecimals(state.data.company.currency);
   const otherStores = state.data.stores.filter((s) => s.id !== state.data.selectedStoreId);
   const buildVariantOptionsHtml = (product) => {
-    const variants = (product?.variants ?? []).filter((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity) > 0n));
+    const variants = (product?.variants ?? []).filter((v) => v.isActive && (mode === 'adjust' ? true : BigInt(v.quantity)> 0n));
     return variants.map((v) => {
       const attrLabel = Object.entries(v.attributes ?? {}).map(([k, val]) => `${product.options?.find((o) => o.key === k)?.name ?? k}: ${val}`).join(' · ') || 'النسخة الأساسية';
       return `<option value="${v.id}" data-max-qty="${v.quantity}">${escapeHtml(attrLabel)} (${escapeHtml(v.sku)}) — الرصيد الحالي: ${v.quantity} قطعة</option>`;
@@ -10385,7 +10705,7 @@ function showBarcodeLabelsModal({ product = null, purchase = null } = {}) {
         sku: v.sku,
         barcode: code,
         priceText: money(v.price),
-        defaultCopies: Number(v.quantity) > 0 ? Number(v.quantity) : 1,
+        defaultCopies: Number(v.quantity)> 0 ? Number(v.quantity) : 1,
         stockQty: v.quantity,
       });
     });
@@ -10393,7 +10713,7 @@ function showBarcodeLabelsModal({ product = null, purchase = null } = {}) {
   const title = purchase
     ? `طباعة استيكرات باركود فاتورة الشراء (${purchase.invoiceNumber || purchase.id.slice(0, 8)})`
     : `طباعة استيكرات باركود العلب — ${product?.name ?? ''}`;
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal barcode-print-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">نظام الباركود واستيكرات العلب الحرارية</span><h2>${escapeHtml(title)}</h2></div><button type="button" class="modal-close" data-close-barcode-modal>×</button></div><div class="matrix-quick-toolbar"><span>حدد عدد الاستيكرات المطلوب طباعتها لكل لون ومقاس:</span><div class="matrix-quick-actions"><button type="button" class="date-preset-chip" data-label-preset="one">استيكر واحد لكل مقاس (1)</button><button type="button" class="date-preset-chip" data-label-preset="stock">بعدد الرصيد/الفاتورة الفعلي</button><button type="button" class="date-preset-chip" data-label-preset="zero">تصفير الكل</button></div></div><div class="table-scroll" style="max-height:220px"><table class="variant-matrix-table compact-table"><thead><tr><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الباركود</th><th>السعر</th><th>عدد الاستيكرات</th></tr></thead><tbody>${rowsData.map((r, idx) => `<tr data-label-row="${idx}"><td><strong>${escapeHtml(r.modelName)}</strong></td><td>${escapeHtml(r.subLabel)}</td><td><span class="sku-code">${escapeHtml(r.sku)}</span></td><td><span class="sku-code">${escapeHtml(r.barcode)}</span></td><td>${escapeHtml(r.priceText)}</td><td><input type="number" min="0" max="200" step="1" data-label-copies="${idx}" value="${r.defaultCopies}" style="width:82px;text-align:center;font-weight:800"></td></tr>`).join('')}</tbody></table></div><div class="barcode-preview-header"><strong>معاينة ملصقات الباركود الجاهزة للطباعة</strong><small id="barcode-total-count"></small></div><div id="barcode-sheet-preview" class="barcode-labels-sheet"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-barcode-modal>إغلاق</button><button type="button" class="button button-primary" id="print-barcode-sheet-btn">طباعة الاستيكرات الآن</button></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal barcode-print-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">نظام الباركود واستيكرات العلب الحرارية</span><h2>${escapeHtml(title)}</h2></div><button type="button" class="modal-close" data-close-barcode-modal>×</button></div><div class="matrix-quick-toolbar"><span>حدد عدد الاستيكرات المطلوب طباعتها لكل لون ومقاس:</span><div class="matrix-quick-actions"><button type="button" class="date-preset-chip" data-label-preset="one">استيكر واحد لكل مقاس (1)</button><button type="button" class="date-preset-chip" data-label-preset="stock">بعدد الرصيد/الفاتورة الفعلي</button><button type="button" class="date-preset-chip" data-label-preset="zero">تصفير الكل</button></div></div><div class="table-scroll" style="max-height:220px"><table class="variant-matrix-table compact-table"><thead><tr><th>الموديل</th><th>اللون والمقاس</th><th>الكود</th><th>الباركود</th><th>السعر</th><th>عدد الاستيكرات</th></tr></thead><tbody>${rowsData.map((r, idx) => `<tr data-label-row="${idx}"><td><strong>${escapeHtml(r.modelName)}</strong></td><td>${escapeHtml(r.subLabel)}</td><td><span class="sku-code">${escapeHtml(r.sku)}</span></td><td><span class="sku-code">${escapeHtml(r.barcode)}</span></td><td>${escapeHtml(r.priceText)}</td><td><input type="number" min="0" max="200" step="1" data-label-copies="${idx}" value="${r.defaultCopies}" style="width:82px;text-align:center;font-weight:var(--fw-semibold)"></td></tr>`).join('')}</tbody></table></div><div class="barcode-preview-header"><strong>معاينة ملصقات الباركود الجاهزة للطباعة</strong><small id="barcode-total-count"></small></div><div id="barcode-sheet-preview" class="barcode-labels-sheet"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-barcode-modal>إغلاق</button><button type="button" class="button button-primary" id="print-barcode-sheet-btn">طباعة الاستيكرات الآن</button></div></section></div>`;
   modal.querySelectorAll('[data-close-barcode-modal]').forEach((b) => b.addEventListener('click', () => { modal.innerHTML = ''; }));
   const sheet = modal.querySelector('#barcode-sheet-preview');
   const countEl = modal.querySelector('#barcode-total-count');
@@ -10446,10 +10766,10 @@ function showProductEditModal(product) {
   const actualWac = computeProductActualWac(activeExisting);
   const initialOptions = (product.options?.length ? product.options : []).map((opt) => ({ key: opt.key, name: opt.name, values: [...(opt.values ?? [])] }));
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title" style="margin:20px auto;max-width:calc(100vw - 32px);"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">الكتالوج الموحد — توسيع وتعديل الموديل</span><h2 id="product-edit-title">تعديل الموديل: ${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><form id="product-edit-form" class="form-stack modal-form"><div class="form-grid"><label>اسم الموديل / المنتج<input name="name" required minlength="2" maxlength="120" value="${escapeHtml(product.name)}"></label><label>كود الموديل الأساسي<input name="sku" required maxlength="64" value="${escapeHtml(product.sku)}"></label></div><div class="form-grid"><label>الفئة<select name="categoryId"><option value="">بدون فئة</option>${categoryChoices}</select></label><label>الماركة / المصنع<input name="brand" maxlength="100" value="${escapeHtml(product.brand ?? '')}"></label></div><div class="form-grid" style="background:var(--surface-soft);padding:14px;border-radius:12px;border:1px solid var(--line);margin:4px 0;"><label style="font-weight:750;">سعر البيع الجديد للموديل (${currency})<input name="baseRetailPrice" id="edit-modal-base-price" inputmode="decimal" value="${escapeHtml(defaultPrice)}" placeholder="مثال: 350.00" style="font-weight:800;font-size:15px;color:var(--purple);"><small style="color:var(--muted);font-size:11px;">تحديث وتعديل سعر البيع وتطبيقه على كافة المقاسات والألوان${actualWac && BigInt(actualWac.amount) > 0n ? ` · <strong style="color:var(--ink);">التكلفة الفعلية الحالية (سعر الجملة): ${money(actualWac)}</strong>` : ''}</small></label><div style="display:flex;align-items:flex-end;"><button type="button" class="button button-secondary" id="apply-price-to-all-variants" style="height:42px;width:100%;font-weight:750;">تطبيق هذا السعر على كل المقاسات</button></div></div><label>وصف الموديل<input name="description" maxlength="2000" value="${escapeHtml(product.description ?? '')}"></label>${renderProductImagePicker(product.imagePath ?? '')}
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title" style="margin:var(--sp-20) auto;max-width:calc(100vw - 32px);"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">الكتالوج الموحد — توسيع وتعديل الموديل</span><h2 id="product-edit-title">تعديل الموديل: ${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><form id="product-edit-form" class="form-stack modal-form"><div class="form-grid"><label>اسم الموديل / المنتج<input name="name" required minlength="2" maxlength="120" value="${escapeHtml(product.name)}"></label><label>كود الموديل الأساسي<input name="sku" required maxlength="64" value="${escapeHtml(product.sku)}"></label></div><div class="form-grid"><label>الفئة<select name="categoryId"><option value="">بدون فئة</option>${categoryChoices}</select></label><label>الماركة / المصنع<input name="brand" maxlength="100" value="${escapeHtml(product.brand ?? '')}"></label></div><div class="form-grid" style="background:var(--surface-soft);padding:var(--sp-12);border-radius:var(--r-card);border:1px solid var(--line);margin:var(--sp-4) 0;"><label style="font-weight:var(--fw-semibold);">سعر البيع الجديد للموديل (${currency})<input name="baseRetailPrice" id="edit-modal-base-price" inputmode="decimal" value="${escapeHtml(defaultPrice)}" placeholder="مثال: 350.00" style="font-weight:var(--fw-semibold);font-size:var(--fs-14);color:var(--purple);"><small style="color:var(--muted);font-size:var(--fs-12);">تحديث وتعديل سعر البيع وتطبيقه على كافة المقاسات والألوان${actualWac && BigInt(actualWac.amount)> 0n ? ` · <strong style="color:var(--ink);">التكلفة الفعلية الحالية (سعر الجملة): ${money(actualWac)}</strong>` : ''}</small></label><div style="display:flex;align-items:flex-end;"><button type="button" class="button button-secondary" id="apply-price-to-all-variants" style="height:42px;width:100%;font-weight:var(--fw-semibold);">تطبيق هذا السعر على كل المقاسات</button></div></div><label>وصف الموديل<input name="description" maxlength="2000" value="${escapeHtml(product.description ?? '')}"></label>${renderProductImagePicker(product.imagePath ?? '')}
   ${initialOptions.length ? `<div class="variant-options-section"><div><strong>إضافة ألوان أو مقاسات جديدة لهذا الموديل:</strong></div><div class="model-presets-bar"><span class="preset-label">+ لون جديد:</span>${quickColors.map((c) => `<button type="button" class="color-quick-chip" data-edit-add-color="${c}">+ ${c}</button>`).join('')}</div><div class="model-presets-bar"><span class="preset-label">+ مقاسات سريعة:</span>${quickSizes.map((s) => `<button type="button" class="date-preset-chip" data-edit-add-sizes="${s}">+ (${s})</button>`).join('')}</div><div id="edit-option-rows" class="form-stack">${initialOptions.map((opt) => `<div class="variant-option-row" data-edit-option-key="${escapeHtml(opt.key)}"><input data-edit-option-name value="${escapeHtml(opt.name)}" readonly><input data-edit-option-values value="${escapeHtml(opt.values.join(', '))}" placeholder="القيم مفصولة بفواصل"></div>`).join('')}</div></div>` : ''}
   <div class="matrix-quick-toolbar"><span>التركيبات الحالية والجديدة للموديل (<strong>${activeExisting.length}</strong> تركيبة مسجلة)</span><div class="matrix-quick-actions"><button type="button" class="date-preset-chip" id="edit-generate-barcodes">توليد باركود تلقائي للكل</button><button type="button" class="date-preset-chip" id="edit-open-print-labels">طباعة استيكرات الباركود</button></div></div>
-  <div class="table-scroll"><table class="variant-matrix-table zebra-table"><thead><tr><th>متاحة</th><th>اللون والمقاس</th><th>الكود</th><th>الباركود</th><th>السعر (${currency})</th><th>حد الطلب</th></tr></thead><tbody id="edit-existing-tbody">${activeExisting.map((variant) => `<tr data-variant-id="${variant.id}" data-variant-qty="${escapeHtml(variant.quantity ?? '0')}" data-variant-attrs="${escapeHtml(JSON.stringify(variant.attributes ?? {}))}"><td><input data-edit-active type="checkbox" checked aria-label="إبقاء التركيبة متاحة"></td><td><strong>${escapeHtml(formatVariantAttributes(product, variant.attributes, product.name))}</strong></td><td><input data-edit-sku maxlength="64" required value="${escapeHtml(variant.sku)}"></td><td><input data-edit-barcode maxlength="64" value="${escapeHtml(variant.barcode ?? '')}" placeholder="باركود العلبة"></td><td><input data-edit-price inputmode="decimal" required value="${escapeHtml(decimalPrice(variant.price))}"></td><td><input data-edit-reorder type="number" min="0" step="1" required value="${escapeHtml(variant.reorderPoint)}"></td></tr>`).join('')}</tbody><tbody id="edit-generated-tbody"></tbody></table></div><div id="new-variant-rows" class="form-stack"></div>${product.options?.length ? '<button type="button" class="button button-secondary button-sm" id="add-edit-variant">+ إضافة تركيبة يدويًا</button>' : ''}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
+  <div class="table-scroll"><table class="variant-matrix-table"><thead><tr><th>متاحة</th><th>اللون والمقاس</th><th>الكود</th><th>الباركود</th><th>السعر (${currency})</th><th>حد الطلب</th></tr></thead><tbody id="edit-existing-tbody">${activeExisting.map((variant) => `<tr data-variant-id="${variant.id}" data-variant-qty="${escapeHtml(variant.quantity ?? '0')}" data-variant-attrs="${escapeHtml(JSON.stringify(variant.attributes ?? {}))}"><td><input data-edit-active type="checkbox" checked aria-label="إبقاء التركيبة متاحة"></td><td><strong>${escapeHtml(formatVariantAttributes(product, variant.attributes, product.name))}</strong></td><td><input data-edit-sku maxlength="64" required value="${escapeHtml(variant.sku)}"></td><td><input data-edit-barcode maxlength="64" value="${escapeHtml(variant.barcode ?? '')}" placeholder="باركود العلبة"></td><td><input data-edit-price inputmode="decimal" required value="${escapeHtml(decimalPrice(variant.price))}"></td><td><input data-edit-reorder type="number" min="0" step="1" required value="${escapeHtml(variant.reorderPoint)}"></td></tr>`).join('')}</tbody><tbody id="edit-generated-tbody"></tbody></table></div><div id="new-variant-rows" class="form-stack"></div>${product.options?.length ? '<button type="button" class="button button-secondary button-sm" id="add-edit-variant">+ إضافة تركيبة يدويًا</button>' : ''}<div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal>إلغاء</button><button type="submit" class="button button-primary">حفظ التعديلات</button></div></form></section></div>`;
   modal.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', () => { modal.innerHTML = ''; }));
   const generatedTbody = modal.querySelector('#edit-generated-tbody');
   const existingTbody = modal.querySelector('#edit-existing-tbody');
@@ -10515,7 +10835,7 @@ function showProductEditModal(product) {
       const opt = updatedOptions[pos];
       for (const val of opt.values) expand(pos + 1, { ...attrs, [opt.key]: val });
     };
-    if (updatedOptions.length && updatedOptions.every((o) => o.values.length > 0)) expand(0, {});
+    if (updatedOptions.length && updatedOptions.every((o) => o.values.length> 0)) expand(0, {});
     const newCombos = combos.filter((attrs) => !existingKeys.has(JSON.stringify(attrs)));
     generatedTbody.innerHTML = newCombos.map((attrs, idx) => {
       const comboKey = JSON.stringify(attrs);
@@ -10668,7 +10988,7 @@ function showCategoryModal(onCreated = null) {
   const renderCategoriesList = () => {
     const cats = state.data.categories ?? [];
     if (!cats.length) return '';
-    return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:8px;"><strong style="font-size:12.5px;">الفئات الحالية (يمكنك تعديل أي اسم):</strong><div style="display:grid;gap:6px;max-height:220px;overflow-y:auto;">${cats.map((c) => `<div style="display:flex;gap:6px;align-items:center;" data-edit-cat-row="${c.id}"><input data-edit-cat-input="${c.id}" value="${escapeHtml(c.name)}" minlength="2" maxlength="100" style="flex:1;"><button type="button" class="button button-secondary button-sm" data-save-cat="${c.id}">حفظ التعديل</button></div>`).join('')}</div></div>`;
+    return `<div style="margin-top:var(--sp-12);padding-top:var(--sp-12);border-top:1px solid var(--line);display:grid;gap:var(--sp-8);"><strong style="font-size:var(--fs-13);">الفئات الحالية (يمكنك تعديل أي اسم):</strong><div style="display:grid;gap:var(--sp-4);max-height:220px;overflow-y:auto;">${cats.map((c) => `<div style="display:flex;gap:var(--sp-4);align-items:center;" data-edit-cat-row="${c.id}"><input data-edit-cat-input="${c.id}" value="${escapeHtml(c.name)}" minlength="2" maxlength="100" style="flex:1;"><button type="button" class="button button-secondary button-sm" data-save-cat="${c.id}">حفظ التعديل</button></div>`).join('')}</div></div>`;
   };
   overlay.innerHTML = `<section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="category-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">الفئات</span><h2 id="category-modal-title">إضافة وتعديل الفئات</h2></div><button type="button" class="modal-close" data-close-category>×</button></div><form id="category-form" class="form-stack modal-form"><label>اسم الفئة الجديدة<input name="name" required minlength="2" maxlength="100" autofocus></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-category>إغلاق</button><button type="submit" class="button button-primary">إضافة الفئة</button></div></form><div id="category-existing-list">${renderCategoriesList()}</div></section>`;
   root.append(overlay);
@@ -10748,7 +11068,7 @@ function showOpeningInventoryModal() {
     return btoa(binary);
   };
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-inv-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استيراد بضاعة أول المدة</span><h2 id="opening-inv-modal-title">إضافة المخزن الافتتاحي من شيت إكسيل</h2><p>ارفع ملف إكسيل (.xlsx) أو (.csv) يحتوي على الأصناف والفئات والأكواد والألوان والمقاسات والكميات والأسعار.</p></div><button type="button" class="modal-close" data-close-opening-inv aria-label="إغلاق">×</button></div><form id="opening-inv-form" class="form-stack modal-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft);"><div><strong>1. جهّز الشيت على القالب الرسمي</strong><div style="font-size:12.5px;color:var(--muted);">يحتوي القالب على الأعمدة المطلوبة وتعليمات التعبئة وأمثلة جاهزة.</div></div><a class="button button-secondary button-sm" href="/api/inventory/opening-template.xlsx" download="قالب-المخزن-الافتتاحي-رف.xlsx">${icon('download', 14)} تحميل قالب الإكسيل (.xlsx)</a></div><label>2. اختر ملف الإكسيل أو CSV بعد تعبئته<input type="file" name="sheetFile" accept=".xlsx,.csv" style="height:auto;padding:8px 10px;" required></label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;"><label>تاريخ المخزن الافتتاحي<input type="date" name="entryDate" value="${today}" required></label><label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: جرد البضاعة قبل بدء التشغيل"></label></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button type="button" class="button button-secondary" id="opening-inv-preview-btn">فحص ومعاينة الشيت</button><span id="opening-inv-file-hint" style="font-size:12.5px;color:var(--muted);"></span></div><div id="opening-inv-preview-area"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-inv>إلغاء</button><button type="submit" class="button button-primary" id="opening-inv-commit-btn" disabled>تأكيد وإضافة المخزن الافتتاحي</button></div></form></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="opening-inv-modal-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">استيراد بضاعة أول المدة</span><h2 id="opening-inv-modal-title">إضافة المخزن الافتتاحي من شيت إكسيل</h2><p>ارفع ملف إكسيل يحتوي على الأصناف والكميات والأسعار.</p></div><button type="button" class="modal-close" data-close-opening-inv aria-label="إغلاق">×</button></div><form id="opening-inv-form" class="form-stack modal-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-12);flex-wrap:wrap;padding:var(--sp-12) var(--sp-12);border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface-soft);"><div><strong>1. جهّز الشيت على القالب الرسمي</strong><div style="font-size:var(--fs-13);color:var(--muted);">يحتوي القالب على الأعمدة المطلوبة وتعليمات التعبئة وأمثلة جاهزة.</div></div><a class="button button-secondary button-sm" href="/api/inventory/opening-template.xlsx" download="قالب-المخزن-الافتتاحي-رف.xlsx">${icon('download', 14)} تحميل قالب الإكسيل</a></div><label>2. اختر ملف الإكسيل بعد تعبئته<input type="file" name="sheetFile" accept=".xlsx,.csv" style="height:auto;padding:var(--sp-8) var(--sp-8);" required></label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--sp-12);"><label>تاريخ المخزن الافتتاحي<input type="date" name="entryDate" value="${today}" required></label><label>ملاحظات (اختياري)<input name="notes" maxlength="300" placeholder="مثال: جرد البضاعة قبل بدء التشغيل"></label></div><div style="display:flex;gap:var(--sp-8);align-items:center;flex-wrap:wrap;"><button type="button" class="button button-secondary" id="opening-inv-preview-btn">فحص ومعاينة الشيت</button><span id="opening-inv-file-hint" style="font-size:var(--fs-13);color:var(--muted);"></span></div><div id="opening-inv-preview-area"></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-opening-inv>إلغاء</button><button type="submit" class="button button-primary" id="opening-inv-commit-btn" disabled>تأكيد وإضافة المخزن الافتتاحي</button></div></form></section></div>`;
 
   const closeModal = () => {
     modal.innerHTML = '';
@@ -10775,21 +11095,21 @@ function showOpeningInventoryModal() {
     const summary = preview.summary;
 
     previewArea.innerHTML = `
-      <div class="inventory-summary opening-inv-preview-grid" style="margin:8px 0;">
+      <div class="inventory-summary opening-inv-preview-grid" style="margin:var(--sp-8) 0;">
         <div class="inventory-summary-card"><div><small>عدد الموديلات</small><strong>${summary.productCount}</strong></div></div>
         <div class="inventory-summary-card"><div><small>الألوان والمقاسات</small><strong>${summary.variantCount}</strong></div></div>
         <div class="inventory-summary-card"><div><small>إجمالي القطع</small><strong>${summary.totalUnits}</strong></div></div>
         <div class="inventory-summary-card"><div><small>إجمالي تكلفة البضاعة</small><strong class="table-total">${money(summary.totalCost)}</strong></div></div>
       </div>
       ${issues.length ? `
-        <div style="padding:12px 14px;border-radius:10px;border:1px solid var(--rose);background:var(--rose-soft);color:var(--rose);margin-bottom:10px;">
+        <div style="padding:var(--sp-12) var(--sp-12);border-radius:var(--r-control);border:1px solid var(--rose);background:var(--rose-soft);color:var(--rose);margin-bottom:var(--sp-8);">
           <strong>يوجد ملاحظات يجب تصحيحها قبل الاستيراد (${issues.length}):</strong>
-          <ul style="margin:6px 0 0;padding-right:18px;">
+          <ul style="margin:var(--sp-4) 0 0;padding-inline-start:var(--sp-16);">
             ${issues.slice(0, 12).map((msg) => `<li>${escapeHtml(msg)}</li>`).join('')}
           </ul>
-          ${issues.length > 12 ? `<div style="margin-top:4px;font-size:12px;">+ ${issues.length - 12} ملاحظة إضافية</div>` : ''}
+          ${issues.length> 12 ? `<div style="margin-top:var(--sp-4);font-size:var(--fs-12);">+ ${issues.length - 12} ملاحظة إضافية</div>` : ''}
         </div>
-      ` : '<div style="padding:10px 14px;border-radius:10px;border:1px solid var(--green);background:var(--green-soft);color:var(--green);margin-bottom:10px;">✓ الشيت سليم وجاهز لإضافة المخزن الافتتاحي وقيد رأس المال (1300 / 3010).</div>'}
+      ` : '<div style="padding:var(--sp-8) var(--sp-12);border-radius:var(--r-control);border:1px solid var(--green);background:var(--green-soft);color:var(--green);margin-bottom:var(--sp-8);">✓ الشيت سليم وجاهز لإضافة المخزن الافتتاحي.</div>'}
       <div class="table-scroll" style="max-height:260px;">
         <table>
           <thead>
@@ -10836,7 +11156,7 @@ function showOpeningInventoryModal() {
   previewBtn?.addEventListener('click', async () => {
     const file = fileInput?.files?.[0];
     if (!file) {
-      toast('اختر ملف إكسيل أو CSV أولًا', 'error');
+      toast('اختر ملف الإكسيل أولًا', 'error');
       return;
     }
     previewBtn.disabled = true;
@@ -10859,7 +11179,7 @@ function showOpeningInventoryModal() {
     } catch (error) {
       lastPreview = null;
       if (previewArea) {
-        previewArea.innerHTML = `<div style="padding:12px;border-radius:10px;border:1px solid var(--rose);background:var(--rose-soft);color:var(--rose);">${escapeHtml(error.message)}</div>`;
+        previewArea.innerHTML = `<div style="padding:var(--sp-12);border-radius:var(--r-control);border:1px solid var(--rose);background:var(--rose-soft);color:var(--rose);">${escapeHtml(error.message)}</div>`;
       }
       toast(error.message, 'error');
     } finally {
@@ -10935,7 +11255,7 @@ function showInventoryProductDetails(product) {
         </table>
       </div>
     </div>` : '';
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="inventory-product-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تفاصيل الموديل والمقاسات</span><h2 id="inventory-product-title">${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2><p>إجمالي الرصيد: <strong>${total}</strong> قطعة · ${variants.length} تركيبة (لون/مقاس)</p></div><button type="button" class="modal-close" data-close-inventory-details aria-label="إغلاق">×</button></div>${matrixGridHtml}${variants.length ? `<details class="compact-disclosure" ${matrix.isMatrix ? '' : 'open'} style="margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;"><summary style="padding: 12px 16px;"><span>القائمة التفصيلية للتركيبات والأكواد</span><div style="display:flex;align-items:center;gap:10px;"><span class="status-pill status-complete">${variants.length} تركيبة</span><span class="disclosure-chevron" style="width:28px;height:28px;" aria-hidden="true">${icon('chevron', 14)}</span></div></summary><div class="disclosure-content"><div class="table-scroll"><table><thead><tr><th>التركيبة</th><th>الكود</th><th>الكمية</th><th>حد التنبيه</th><th>${state.data.capabilities.cashierMode ? 'سعر البيع' : 'متوسط التكلفة'}</th><th>الحالة</th>${state.data.capabilities.canManageCatalog ? '<th>الإجراء</th>' : ''}</tr></thead><tbody>${variants.map((variant) => { const label = formatVariantAttributes(product, variant.attributes, 'النسخة الأساسية'); const low = BigInt(variant.quantity) <= BigInt(variant.reorderPoint); const removeAction = state.data.capabilities.canManageCatalog ? `<td>${BigInt(variant.quantity) === 0n ? `<button type="button" class="text-action product-delete" data-remove-variant="${variant.id}">حذف</button>` : '<small>صفّر الرصيد أولًا للحذف</small>'}</td>` : ''; return `<tr><td><strong>${escapeHtml(label)}</strong></td><td><span class="sku-code">${escapeHtml(variant.sku)}</span></td><td><strong>${variant.quantity}</strong></td><td>${variant.reorderPoint}</td><td>${state.data.capabilities.cashierMode ? ((variant.retailPrice ?? variant.price) ? money(variant.retailPrice ?? variant.price) : '—') : (variant.wac ? money(variant.wac) : '—')}</td><td>${low ? '<span class="status-pill status-low">مخزون منخفض</span>' : '<span class="status-pill status-complete">متوفر</span>'}</td>${removeAction}</tr>`; }).join('')}</tbody></table></div></div></details>` : '<div class="empty-row">لا توجد تركيبات نشطة لهذا المنتج.</div>'}<div class="modal-actions">${state.data.capabilities.canManageCatalog ? `<button type="button" class="button button-primary" id="inventory-order-again-btn">طلب هذا الموديل من تاجر</button><button type="button" class="button button-secondary" id="inventory-copy-model-btn">نسخ الموديل وتعديله</button><button type="button" class="button button-secondary" id="inventory-edit-model-btn">توسيع/تعديل الألوان والمقاسات</button>` : ''}<button type="button" class="button button-secondary" id="inventory-print-labels-btn">طباعة باركود العلب</button><button type="button" class="button button-secondary" data-close-inventory-details>إغلاق</button></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal" role="dialog" aria-modal="true" aria-labelledby="inventory-product-title"><div class="modal-heading"><div><span class="eyebrow eyebrow-dark">تفاصيل الموديل والمقاسات</span><h2 id="inventory-product-title">${escapeHtml(product.name)} (${escapeHtml(product.sku)})</h2><p>إجمالي الرصيد: <strong>${total}</strong> قطعة · ${variants.length} تركيبة (لون/مقاس)</p></div><button type="button" class="modal-close" data-close-inventory-details aria-label="إغلاق">×</button></div>${matrixGridHtml}${variants.length ? `<details class="compact-disclosure" ${matrix.isMatrix ? '' : 'open'} style="margin: var(--sp-8) 0; border: 1px solid var(--line); border-radius:var(--r-control); overflow: hidden;"><summary style="padding: var(--sp-12) var(--sp-16);"><span>القائمة التفصيلية للتركيبات والأكواد</span><div style="display:flex;align-items:center;gap:var(--sp-8);"><span class="status-pill status-complete">${variants.length} تركيبة</span><span class="disclosure-chevron" style="width:28px;height:28px;" aria-hidden="true">${icon('chevron', 14)}</span></div></summary><div class="disclosure-content"><div class="table-scroll"><table><thead><tr><th>التركيبة</th><th>الكود</th><th>الكمية</th><th>حد التنبيه</th><th>${state.data.capabilities.cashierMode ? 'سعر البيع' : 'متوسط التكلفة'}</th><th>الحالة</th>${state.data.capabilities.canManageCatalog ? '<th>الإجراء</th>' : ''}</tr></thead><tbody>${variants.map((variant) => { const label = formatVariantAttributes(product, variant.attributes, 'النسخة الأساسية'); const low = BigInt(variant.quantity) <= BigInt(variant.reorderPoint); const removeAction = state.data.capabilities.canManageCatalog ? `<td>${BigInt(variant.quantity) === 0n ? `<button type="button" class="text-action product-delete" data-remove-variant="${variant.id}">حذف</button>` : '<small>صفّر الرصيد أولًا للحذف</small>'}</td>` : ''; return `<tr><td><strong>${escapeHtml(label)}</strong></td><td><span class="sku-code">${escapeHtml(variant.sku)}</span></td><td><strong>${variant.quantity}</strong></td><td>${variant.reorderPoint}</td><td>${state.data.capabilities.cashierMode ? ((variant.retailPrice ?? variant.price) ? money(variant.retailPrice ?? variant.price) : '—') : (variant.wac ? money(variant.wac) : '—')}</td><td>${low ? '<span class="status-pill status-low">مخزون منخفض</span>' : '<span class="status-pill status-complete">متوفر</span>'}</td>${removeAction}</tr>`; }).join('')}</tbody></table></div></div></details>` : '<div class="empty-row">لا توجد تركيبات نشطة لهذا المنتج.</div>'}<div class="modal-actions">${state.data.capabilities.canManageCatalog ? `<button type="button" class="button button-primary" id="inventory-order-again-btn">طلب هذا الموديل من تاجر</button><button type="button" class="button button-secondary" id="inventory-copy-model-btn">نسخ الموديل وتعديله</button><button type="button" class="button button-secondary" id="inventory-edit-model-btn">توسيع/تعديل الألوان والمقاسات</button>` : ''}<button type="button" class="button button-secondary" id="inventory-print-labels-btn">طباعة باركود العلب</button><button type="button" class="button button-secondary" data-close-inventory-details>إغلاق</button></div></section></div>`;
   if (state.data.capabilities.canManageCatalog) {
     const actions = modal.querySelector('.modal-actions');
     const archiveProductButton = document.createElement('button');
@@ -11058,7 +11378,7 @@ function showPosProductPickerModal(product) {
       </button>`;
     }).join('')}</div>`;
 
-  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal pos-picker-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div class="modal-heading-copy"><span class="sku-code" style="margin-bottom:4px;display:inline-block;">${escapeHtml(product.sku)}</span><h2>${escapeHtml(product.name)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="pos-picker-body pos-picker-split">${sideHtml}<div class="pos-picker-main">${groupedHtml}</div></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="modal-card product-variants-modal pos-picker-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div><span class="sku-code" style="margin-bottom:var(--sp-4);display:inline-block;">${escapeHtml(product.sku)}</span><h2>${escapeHtml(product.name)}</h2></div><button type="button" class="modal-close" data-close-modal>×</button></div><div class="pos-picker-body pos-picker-split">${sideHtml}<div class="pos-picker-main">${groupedHtml}</div></div></section></div>`;
   modal.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', () => { modal.innerHTML = ''; }));
   modal.querySelector('[data-zoom-pos-image]')?.addEventListener('click', () => {
     if (!product.imagePath) return;
@@ -11083,7 +11403,7 @@ function syncPosSplitInputsOnTotalChange() {
   try {
     if (state.splitLastEdited === 'electronic' && String(state.splitElectronicRaw ?? '').trim()) {
       const elec = BigInt(toMinor(state.splitElectronicRaw, decimals));
-      if (elec > 0n && elec < totalMinor) {
+      if (elec> 0n && elec < totalMinor) {
         state.splitCashRaw = minorToDecimalInput(totalMinor - elec, decimals);
         const cashInput = document.querySelector('#pos-split-cash');
         if (cashInput && document.activeElement !== cashInput) cashInput.value = state.splitCashRaw;
@@ -11092,7 +11412,7 @@ function syncPosSplitInputsOnTotalChange() {
     }
     if (String(state.splitCashRaw ?? '').trim()) {
       const cash = BigInt(toMinor(state.splitCashRaw, decimals));
-      if (cash > 0n && cash < totalMinor) {
+      if (cash> 0n && cash < totalMinor) {
         state.splitElectronicRaw = minorToDecimalInput(totalMinor - cash, decimals);
         const elecInput = document.querySelector('#pos-split-electronic');
         if (elecInput && document.activeElement !== elecInput) elecInput.value = state.splitElectronicRaw;
@@ -11263,7 +11583,7 @@ function bindPos() {
     state.paymentMethod = nextMethod;
     if (nextMethod === 'SPLIT' && state.cart.length) {
       const { decimals, totalMinor } = computePosCartState();
-      if (!String(state.splitCashRaw ?? '').trim() && !String(state.splitElectronicRaw ?? '').trim() && totalMinor > 1n) {
+      if (!String(state.splitCashRaw ?? '').trim() && !String(state.splitElectronicRaw ?? '').trim() && totalMinor> 1n) {
         const cashHalf = totalMinor / 2n;
         const elecHalf = totalMinor - cashHalf;
         state.splitLastEdited = 'cash';
@@ -11308,7 +11628,7 @@ function bindPos() {
     } catch (error) {
       state.isSaving = false;
       render();
-      toast(`تعذر التحقق من حالة الفاتورة على الخادم: ${error.message}`, 'error');
+      toast(`تعذر التحقق من حالة الفاتورة. ${error.message}`, 'error');
       return;
     }
     if (statusRes?.found && statusRes.sale) {
@@ -11319,14 +11639,14 @@ function bindPos() {
     render();
     const accepted = await showConfirmModal({
       title: 'تجاهل الفاتورة المعلّقة',
-      message: 'تم التحقق من الخادم ولم تُسجّل هذه الفاتورة بعد. هل تريد مسح العملية المعلقة وإفراغ السلة الآن؟',
+      message: 'هذه الفاتورة لم تُسجّل بعد. هل تريد إلغاءها وإفراغ السلة؟',
       confirmText: 'نعم، مسح السلة',
       cancelText: 'إلغاء',
       danger: true,
     });
     if (!accepted) return;
     if (!clearPendingCheckoutStorage()) {
-      toast('تعذر مسح الفاتورة المعلقة من ذاكرة المتصفح — أعد المحاولة', 'error');
+      toast('تعذر مسح الفاتورة المعلّقة. حاول مرة أخرى.', 'error');
       return;
     }
     state.cart = [];
@@ -11370,7 +11690,7 @@ function addToCart(variantId) {
   state.cartIdempotencyKey = null;
   const existing = state.cart.find((item) => item.variantId === variantId);
   if (existing) {
-    if (stockTracked && BigInt(existing.quantity) >= BigInt(variant.quantity)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
+    if (stockTracked && BigInt(existing.quantity)>= BigInt(variant.quantity)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
     existing.quantity += 1;
     existing.rawQuantity = undefined;
   } else {
@@ -11387,7 +11707,7 @@ function changeQuantity(variantId, delta) {
   if (!item) return;
   const normalizedRaw = normalizeLocalizedNumberInput(item.rawQuantity);
   const curQty = (item.rawQuantity !== undefined && !/^[1-9]\d{0,5}$/.test(normalizedRaw)) ? item.quantity : Number(item.rawQuantity !== undefined ? normalizedRaw : item.quantity);
-  if (delta > 0 && item.stockTracked && BigInt(curQty) >= BigInt(item.available)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
+  if (delta> 0 && item.stockTracked && BigInt(curQty)>= BigInt(item.available)) { toast('الكمية المطلوبة أكبر من الرصيد المتاح', 'error'); return; }
   state.cartIdempotencyKey = null;
   item.rawQuantity = undefined;
   item.quantity = curQty + delta;
@@ -11462,7 +11782,7 @@ async function doCheckout(isPendingRetry = false) {
     } else {
       payload.payment = { method: state.paymentMethod, amount: cartState.totalMinor.toString() };
     }
-    if (cartState.discountMinor > 0n) {
+    if (cartState.discountMinor> 0n) {
       payload.cartDiscount = cartState.discountMinor.toString();
     }
     pendingRecord = {
@@ -11489,7 +11809,7 @@ async function doCheckout(isPendingRetry = false) {
   }
 
   if (!savePendingCheckoutToStorage(pendingRecord)) {
-    toast('تعذر حفظ حالة الفاتورة في المتصفح لحمايتها من التكرار — فعّل التخزين المحلي وحاول مرة أخرى', 'error');
+    toast('تعذر حفظ حالة الفاتورة مؤقتًا. أعد فتح الصفحة وحاول مرة أخرى.', 'error');
     return;
   }
   state.isSaving = true;
@@ -11503,7 +11823,7 @@ async function doCheckout(isPendingRetry = false) {
     await finalizeCompletedCheckout(result);
   } catch (error) {
     state.isSaving = false;
-    const isClientRejection = !error?.isCancelled && Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+    const isClientRejection = !error?.isCancelled && Number.isInteger(error?.status) && error.status>= 400 && error.status < 500;
     if (isClientRejection) {
       clearPendingCheckoutStorage();
       await loadData(state.data.selectedStoreId).catch(() => {});
@@ -11522,7 +11842,7 @@ async function doCheckout(isPendingRetry = false) {
       if (!savePendingCheckoutToStorage(ambiguousRecord)) {
         state.pendingCheckout = ambiguousRecord;
       }
-      toast(`${error.message} — تم قفل السلة وحفظ المفتاح لإعادة المحاولة بأمان`, 'error');
+      toast(`${error.message} — اضغط «إعادة محاولة الحفظ» لتفادي تكرار الفاتورة.`, 'error');
     }
     render();
   }
@@ -11565,7 +11885,7 @@ function signedMoneyText(value) {
   if (!value) return '—';
   const minor = BigInt(String(value.amount ?? '0'));
   const formatted = money(value);
-  return minor > 0n ? `+${formatted}` : formatted;
+  return minor> 0n ? `+${formatted}` : formatted;
 }
 
 function stocktakeLineMatchesFilter(line, session, tab, queryText, categoryId) {
@@ -11606,7 +11926,7 @@ function renderStocktakeRowVarianceHtml(line, session) {
   if (line.countedQuantity === null || line.varianceQty === null) {
     return '<span class="stocktake-var-pill is-pending">بانتظار العدّ</span>';
   }
-  if (line.varianceQty > 0) {
+  if (line.varianceQty> 0) {
     return `<span class="stocktake-var-pill is-surplus">+${line.varianceQty} زيادة</span>`;
   }
   if (line.varianceQty < 0) {
@@ -11619,10 +11939,10 @@ function renderStocktakeFinancialCellHtml(line, session, decimals, currency) {
   if (session.blindHidden) {
     return `<small class="stocktake-muted">التكلفة: ${money(line.unitWac)}</small>`;
   }
-  const showOverrideInput = session.status === 'DRAFT' && (line.needsSurplusCost || line.overrideUnitCost !== null) && line.varianceQty !== null && line.varianceQty > 0;
+  const showOverrideInput = session.status === 'DRAFT' && (line.needsSurplusCost || line.overrideUnitCost !== null) && line.varianceQty !== null && line.varianceQty> 0;
   const costSummary = line.countedQuantity === null || line.varianceQty === null || line.varianceQty === 0
     ? `<small class="stocktake-muted">متوسط التكلفة: ${money(line.unitWac)}</small>`
-    : `<strong class="${line.varianceQty > 0 ? 'stocktake-text-surplus' : 'stocktake-text-shortage'}">${signedMoneyText(line.varianceCost)}</strong><small class="stocktake-muted">بسعر البيع: ${signedMoneyText(line.varianceRetail)}</small>`;
+    : `<strong class="${line.varianceQty> 0 ? 'stocktake-text-surplus' : 'stocktake-text-shortage'}">${signedMoneyText(line.varianceCost)}</strong><small class="stocktake-muted">بسعر البيع: ${signedMoneyText(line.varianceRetail)}</small>`;
   if (!showOverrideInput) return `<div class="stocktake-fin-cell">${costSummary}</div>`;
   const val = line.overrideUnitCost ? decimalPrice(line.overrideUnitCost) : '';
   return `<div class="stocktake-fin-cell">${costSummary}<label class="stocktake-override-cost-wrap ${line.needsSurplusCost ? 'is-required' : ''}"><span>تكلفة وحدة للزيادة (${escapeHtml(currency)}):</span><input type="text" inputmode="decimal" class="stocktake-cost-input" data-line-id="${line.id}" value="${escapeHtml(val)}" placeholder="مثال: 50"></label></div>`;
@@ -11632,6 +11952,7 @@ function resetStocktakeUiState({ keepList = false, keepActive = false } = {}) {
   if (!keepList) {
     state.stocktakeList = null;
     state.stocktakeListStoreId = null;
+    state.stocktakeListError = null;
   }
   if (!keepActive) state.stocktakeActive = null;
   state.stocktakeTab = 'ALL';
@@ -11736,7 +12057,7 @@ function renderStocktakeVariantChipsHtml(variantLabel) {
     .filter(Boolean)
     .map((part) => {
       const colonIdx = part.indexOf(':');
-      if (colonIdx > 0) {
+      if (colonIdx> 0) {
         const key = part.slice(0, colonIdx).trim();
         const val = part.slice(colonIdx + 1).trim();
         return `<span class="stocktake-attr-chip"><em>${escapeHtml(key)}:</em> <b>${escapeHtml(val)}</b></span>`;
@@ -11748,7 +12069,7 @@ function renderStocktakeVariantChipsHtml(variantLabel) {
 
 function renderStocktakeSmartDropdownHtml(queryText, detail) {
   if (!state.stocktakeSmartOpen) return '';
-  const hasQuery = String(queryText ?? '').trim().length > 0;
+  const hasQuery = String(queryText ?? '').trim().length> 0;
   if (!hasQuery && !state.stocktakeNoScanner) return '';
   const matches = findStocktakeSmartMatches(queryText, detail);
   const step = Math.max(1, Number(state.stocktakeScanStep) || 1);
@@ -11756,7 +12077,7 @@ function renderStocktakeSmartDropdownHtml(queryText, detail) {
     return `<div class="stocktake-smart-empty">لا يوجد صنف مطابق لـ "<strong>${escapeHtml(queryText.trim())}</strong>" — جرب كلمة أخرى من اسم المنتج أو اللون أو المقاس.</div>`;
   }
   const safeHighlight = Math.max(0, Math.min(state.stocktakeSmartHighlight ?? 0, matches.length - 1));
-  return `<div class="stocktake-smart-list" role="listbox">
+  return `<div  role="listbox">
     <div class="stocktake-smart-head">
       <span>${hasQuery ? `نتائج مطابقة (${matches.length})` : `اختيار سريع بدون اسكانر (${matches.length})`}</span>
       <small>اضغط Enter أو اختر الصنف للعدّ مباشرة</small>
@@ -11769,7 +12090,7 @@ function renderStocktakeSmartDropdownHtml(queryText, detail) {
         ? `<span class="stocktake-smart-qty-pill">المعدود: <b>${m.countedQuantity === null ? '—' : m.countedQuantity}</b></span>
            <button type="button" class="stocktake-smart-act-btn" data-smart-adjust="${m.lineId}" data-delta="-1" title="إنقاص 1">−1</button>
            <button type="button" class="stocktake-smart-act-btn is-primary" data-smart-adjust="${m.lineId}" data-delta="1" title="زيادة 1">+1</button>
-           ${step > 1 ? `<button type="button" class="stocktake-smart-act-btn is-step" data-smart-adjust="${m.lineId}" data-delta="${step}">+${step}</button>` : ''}
+           ${step> 1 ? `<button type="button" class="stocktake-smart-act-btn is-step" data-smart-adjust="${m.lineId}" data-delta="${step}">+${step}</button>` : ''}
            <button type="button" class="stocktake-smart-act-btn" data-smart-focus="${m.lineId}" title="الانتقال لإدخال رقم مخصص">كتابة</button>`
         : `<span class="stocktake-smart-catalog-tag">غير مدرج</span>
            <button type="button" class="stocktake-smart-act-btn is-primary" data-smart-add="${m.variantId}" data-delta="${step}">+ إدراج وعدّ (+${step})</button>
@@ -11825,7 +12146,7 @@ function renderStocktakeCardsHtml(filteredLines, detail, productById, decimals, 
                 ${line.variantLabel ? renderStocktakeVariantChipsHtml(line.variantLabel) : ''}
                 <span class="sku-code">${escapeHtml(line.sku)}</span>
                 ${line.categoryName ? `<span class="stocktake-barcode-pill">${escapeHtml(line.categoryName)}</span>` : ''}
-                ${line.scannedCount > 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
+                ${line.scannedCount> 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
               </div>
             </div>
           </div>
@@ -11836,7 +12157,7 @@ function renderStocktakeCardsHtml(filteredLines, detail, productById, decimals, 
           <div class="stocktake-fin-td">${renderStocktakeFinancialCellHtml(line, session, decimals, currency)}</div>
         </div>
         ${controlsHtml}
-        ${isDraft ? `<div class="stocktake-item-card-foot">
+        ${isDraft ? `<div>
           <input type="text" maxlength="240" class="stocktake-reason-input" data-line-id="${line.id}" value="${escapeHtml(line.reason ?? '')}" placeholder="سبب الفرق أو ملاحظة (اختياري)">
         </div>` : line.reason ? `<small class="stocktake-muted">${escapeHtml(line.reason)}</small>` : ''}
       </article>`;
@@ -11854,10 +12175,10 @@ function stocktakeView() {
 
     const sessionsRows = sessions.map((s) => {
       const meta = stocktakeStatusMeta(s.status);
-      const pct = s.totalLines > 0 ? Math.round((s.countedLines / s.totalLines) * 100) : 0;
+      const pct = s.totalLines> 0 ? Math.round((s.countedLines / s.totalLines) * 100) : 0;
       const varianceLabel = s.blindHidden
         ? '<span class="stocktake-muted">مخفي (أعمى)</span>'
-        : s.totalVarianceQty > 0
+        : s.totalVarianceQty> 0
           ? `<span class="stocktake-text-surplus">+${s.totalVarianceQty}</span>`
           : s.totalVarianceQty < 0
             ? `<span class="stocktake-text-shortage">${s.totalVarianceQty}</span>`
@@ -11875,14 +12196,14 @@ function stocktakeView() {
         <td>
           <div class="stocktake-row-actions">
             <button type="button" class="button ${s.status === 'DRAFT' ? 'button-primary' : 'button-secondary'} button-sm stocktake-open-btn" data-session-id="${s.id}">${s.status === 'DRAFT' ? 'متابعة العدّ' : 'عرض التقرير'}</button>
-            <a class="button button-secondary button-sm" href="/api/stocktakes/${s.id}/export.csv" download>CSV</a>
+            <a class="button button-secondary button-sm" href="/api/stocktakes/${s.id}/export.csv" download>إكسيل</a>
           </div>
         </td>
       </tr>`;
     }).join('');
 
     return `<div class="page-heading-row">
-      <div><p class="page-lead">نظام الجرد الشامل الاحترافي للمتاجر: يعمل بالبحث والعدّ اليدوي بدون اسكانر أو بمسح الباركود المتواصل، مع حفظ تلقائي وجرد أعمى ومطابقة محاسبية آمنة.</p></div>
+      <div><p class="page-lead">جرد المخزون بالبحث اليدوي أو بالباركود، مع حفظ تلقائي ومطابقة فورية.</p></div>
     </div>
     ${openDrafts.length ? `<div class="stocktake-draft-banner">
       <div class="stocktake-draft-banner-copy">
@@ -11891,7 +12212,7 @@ function stocktakeView() {
       </div>
       <button type="button" class="button button-primary stocktake-open-btn" data-session-id="${openDrafts[0].id}">استكمال العدّ الآن</button>
     </div>` : ''}
-    <section class="panel stocktake-create-panel">
+    <section class="panel">
       <div class="panel-heading"><div><h3>بدء جلسة جرد جديدة</h3><p>اختر نطاق الجرد وابدأ بمسح الباركود أو الإدخال المباشر للكميات الفعلية.</p></div></div>
       <form id="stocktake-create-form" class="stocktake-create-form">
         <div class="stocktake-form-top">
@@ -11925,7 +12246,7 @@ function stocktakeView() {
         <div class="stocktake-toggles-row">
           <label class="stocktake-checkbox-pill">
             <input type="checkbox" name="blindMode">
-            <span><strong>وضع الجرد الأعمى (Blind Count)</strong><small>يُخفي رصيد النظام أثناء العدّ لمنع التخمين حتى لحظة المراجعة.</small></span>
+            <span><strong>وضع الجرد الأعمى</strong><small>يُخفي رصيد النظام أثناء العدّ لمنع التخمين حتى لحظة المراجعة.</small></span>
           </label>
           <label class="stocktake-checkbox-pill" id="stocktake-zero-wrap">
             <input type="checkbox" name="includeZeroStock">
@@ -11939,7 +12260,7 @@ function stocktakeView() {
     </section>
     <section class="panel">
       <div class="panel-heading"><div><h3>سجل جلسات الجرد بالفرع</h3><p>يمكنك استكمال أي مسودة مفتوحة أو استعراض وتصدير تقارير الجرد المعتمدة.</p></div></div>
-      ${isLoadingList ? '<div class="empty-row">جاري تحميل سجل جلسات الجرد...</div>' : sessions.length ? `<div class="table-scroll"><table><thead><tr><th>الكود</th><th>العنوان</th><th>النطاق</th><th>التقدم</th><th style="text-align:center;">صافي الفرق</th><th>أثر التكلفة</th><th>الحالة</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody>${sessionsRows}</tbody></table></div>` : '<div class="empty-row">لا توجد جلسات جرد مسجلة لهذا الفرع بعد.</div>'}
+      ${state.stocktakeListError ? renderInlineErrorState(state.stocktakeListError, 'data-retry-stocktake-list') : (isLoadingList ? renderTableSkeleton(5) : sessions.length ? `<div class="table-scroll"><table><thead><tr><th>الكود</th><th>العنوان</th><th class="col-secondary">النطاق</th><th>التقدم</th><th class="num">صافي الفرق</th><th class="table-total">أثر التكلفة</th><th>الحالة</th><th class="col-secondary">التاريخ</th><th>الإجراءات</th></tr></thead><tbody>${sessionsRows}</tbody></table></div>` : '<div class="state-block"><strong>لا توجد جلسات جرد بعد</strong><p>ابدأ جلسة جرد لمطابقة الرصيد الفعلي على الرف مع رصيد النظام.</p></div>')}
     </section>`;
   }
 
@@ -11950,7 +12271,7 @@ function stocktakeView() {
   const currency = session.currency || data.company.currency || 'EGP';
   const decimals = currencyDecimals(currency);
   const statusMeta = stocktakeStatusMeta(session.status);
-  const pct = session.totalLines > 0 ? Math.round((session.countedLines / session.totalLines) * 100) : 0;
+  const pct = session.totalLines> 0 ? Math.round((session.countedLines / session.totalLines) * 100) : 0;
   const filteredLines = lines.filter((l) => stocktakeLineMatchesFilter(l, session, state.stocktakeTab, state.stocktakeQuery, state.stocktakeCategory));
 
   const categoryMap = new Map();
@@ -11965,7 +12286,7 @@ function stocktakeView() {
   const dirtyCount = Object.keys(state.stocktakeDirtyMap ?? {}).length;
   const saveBadge = state.stocktakeSaving
     ? '<span class="stocktake-save-pill is-saving">جاري الحفظ...</span>'
-    : dirtyCount > 0
+    : dirtyCount> 0
       ? '<span class="stocktake-save-pill is-dirty">تعديلات بانتظار الحفظ</span>'
       : state.stocktakeLastSavedAt
         ? `<span class="stocktake-save-pill is-saved">محفوظ تلقائيًا</span>`
@@ -11999,7 +12320,7 @@ function stocktakeView() {
             ${line.variantLabel ? renderStocktakeVariantChipsHtml(line.variantLabel) : ''}
             <span class="sku-code">${escapeHtml(line.sku)}</span>
             ${line.barcode ? `<span class="stocktake-barcode-pill">${escapeHtml(line.barcode)}</span>` : ''}
-            ${line.scannedCount > 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
+            ${line.scannedCount> 0 ? `<span class="stocktake-scanned-pill">مسح ×${line.scannedCount}</span>` : ''}
           </div>
         </div>
       </td>
@@ -12014,7 +12335,7 @@ function stocktakeView() {
 
   return `<div class="stocktake-workspace-header">
       <div class="stocktake-header-title">
-        <button type="button" class="button button-secondary button-sm" id="stocktake-back-btn">← سجل الجرد</button>
+        <button type="button" class="button button-secondary button-sm" id="stocktake-back-btn">${icon('arrow-back', 15)} سجل الجرد</button>
         <div>
           <div class="stocktake-title-line">
             <span class="sku-code">${escapeHtml(session.sessionNumber)}</span>
@@ -12033,7 +12354,7 @@ function stocktakeView() {
           <button type="button" class="button button-secondary button-sm" id="stocktake-save-draft-btn">حفظ المسودة</button>
         ` : ''}
         <button type="button" class="button button-secondary button-sm" id="stocktake-print-btn">${isDraft ? 'طباعة كشف للعدّ' : 'طباعة التقرير'}</button>
-        <a class="button button-secondary button-sm" href="/api/stocktakes/${session.id}/export.csv" download>تصدير CSV</a>
+        <a class="button button-secondary button-sm" href="/api/stocktakes/${session.id}/export.csv" download>تصدير إكسيل</a>
         ${isDraft ? `
           <button type="button" class="button button-danger button-sm" id="stocktake-cancel-btn">إلغاء المسودة</button>
           <button type="button" class="button button-primary" id="stocktake-commit-btn">مراجعة واعتماد الجرد النهائي</button>
@@ -12051,7 +12372,7 @@ function stocktakeView() {
       <article class="kpi-card">
         <div class="kpi-head"><span>أصناف متطابقة تمامًا</span></div>
         <div class="kpi-value" id="stk-kpi-matched">${session.blindHidden ? 'مخفي' : session.matchedLines}</div>
-        <small class="kpi-note">${session.blindHidden ? 'مخفي أثناء وضع الجرد الأعمى' : 'الفعلي مطابق للرصيد الدفتري 100%'}</small>
+        <small class="kpi-note">${session.blindHidden ? 'مخفي أثناء وضع الجرد الأعمى' : (Number(session.skippedLines ?? 0) > 0 ? `الفعلي مطابق للرصيد الدفتري · تم تخطيها بدون عدّ: ${session.skippedLines}` : 'الفعلي مطابق للرصيد الدفتري 100%')}</small>
       </article>
       <article class="kpi-card">
         <div class="kpi-head"><span>أصناف بها فروقات</span></div>
@@ -12065,7 +12386,7 @@ function stocktakeView() {
       </article>
     </div>
 
-    ${isDraft && session.movedLinesCount > 0 ? `<div class="stocktake-info-strip">
+    ${isDraft && session.movedLinesCount> 0 ? `<div class="stocktake-info-strip">
       <strong>تنبيه حركة مخزون أثناء الجرد:</strong>
       <span>تم تحديث الرصيد الحي لعدد <strong>${session.movedLinesCount}</strong> صنف نتيجة عمليات بيع أو توريد بعد فتح المسودة. تتم مطابقة الاعتماد تلقائيًا على الرصيد الحي الحالي لضمان سلامة المخزون.</span>
     </div>` : ''}
@@ -12082,7 +12403,7 @@ function stocktakeView() {
         <div class="stocktake-scan-wrap">
           <div class="stocktake-scan-field">
             ${icon(state.stocktakeNoScanner ? 'search' : 'scan', 19)}
-            <input id="stocktake-scan-input" autocomplete="off" value="${escapeHtml(state.stocktakeSmartQuery ?? '')}" placeholder="${state.stocktakeNoScanner ? 'ابحث باسم المنتج أو اللون أو المقاس أو الكود للعدّ السريع بدون اسكانر...' : 'ضع المؤشر هنا وامسح الباركود بالجهاز أو اكتب كود SKU ثم Enter...'}" />
+            <input id="stocktake-scan-input" autocomplete="off" value="${escapeHtml(state.stocktakeSmartQuery ?? '')}" placeholder="${state.stocktakeNoScanner ? 'ابحث باسم المنتج أو اللون أو المقاس أو الكود للعدّ السريع بدون اسكانر...' : 'ضع المؤشر هنا وامسح الباركود أو اكتب الكود ثم اضغط Enter...'}" />
           </div>
           <div id="stocktake-smart-results" class="stocktake-smart-results" ${(state.stocktakeSmartOpen && (state.stocktakeNoScanner || String(state.stocktakeSmartQuery ?? '').trim())) ? '' : 'hidden'}>${renderStocktakeSmartDropdownHtml(state.stocktakeSmartQuery, detail)}</div>
         </div>
@@ -12131,7 +12452,7 @@ function stocktakeView() {
             <option value="">كل التصنيفات</option>
             ${catFilterOptions}
           </select>
-          <label class="table-search">${icon('search', 17)}<input id="stocktake-line-search" placeholder="ابحث باسم الصنف أو SKU أو الباركود..." value="${escapeHtml(state.stocktakeQuery)}"></label>
+          <label class="table-search">${icon('search', 17)}<input id="stocktake-line-search" placeholder="ابحث باسم الصنف أو الكود أو الباركود..." value="${escapeHtml(state.stocktakeQuery)}"></label>
         </div>
       </div>
       ${filteredLines.length ? (state.stocktakeViewMode === 'cards'
@@ -12162,9 +12483,13 @@ async function loadStocktakeSessions() {
     const result = await api(`/api/stocktakes?storeId=${encodeURIComponent(storeId)}`);
     state.stocktakeList = result.sessions ?? [];
     state.stocktakeListStoreId = storeId;
+    state.stocktakeListError = null;
     if (state.page === 'stocktake' && !state.stocktakeActive) render();
   } catch (error) {
+    state.stocktakeListError = error?.message || 'تعذر تحميل سجل جلسات الجرد';
+    state.stocktakeListStoreId = storeId;
     toast(error.message, 'error');
+    if (state.page === 'stocktake' && !state.stocktakeActive) render();
   }
 }
 
@@ -12209,7 +12534,7 @@ function syncStocktakeDomSummaryAndSavedPill() {
   const lines = detail.lines ?? [];
   const counted = lines.filter((l) => l.countedQuantity !== null).length;
   const uncounted = Math.max(0, lines.length - counted);
-  const pct = lines.length > 0 ? Math.round((counted / lines.length) * 100) : 0;
+  const pct = lines.length> 0 ? Math.round((counted / lines.length) * 100) : 0;
 
   let matched = 0;
   let discrepancy = 0;
@@ -12230,15 +12555,15 @@ function syncStocktakeDomSummaryAndSavedPill() {
     const wac = BigInt(l.overrideUnitCost?.amount ?? l.unitWac?.amount ?? '0');
     const shortWac = BigInt(l.unitWac?.amount ?? '0');
     const unitRetail = BigInt(l.retailPrice?.amount ?? '0');
-    const varCost = diff > 0 ? BigInt(diff) * wac : BigInt(diff) * shortWac;
+    const varCost = diff> 0 ? BigInt(diff) * wac : BigInt(diff) * shortWac;
     const varRetail = BigInt(diff) * unitRetail;
     l.varianceCost = { amount: varCost.toString(), currency, decimals };
     l.varianceRetail = { amount: varRetail.toString(), currency, decimals };
-    l.needsSurplusCost = session.status === 'DRAFT' && diff > 0 && BigInt(l.unitWac?.amount ?? '0') <= 0n && !l.overrideUnitCost;
+    l.needsSurplusCost = session.status === 'DRAFT' && diff> 0 && BigInt(l.unitWac?.amount ?? '0') <= 0n && !l.overrideUnitCost;
     if (diff === 0) matched += 1;
     else {
       discrepancy += 1;
-      if (diff > 0) { surplusQty += diff; surplusCostMinor += varCost; }
+      if (diff> 0) { surplusQty += diff; surplusCostMinor += varCost; }
       else { shortageQty += -diff; shortageCostMinor += -varCost; }
       netRetailMinor += varRetail;
     }
@@ -12285,7 +12610,7 @@ function syncStocktakeDomSummaryAndSavedPill() {
   const savePill = document.querySelector('.stocktake-save-pill');
   if (savePill) {
     const dirtyCount = Object.keys(state.stocktakeDirtyMap ?? {}).length;
-    if (dirtyCount > 0) {
+    if (dirtyCount> 0) {
       savePill.className = 'stocktake-save-pill is-dirty';
       savePill.textContent = 'تعديلات بانتظار الحفظ';
     } else {
@@ -12328,7 +12653,7 @@ async function applyStocktakeDeltaUpdate(sessionId, lineId, delta, { clearSmart 
 async function applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clearSmart = true, refocusScan = true } = {}) {
   await flushStocktakeDirtyLines(sessionId, { silent: true, rerender: false });
   try {
-    const payload = addDelta !== undefined && addDelta >= 0
+    const payload = addDelta !== undefined && addDelta>= 0
       ? { addVariantId: variantId, addDelta }
       : { addVariantId: variantId };
     const updated = await api(`/api/stocktakes/${sessionId}/lines`, {
@@ -12338,7 +12663,7 @@ async function applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clear
     });
     state.stocktakeActive = updated;
     state.stocktakeListStoreId = null;
-    if (updated.lastScannedLineId && addDelta !== undefined && addDelta > 0) {
+    if (updated.lastScannedLineId && addDelta !== undefined && addDelta> 0) {
       const addedLine = (updated.lines ?? []).find((l) => l.id === updated.lastScannedLineId);
       recordStocktakeLastScan(addedLine);
     }
@@ -12399,7 +12724,7 @@ async function showStocktakeCommitModal(sessionId) {
     return;
   }
   const s = reviewDetail.session;
-  if (s.missingCostCount > 0) {
+  if (s.missingCostCount> 0) {
     const names = (reviewDetail.lines ?? []).filter((l) => l.needsSurplusCost).slice(0, 5).map((l) => l.productName).join('، ');
     toast(`حدّد تكلفة الوحدة للأصناف التي بها زيادة وتكلفتها صفر قبل الاعتماد: ${names}`, 'error');
     if (s.blindMode) {
@@ -12409,7 +12734,7 @@ async function showStocktakeCommitModal(sessionId) {
     return;
   }
   const root = getModalRoot();
-  const canSkipUncounted = s.countedLines > 0;
+  const canSkipUncounted = s.countedLines> 0;
   const defaultStrategy = canSkipUncounted ? 'SKIP_UNCOUNTED' : 'ZERO_UNCOUNTED';
   root.innerHTML = `<div class="modal-backdrop">
     <section class="modal-card stocktake-commit-modal" role="dialog" aria-modal="true">
@@ -12428,9 +12753,9 @@ async function showStocktakeCommitModal(sessionId) {
         <div class="stocktake-review-box is-net"><span>صافي أثر التكلفة</span><strong>${signedMoneyText(s.netVarianceCost)}</strong></div>
         <div class="stocktake-review-box"><span>صافي أثر البيع</span><strong>${signedMoneyText(s.netVarianceRetail)}</strong></div>
       </div>
-      ${s.movedLinesCount > 0 ? `<div class="stocktake-info-strip"><strong>ملاحظة:</strong> عدد ${s.movedLinesCount} صنف تحرك رصيده أثناء فترة الجرد، وتم احتساب الفروقات أعلاه بناءً على الرصيد الحي الآن.</div>` : ''}
+      ${s.movedLinesCount> 0 ? `<div class="stocktake-info-strip"><strong>ملاحظة:</strong> عدد ${s.movedLinesCount} صنف تحرك رصيده أثناء فترة الجرد، وتم احتساب الفروقات أعلاه بناءً على الرصيد الحي الآن.</div>` : ''}
       <form id="stocktake-commit-form" class="stocktake-commit-form">
-        ${s.uncountedLines > 0 ? `<div class="stocktake-strategy-group">
+        ${s.uncountedLines> 0 ? `<div class="stocktake-strategy-group">
           <strong>يوجد ${s.uncountedLines} صنف لم يُعدّ بعد — كيف تتعامل معها عند الاعتماد؟</strong>
           <label class="stocktake-strategy-option ${!canSkipUncounted ? 'is-disabled' : ''}">
             <input type="radio" name="uncountedStrategy" value="SKIP_UNCOUNTED" ${defaultStrategy === 'SKIP_UNCOUNTED' ? 'checked' : ''} ${!canSkipUncounted ? 'disabled' : ''}>
@@ -12500,7 +12825,7 @@ function showStocktakePrintModal(detail) {
         </div>
         <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">×</button>
       </div>
-      <div class="stocktake-print-sheet">
+      <div>
         <div class="stocktake-print-header">
           <div>
             <h2>${escapeHtml(state.data.company.name)} ${store ? `— ${escapeHtml(store.name)}` : ''}</h2>
@@ -12514,7 +12839,7 @@ function showStocktakePrintModal(detail) {
           <div><span>العجز بالتكلفة</span><strong>-${s.shortageQty ?? 0} (${money(s.totalShortageCost)})</strong></div>
           <div><span>صافي أثر التكلفة</span><strong>${signedMoneyText(s.netVarianceCost)}</strong></div>
         </div>` : ''}
-        <div class="table-scroll" style="margin-top:16px;">
+        <div class="table-scroll" style="margin-top:var(--sp-16);">
           <table class="stocktake-print-table">
             <thead>
               <tr>
@@ -12534,7 +12859,7 @@ function showStocktakePrintModal(detail) {
                 <td>${escapeHtml(line.sku)}${line.barcode ? `<br><small>${escapeHtml(line.barcode)}</small>` : ''}</td>
                 ${!hideExpected ? `<td>${line.expectedQuantity}</td>` : ''}
                 <td>${line.countedQuantity === null ? '______' : line.countedQuantity}</td>
-                ${!hideExpected ? `<td>${line.varianceQty === null ? '—' : line.varianceQty > 0 ? `+${line.varianceQty}` : line.varianceQty}</td><td>${line.varianceQty === null ? '—' : signedMoneyText(line.varianceCost)}</td>` : ''}
+                ${!hideExpected ? `<td>${line.varianceQty === null ? '—' : line.varianceQty> 0 ? `+${line.varianceQty}` : line.varianceQty}</td><td>${line.varianceQty === null ? '—' : signedMoneyText(line.varianceCost)}</td>` : ''}
                 <td>${escapeHtml(line.reason || '')}</td>
               </tr>`).join('')}
             </tbody>
@@ -12561,6 +12886,13 @@ function bindStocktake() {
     if (state.stocktakeListStoreId !== state.data.selectedStoreId) {
       void loadStocktakeSessions();
     }
+    document.querySelectorAll('[data-retry-stocktake-list]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.stocktakeListError = null;
+        state.stocktakeListStoreId = null;
+        render();
+      });
+    });
     const createForm = document.querySelector('#stocktake-create-form');
     const scopeRadios = createForm?.querySelectorAll('input[name="scope"]');
     const catWrap = document.querySelector('#stocktake-category-wrap');
@@ -12707,7 +13039,7 @@ function bindStocktake() {
   const smartResultsBox = document.querySelector('#stocktake-smart-results');
   const refreshSmartDropdown = () => {
     if (!smartResultsBox) return;
-    const hasQuery = String(state.stocktakeSmartQuery ?? '').trim().length > 0;
+    const hasQuery = String(state.stocktakeSmartQuery ?? '').trim().length> 0;
     const shouldShow = state.stocktakeSmartOpen && (state.stocktakeNoScanner || hasQuery);
     smartResultsBox.hidden = !shouldShow;
     smartResultsBox.innerHTML = shouldShow ? renderStocktakeSmartDropdownHtml(state.stocktakeSmartQuery, state.stocktakeActive) : '';
@@ -12715,14 +13047,14 @@ function bindStocktake() {
 
   smartScanInput?.addEventListener('focus', () => {
     state.stocktakeSmartQuery = smartScanInput.value;
-    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length > 0;
+    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length> 0;
     refreshSmartDropdown();
   });
 
   smartScanInput?.addEventListener('input', () => {
     state.stocktakeSmartQuery = smartScanInput.value;
     state.stocktakeSmartHighlight = 0;
-    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length > 0;
+    state.stocktakeSmartOpen = state.stocktakeNoScanner || smartScanInput.value.trim().length> 0;
     refreshSmartDropdown();
   });
 
@@ -12766,7 +13098,7 @@ function bindStocktake() {
     if (addBtn) {
       const variantId = addBtn.dataset.smartAdd;
       const deltaNum = Number(addBtn.dataset.delta);
-      const addDelta = deltaNum >= 0 ? deltaNum : undefined;
+      const addDelta = deltaNum>= 0 ? deltaNum : undefined;
       void applyStocktakeCatalogPick(sessionId, variantId, addDelta, { clearSmart: false, refocusScan: true });
       return;
     }

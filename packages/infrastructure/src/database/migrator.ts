@@ -41,6 +41,8 @@ import * as clockResetRecovery from './migrations/034_clock_reset_recovery.js';
 import * as supplierOpeningDebt from './migrations/035_supplier_opening_debt.js';
 import * as openingDebtUniqueness from './migrations/036_opening_debt_uniqueness.js';
 import * as supplierPaymentsPurchaseIndex from './migrations/037_supplier_payments_purchase_index.js';
+import * as threeYearReportingIndexes from './migrations/038_three_year_reporting_indexes.js';
+import * as isoUtcTimestamps from './migrations/039_iso_utc_timestamps.js';
 
 const MIGRATION_REGISTRY: Record<string, Migration> = {
   '001_initial_foundation': {
@@ -190,6 +192,14 @@ const MIGRATION_REGISTRY: Record<string, Migration> = {
   '037_supplier_payments_purchase_index': {
     up: supplierPaymentsPurchaseIndex.up,
     down: supplierPaymentsPurchaseIndex.down,
+  },
+  '038_three_year_reporting_indexes': {
+    up: threeYearReportingIndexes.up,
+    down: threeYearReportingIndexes.down,
+  },
+  '039_iso_utc_timestamps': {
+    up: isoUtcTimestamps.up,
+    down: isoUtcTimestamps.down,
   },
 };
 

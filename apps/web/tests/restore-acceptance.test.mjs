@@ -351,7 +351,7 @@ test('full synthetic purchase, POS sale, encrypted cross-device restore, and mai
     };
     assert.deepEqual(beforeSnapshot.database, {
       integrity: 'ok', foreignKeyViolations: 0, orphanJournalLines: 0, inventoryMismatches: 0,
-      sales: 1, purchases: 1, journalEntries: 2, journalLines: 7,
+      sales: 1, purchases: 1, journalEntries: 3, journalLines: 9,
       journalRows: beforeSnapshot.database.journalRows,
       duplicateSaleNumbers: 0, duplicateSaleIdempotencyKeys: 0,
       debitTotal: beforeSnapshot.database.debitTotal, creditTotal: beforeSnapshot.database.creditTotal,
@@ -744,7 +744,7 @@ test('actual server process startup recovers a failed restore and retains synthe
     }
     if (allDatabaseOwnersStopped) {
       try {
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       } catch (error) {
         cleanupErrors.push(error);
       }

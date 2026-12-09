@@ -12,6 +12,7 @@ import { up as employeeProfileMigration } from '../src/database/migrations/015_e
 import { up as attendanceScheduleMigration } from '../src/database/migrations/020_attendance_schedule.js';
 import { up as singleOpenShiftPerStoreMigration } from '../src/database/migrations/032_single_open_shift_per_store.js';
 import { up as shiftReconciliationStatusMigration } from '../src/database/migrations/033_shift_reconciliation_status.js';
+import { up as isoUtcTimestampsMigration } from '../src/database/migrations/039_iso_utc_timestamps.js';
 
 describe('SQLite Database & Migration Engine', () => {
   let dbManager: SqliteDatabaseManager;
@@ -1121,5 +1122,82 @@ describe('SQLite Database & Migration Engine', () => {
       code: 'DATABASE_DOWNGRADE_UNSUPPORTED',
       unknownMigrations: ['999_future_schema'],
     });
+  });
+
+  it('039_iso_utc_timestamps converts naive UTC timestamps across all 6 tables idempotently, preserves triggers, and new defaults emit ISO-8601 UTC with Z', async () => {
+    const migrator = new DatabaseMigrator(dbManager.getDb());
+    await migrator.migrateToLatest();
+    const db = dbManager.getDb();
+    const raw = dbManager.getRawDatabase();
+
+    // 1. Verify fresh schema defaults write ISO-8601 UTC with trailing Z
+    const tenantId = '018f3a2c-0000-7000-8000-000000000390';
+    const storeId = '018f3a2c-0000-7000-8000-000000000391';
+    const userId = '018f3a2c-0000-7000-8000-000000000392';
+    const supId = '018f3a2c-0000-7000-8000-000000000393';
+    const purId = '018f3a2c-0000-7000-8000-000000000394';
+    const payId = '018f3a2c-0000-7000-8000-000000000395';
+    const prodId = '018f3a2c-0000-7000-8000-000000000396';
+    const varId = '018f3a2c-0000-7000-8000-000000000397';
+    const itemId = '018f3a2c-0000-7000-8000-000000000398';
+    const shiftId = '018f3a2c-0000-7000-8000-000000000399';
+    const jeId = '018f3a2c-0000-7000-8000-00000000039a';
+    const refId = '018f3a2c-0000-7000-8000-00000000039b';
+
+    raw.prepare("INSERT INTO tenants (id, name, code, currency) VALUES (?, 'ISO Co', 'ISO39', 'EGP')").run(tenantId);
+    raw.prepare("INSERT INTO stores (id, tenant_id, name, code) VALUES (?, ?, 'Main', 'MAIN39')").run(storeId, tenantId);
+    raw.prepare("INSERT INTO users (id, tenant_id, store_id, username, password_hash, full_name, role) VALUES (?, ?, ?, 'iso_owner', 'hash', 'ISO Owner', 'OWNER')").run(userId, tenantId, storeId);
+    raw.prepare("INSERT INTO suppliers (id, tenant_id, name) VALUES (?, ?, 'Default Supplier')").run(supId, tenantId);
+    raw.prepare("INSERT INTO products (id, tenant_id, name, sku, item_kind) VALUES (?, ?, 'Tee', 'TEE-39', 'PRODUCT')").run(prodId, tenantId);
+    raw.prepare("INSERT INTO product_variants (id, tenant_id, product_id, sku, retail_price, currency) VALUES (?, ?, ?, 'TEE-39-M', 15000, 'EGP')").run(varId, tenantId, prodId);
+    raw.prepare("INSERT INTO supplier_purchases (id, tenant_id, store_id, supplier_id, idempotency_key, invoice_number, purchased_at, total_amount, initial_paid_amount, currency, created_by_user_id) VALUES (?, ?, ?, ?, 'idk-p39', 'INV-39', '2026-12-06T22:30:00.000Z', 10000, 0, 'EGP', ?)").run(purId, tenantId, storeId, supId, userId);
+    raw.prepare("INSERT INTO supplier_purchase_items (id, tenant_id, store_id, purchase_id, variant_id, product_id, product_name, sku, quantity, unit_cost, currency) VALUES (?, ?, ?, ?, ?, ?, 'Tee', 'TEE-39-M', 1, 10000, 'EGP')").run(itemId, tenantId, storeId, purId, varId, prodId);
+    raw.prepare("INSERT INTO supplier_payments (id, tenant_id, supplier_id, purchase_id, amount, currency, payment_method, idempotency_key, paid_at, created_by_user_id) VALUES (?, ?, ?, ?, 5000, 'EGP', 'CASH', 'idk-pay39', '2026-12-06T22:30:00.000Z', ?)").run(payId, tenantId, supId, purId, userId);
+    raw.prepare("INSERT INTO cashier_shifts (id, shift_number, tenant_id, store_id, user_id, started_at, opening_cash, status) VALUES (?, 'SH-39', ?, ?, ?, '2026-12-06T22:30:00.000Z', 0, 'OPEN')").run(shiftId, tenantId, storeId, userId);
+    const periodId = '018f3a2c-0000-7000-8000-00000000039d';
+    raw.prepare("INSERT INTO accounting_periods (id, tenant_id, name, start_date, end_date, status) VALUES (?, ?, '2026-12', '2026-12-01', '2026-12-31', 'OPEN')").run(periodId, tenantId);
+    raw.prepare("INSERT INTO journal_entries (id, tenant_id, store_id, period_id, entry_number, entry_date, source_type, source_id, idempotency_key, created_by_user_id) VALUES (?, ?, ?, ?, 'JE-39', '2026-12-07', 'SUPPLIER_REFUND', ?, 'idk-je39', ?)").run(jeId, tenantId, storeId, periodId, refId, userId);
+    raw.prepare("INSERT INTO supplier_refunds (id, tenant_id, store_id, supplier_id, idempotency_key, amount, currency, payment_method, journal_entry_id, refunded_at, created_by_user_id) VALUES (?, ?, ?, ?, 'idk-ref39', 1000, 'EGP', 'CASH', ?, '2026-12-06T22:30:00.000Z', ?)").run(refId, tenantId, storeId, supId, jeId, userId);
+
+    const isoRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    expect((raw.prepare('SELECT created_at FROM suppliers WHERE id = ?').get(supId) as { created_at: string }).created_at).toMatch(isoRegex);
+    expect((raw.prepare('SELECT created_at FROM supplier_purchases WHERE id = ?').get(purId) as { created_at: string }).created_at).toMatch(isoRegex);
+    expect((raw.prepare('SELECT created_at FROM supplier_purchase_items WHERE id = ?').get(itemId) as { created_at: string }).created_at).toMatch(isoRegex);
+    expect((raw.prepare('SELECT created_at FROM supplier_payments WHERE id = ?').get(payId) as { created_at: string }).created_at).toMatch(isoRegex);
+    const shiftRow = raw.prepare('SELECT created_at, updated_at FROM cashier_shifts WHERE id = ?').get(shiftId) as { created_at: string; updated_at: string };
+    expect(shiftRow.created_at).toMatch(isoRegex);
+    expect(shiftRow.updated_at).toMatch(isoRegex);
+    expect((raw.prepare('SELECT created_at FROM supplier_refunds WHERE id = ?').get(refId) as { created_at: string }).created_at).toMatch(isoRegex);
+
+    // 2. Seed legacy naive rows (including a voided supplier_payments row and an already-ISO row) and run 039
+    const isoSupId = '018f3a2c-0000-7000-8000-00000000039c';
+    raw.prepare("INSERT INTO suppliers (id, tenant_id, name, created_at) VALUES (?, ?, 'Already ISO', '2026-12-06T22:30:00.000Z')").run(isoSupId, tenantId);
+    raw.prepare("UPDATE suppliers SET created_at = '2026-12-06 22:30:00' WHERE id = ?").run(supId);
+    raw.prepare("UPDATE supplier_purchases SET created_at = '2026-12-06 22:30:00' WHERE id = ?").run(purId);
+    raw.prepare("UPDATE supplier_payments SET created_at = '2026-12-06 22:30:00', deleted_at = '2026-12-06T23:00:00.000Z' WHERE id = ?").run(payId);
+    raw.exec('DROP TRIGGER trg_supplier_purchase_items_no_update');
+    raw.prepare("UPDATE supplier_purchase_items SET created_at = '2026-12-06 22:30:00' WHERE id = ?").run(itemId);
+    raw.prepare("UPDATE cashier_shifts SET created_at = '2026-12-06 22:30:00', updated_at = '2026-12-06 22:45:00' WHERE id = ?").run(shiftId);
+    raw.exec('DROP TRIGGER trg_supplier_refunds_no_update');
+    raw.prepare("UPDATE supplier_refunds SET created_at = '2026-12-06 22:30:00' WHERE id = ?").run(refId);
+
+    await isoUtcTimestampsMigration(db);
+    // Run a second time to prove idempotency
+    await isoUtcTimestampsMigration(db);
+
+    expect((raw.prepare('SELECT created_at FROM suppliers WHERE id = ?').get(supId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00Z');
+    expect((raw.prepare('SELECT created_at FROM suppliers WHERE id = ?').get(isoSupId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00.000Z');
+    expect((raw.prepare('SELECT created_at FROM supplier_purchases WHERE id = ?').get(purId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00Z');
+    expect((raw.prepare('SELECT created_at FROM supplier_purchase_items WHERE id = ?').get(itemId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00Z');
+    expect((raw.prepare('SELECT created_at FROM supplier_payments WHERE id = ?').get(payId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00Z');
+    const shiftAfter = raw.prepare('SELECT created_at, updated_at FROM cashier_shifts WHERE id = ?').get(shiftId) as { created_at: string; updated_at: string };
+    expect(shiftAfter.created_at).toBe('2026-12-06T22:30:00Z');
+    expect(shiftAfter.updated_at).toBe('2026-12-06T22:45:00Z');
+    expect((raw.prepare('SELECT created_at FROM supplier_refunds WHERE id = ?').get(refId) as { created_at: string }).created_at).toBe('2026-12-06T22:30:00Z');
+
+    // 3. Verify append-only triggers were restored
+    expect(() => raw.prepare("UPDATE supplier_purchase_items SET sku = 'X' WHERE id = ?").run(itemId)).toThrow(/append-only/);
+    expect(() => raw.prepare("UPDATE supplier_refunds SET amount = 999 WHERE id = ?").run(refId)).toThrow(/append-only/);
+    expect(() => raw.prepare("UPDATE supplier_payments SET amount = 999 WHERE id = ?").run(payId)).toThrow(/append-only/);
   });
 });

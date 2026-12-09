@@ -32,7 +32,11 @@ import {
   findInventoryRow,
   toInventoryPosition,
 } from './stock-movement.executor.js';
-import { accountForPaymentMethod, postJournalEntry } from './accounting-journal.executor.js';
+import {
+  accountForPaymentMethod,
+  parseDbTimestamp,
+  postJournalEntry,
+} from './accounting-journal.executor.js';
 import { allocateDocumentNumberInTransaction } from './document-sequence.executor.js';
 
 type Executor = Kysely<RetailOSDatabase>;
@@ -395,7 +399,7 @@ export class SqliteSaleRepository implements CheckoutRepository, SaleRepository 
           toBigInt(item.unit_cost_snapshot),
           row.currency,
         ),
-        createdAt: new Date(item.created_at),
+        createdAt: parseDbTimestamp(item.created_at),
       }),
     );
 
@@ -418,7 +422,7 @@ export class SqliteSaleRepository implements CheckoutRepository, SaleRepository 
       currency: row.currency,
       items,
       payments,
-      createdAt: new Date(row.created_at),
+      createdAt: parseDbTimestamp(row.created_at),
     });
 
     if (sale.status !== (row.status as SaleStatus)) {

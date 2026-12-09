@@ -151,7 +151,12 @@ test('Post-fa5289e hardening: shift variance double-post prevention in both orde
       rawDb.close();
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
 
     // -------------------------------------------------------------------------
     // Order 1 (Store A): /api/shifts/end FIRST, then /api/accounting/shift-close

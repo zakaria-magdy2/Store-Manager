@@ -45,7 +45,7 @@ const CHANNELS = Object.freeze({
   PRINT_RECEIPT: 'retailos:desktop:print-receipt',
 } as const);
 
-const WINDOW_TITLE = 'رف — إدارة المتجر';
+const WINDOW_TITLE = 'رَفّ (Raff) — إدارة المتجر';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const overrideUserDataDir = process.env.RETAILOS_DESKTOP_USER_DATA_DIR?.trim();
@@ -54,6 +54,9 @@ const previewResetMarkerExists = app.isPackaged
 app.setName(resolveDesktopApplicationName(previewResetMarkerExists));
 if (overrideUserDataDir) {
   app.setPath('userData', resolve(overrideUserDataDir));
+} else {
+  const stableUserDataDirectory = previewResetMarkerExists ? 'RetailOS Beta' : 'RetailOS';
+  app.setPath('userData', join(app.getPath('appData'), stableUserDataDirectory));
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();
@@ -137,7 +140,7 @@ function resolveWebServerScriptPath(): string {
     }
   }
   throw new Error(
-    `RetailOS desktop startup error: Could not find embedded web server at any expected path (${candidates.join(', ')})`,
+    `Raff desktop startup error: Could not find embedded web server at any expected path (${candidates.join(', ')})`,
   );
 }
 
@@ -359,8 +362,8 @@ function createMainWindow(origin: string, securityPolicy: DesktopWindowSecurityP
       return;
     }
     dialog.showErrorBox(
-      'رف — توقف واجهة العرض',
-      'تعذر استكمال تشغيل شاشة البرنامج بعد عدة محاولات لإعادة التحميل.\n\nيرجى إعادة فتح البرنامج، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
+      'رف — توقف الشاشة',
+      'توقفت شاشة البرنامج عن الاستجابة. أعد فتح البرنامج، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
     );
     quitHandled = true;
     void shutdownServerOnce().finally(() => app.exit(1));
@@ -508,14 +511,20 @@ async function bootDesktopApplication(): Promise<void> {
         writeDesktopLog('server requested controlled restart after restore', true);
       },
       onDailyBackupSecretUpdate: (nextSecret) => {
-        const task = pendingDailyKeyPersist.then(() =>
-          updateDesktopDailyBackupSecret({
-            userDataDir: paths.userDataDir,
-            dailyBackupSecret: nextSecret,
-            safeStorage,
-            requireDpapi,
-          }),
-        );
+        const task = pendingDailyKeyPersist
+          .then(() =>
+            updateDesktopDailyBackupSecret({
+              userDataDir: paths.userDataDir,
+              dailyBackupSecret: nextSecret,
+              safeStorage,
+              requireDpapi,
+            }),
+          )
+          .catch((err: unknown) => {
+            const detail = err instanceof Error ? err.stack ?? err.message : String(err);
+            writeDesktopLog(`daily backup key persist failed: ${detail}`, true);
+            throw err;
+          });
         pendingDailyKeyPersist = task.then(
           () => undefined,
           () => undefined,
@@ -545,7 +554,7 @@ async function bootDesktopApplication(): Promise<void> {
               const detail = err instanceof Error ? err.stack ?? err.message : String(err);
               writeDesktopLog(`post-restore server respawn failed: ${detail}`, true);
               dialog.showErrorBox(
-                'رف — تعذر إعادة تشغيل الخادم',
+                'رف — تعذر إعادة التشغيل',
                 formatArabicDesktopError(err, desktopLogPath()),
               );
               quitHandled = true;
@@ -583,7 +592,7 @@ async function bootDesktopApplication(): Promise<void> {
               const detail = err instanceof Error ? err.stack ?? err.message : String(err);
               writeDesktopLog(`auto-restart server failed: ${detail}`, true);
               dialog.showErrorBox(
-                'رف — توقف الخادم المحلي',
+                'رف — توقف البرنامج',
                 formatArabicDesktopError(err, desktopLogPath()),
               );
               quitHandled = true;
@@ -597,8 +606,8 @@ async function bootDesktopApplication(): Promise<void> {
       }
 
       dialog.showErrorBox(
-        'رف — توقف الخادم المحلي',
-        'توقف خادم رَفّ المحلي بشكل غير متوقع بعد محاولتي إعادة تشغيل تلقائي.\n\nيرجى إعادة تشغيل البرنامج، وإذا تكرر الخطأ تواصل مع الدعم الفني.',
+        'رف — توقف البرنامج',
+        'توقف البرنامج بشكل غير متوقع. أعد فتحه، وإذا تكررت المشكلة تواصل مع الدعم الفني.',
       );
       quitHandled = true;
       void shutdownServerOnce().finally(() => app.exit(1));

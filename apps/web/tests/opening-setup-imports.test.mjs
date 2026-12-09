@@ -530,7 +530,9 @@ test('supplier opening debt batch without invoice, one-time guard, editing, payd
 
   const supAfter = dataAfter.body.suppliers.find((s) => s.id === supplierId);
   assert.ok(supAfter);
-  assert.equal(supAfter.totalPurchased, '1500000');
+  assert.equal(supAfter.totalPurchased, '0');
+  assert.equal(supAfter.openingDebts, '1500000');
+  assert.equal(supAfter.purchaseCount, 0);
   assert.equal(supAfter.totalPaid, '500000');
   assert.equal(supAfter.balanceDue, '1000000');
   assert.equal(supAfter.purchases.every((p) => p.isOpeningDebt === true), true);

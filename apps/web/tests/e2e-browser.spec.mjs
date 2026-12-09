@@ -627,6 +627,32 @@ test.describe.serial('RetailOS Real-Browser E2E Suite (1366x768 RTL)', () => {
     expect(mobileMetrics.bellLeft).toBeGreaterThanOrEqual(0);
     expect(mobileMetrics.bellRight).toBeLessThanOrEqual(390);
 
+    const negativeShiftBalance = await page.evaluate(async () => {
+      const currentRes = await fetch('/api/shifts/current');
+      const current = await currentRes.json();
+      if (!current.currentShift) return { status: currentRes.status, expectedCash: null };
+      const expenseRes = await fetch('/api/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeId: current.currentShift.storeId,
+          idempotencyKey: crypto.randomUUID(),
+          categoryCode: 'OTHER',
+          amount: String(BigInt(current.currentShift.expectedCash) + 100n),
+          paymentMethod: 'CASH_DRAWER',
+          expenseDate: new Date().toISOString().slice(0, 10),
+        }),
+      });
+      if (expenseRes.status !== 201) return { status: expenseRes.status, expectedCash: null };
+      const afterRes = await fetch('/api/shifts/current');
+      const after = await afterRes.json();
+      return { status: afterRes.status, expectedCash: after.currentShift?.expectedCash ?? null };
+    });
+    expect(negativeShiftBalance).toEqual({ status: 200, expectedCash: '-100' });
+    await page.click('#pos-end-shift-now-btn');
+    await expect(page.locator('#end-shift-modal-body')).toContainText('العجز النقدي المتوقع');
+    await expect(page.locator('#end-shift-modal-body')).toContainText('-1.00 EGP');
+    await page.locator('#end-shift-modal-body [data-close-modal]').click();
     await page.setViewportSize({ width: 1366, height: 768 });
     const reportOffsets = [];
     await page.route('**/api/reports/profit-loss?*', async (route) => {

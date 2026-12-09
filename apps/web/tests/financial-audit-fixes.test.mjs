@@ -151,7 +151,7 @@ test('P1/P2 financial audit fixes: cross-actor shift drawer movements, single-sh
       body: JSON.stringify({
         storeId,
         idempotencyKey: randomUUID(),
-        entryDate: new Date().toISOString().slice(0, 10),
+        entryDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()),
         cashDrawer: '100000',
         cashSafe: '0',
         bank: '0',
