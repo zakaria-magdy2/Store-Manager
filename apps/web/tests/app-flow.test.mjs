@@ -999,11 +999,23 @@ test('configured store, owner account, supplier ledger, products, stock receipt,
   assert.equal(uniqueCashierAttendance.length, 1);
   assert.ok(!attDashboard.payload.todayAttendance.some((a) => a.userId !== freshCashier.payload.id && a.username === 'owner_test'));
 
-  const checkInUtcMs = Date.parse(checkInRes.payload.checkInAt);
-  const shiftedLocal = new Date(checkInUtcMs - tzOffset * 60000);
-  const arrivalTotalMinutes = shiftedLocal.getUTCHours() * 60 + shiftedLocal.getUTCMinutes();
+  const checkInDate = new Date(Date.parse(checkInRes.payload.checkInAt));
+  const cairoParts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(checkInDate)
+      .map((p) => [p.type, p.value]),
+  );
+  const arrivalTotalMinutes = Number(cairoParts.hour) * 60 + Number(cairoParts.minute);
   const toHHMM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  const currentLocalMonth = shiftedLocal.toISOString().slice(0, 7);
+  const currentLocalMonth = `${cairoParts.year}-${cairoParts.month}`;
 
   // Schedule on-time: shift starts at exact arrival minute + 5 min grace => 0 late days, 1 on-time day.
   const setOnTimeSchedule = await request('/api/users/shift-schedule', {

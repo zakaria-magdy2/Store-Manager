@@ -135,12 +135,10 @@ test('Sales page netSales agrees with dashboard مبيعات اليوم and P&L,
       items: [{ originalSaleItemId: sale1.items[0].id, quantity: '1' }],
     });
 
-    const tzOffset = new Date().getTimezoneOffset();
-    const localNow = new Date(Date.now() - tzOffset * 60_000);
-    const today = localNow.toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 
     const salesRes = await fetch(
-      `${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}&tzOffset=${tzOffset}&limit=50&offset=0`,
+      `${baseUrl}/api/sales?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}&limit=50&offset=0`,
     );
     assert.equal(salesRes.status, 200);
     const { payload } = await salesRes.json();
@@ -168,7 +166,7 @@ test('Sales page netSales agrees with dashboard مبيعات اليوم and P&L,
 
     // Must equal P&L netSales and keep Trial Balance balanced
     const plRes = await fetch(
-      `${baseUrl}/api/reports/profit-loss?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}&tzOffset=${tzOffset}`,
+      `${baseUrl}/api/reports/profit-loss?storeId=${encodeURIComponent(storeId)}&from=${today}&to=${today}`,
     );
     assert.equal(plRes.status, 200);
     const { profitLoss } = await plRes.json();
